@@ -1,202 +1,127 @@
-# ONGOING — live checkup
+# ONGOING — current research state
 
-Summary of the last few sessions. **Where we are, what runs next, what to expect.**
-Details live in the linked docs — this file stays short on purpose.
+Updated **2026-09-07**. Branch `main`, reviewed head `d6a1de3`; changes remain
+uncommitted. Start with [currentResearch](docs/currentResearch.md).
 
-- **Updated:** 2026-08-26 · **Branch:** `rework` · nothing committed since `faeebac`
-- **Mechanism:** [DOMAIN.md](DOMAIN.md) · **queue:** [TODO.md](TODO.md) · **code:** [src/CONTEXT.md](src/CONTEXT.md)
-- **The two arms:** [ARM1_CORPUS](docs/ARM1_CORPUS.md) · [ARM2_COMPILER](docs/ARM2_COMPILER.md)
-- **Master Dossier:** [docs/COMPREHENSIVE_RESEARCH_DOSSIER.md](docs/COMPREHENSIVE_RESEARCH_DOSSIER.md)
-- **Research layer:** [PREMISE](docs/PREMISE.md) · [METHODOLOGY](docs/METHODOLOGY.md) ·
-  [STATE_OF_THE_ART](docs/STATE_OF_THE_ART.md) · [SYNTHESIS](docs/RESEARCH_SYNTHESIS_AND_REFUTATION.md) ·
-  [GLOSSARY](docs/GLOSSARY.md) · [BIBLIOGRAPHY](docs/BIBLIOGRAPHY.md) · [RESEARCH_GUIDELINES](docs/RESEARCH_GUIDELINES.md)
-- **Pre-project:** [docs/preprojeto/](docs/preprojeto/) (`PRE_PROJETO_v5.tex` compiled, 4 pages) · **retired docs:** [docs/attic/](docs/attic/README.md) — do not cite
+## Current decision
 
----
+One topic: **when does enabling wave32 VOPD improve GPU time, and when do other
+wave-size effects outweigh that benefit?**
 
-## The direction
+ARM1 uses one frozen production corpus and three profiles:
+A=`stock`, B=`stock-wave32`, C=`stock-wave32-novopd`.
+B/C isolates the VOPD-pass intervention at fixed actual wave size; A/B estimates
+the total wave-preference intervention. Static output does not measure time.
+ARM2 validates a compute workload's inputs/outputs and then times these contrasts.
+A compiler patch is a later, evidence-gated choice.
 
-Two mutually reinforcing arms feeding one unified ledger:
-- **Arm 1 (.foz / game corpus):** M1 static, M2 in-game frame rate, M3 isolated shaderbench.
-- **Arm 2 (microbench / compiler architecture):** synthetic kernels isolating latency/stall curves,
-  VOPD 4-bank collision penalties, occupancy cliff stepping, and ACO vs LLVM AMDGPU pass analysis.
+## Latest prompt — agent delegation plans
 
-## 2026-08-21 (later) — ACO read at the source; two dead profiles; first Arm 2 result
+Prepared [three plans and the shared contract](docs/AGENT_RESEARCH_PLANS.md):
+current study C1–C4, ARM1 expansion P1–P3, ARM2 mechanisms M1–M4. Each assignment
+requires a Markdown findings report and tool inventory for later integration or
+skill review. The two deferred routes use a provisional interpretation of the
+request; confirm their scope before activating them if different routes were meant.
 
-**The arms now have their own documents:** [ARM1_CORPUS.md](docs/ARM1_CORPUS.md)
-(analysis plan + status) and [ARM2_COMPILER.md](docs/ARM2_COMPILER.md) (verified
-ACO internals + six experiments). METHODOLOGY §5.1 points at them.
+I-001 remains the only OPEN increment; no new replay/timing, compiler build,
+source change, commit or skill creation. C1 closes its static record; timing is
+successive work. Source review found join/missing-arm checks, profile ISA CLI,
+timing artifact identity and guarded-execution provenance gaps; concrete owners
+and required validation are in the plans. These are not reproduced GPU failures.
 
-**1. ACO pass order read at `aco_interface.cpp:100-180`. Three findings:**
-- 🔴 **`schedule_vopd` runs post-RA, and `aco_register_allocation.cpp` contains
-  zero references to VOPD.** VOPD legality is decided by physical VGPR banks; the
-  pass that assigns them does not know VOPD exists. Every pair lost to a bank
-  conflict is lost by accident. Same gap Maxas exploited on Maxwell — but here
-  the allocator is readable. **This is now Arm 2's central claim.**
-- **Pairing horizon is 16 instructions** (`aco_scheduler_ilp.cpp:27`,
-  `num_nodes = 16`). Two pairable ops further apart can never pair. → E2.1.
-- `combine_delay_alu` packs `imm |= (skip << 4) | (imm << 7)`, bailing at
-  `skip >= 6` — **independently confirms the `INSTID0/INSTSKIP/INSTID1` encoding
-  from Mesa**, agreeing with the ISA PDF against the retired report.
+Baseline: 11 pytest tests passed; repository lint clean. Planning documents have
+checked local links. Existing whitespace errors in `mental_notes.txt` are outside
+this edit. GPU readiness and current corpus completeness were not revalidated.
 
-**2. 🔴 Two profiles were silently inert. Both fixed.**
-- `stock-novopd.toml` set `RADV_DEBUG=novopd`. **`novopd` exists nowhere in
-  Mesa**, and `parse_debug_string` ignores unknown tokens without a warning. Its
-  null result would have read as "VOPD does not matter". Now
-  `ACO_DEBUG=nosched-vopd`. Added `stock-nosched.toml`, `stock-nosched-ilp.toml`.
-- `src/core/config.py` set `RADV_THREAD_TRACE_TRIGGER` for SQTT — also gone from
-  Mesa. Now `MESA_VK_TRACE=rgp` + `MESA_VK_TRACE_TRIGGER`.
-- **Standing rule:** prove a profile changes the emitted code before trusting any
-  null from it. `custom`, `capture-rdc`, `bench-mangohud` are still unaudited.
+## Completed in this consolidation
 
-**3. ✅ First Arm 2 result — VOPD ablation on solcesto, 300 pipeline stages.**
-Default: **300/300 wave64, VOPD = 0**. Force wave32: **278/300 stages (92.7%)
-carry VOPD, 2990 instructions**; disable pairing: back to 0. VALU falls by
-exactly 2990 → **each VOPD absorbs exactly one VALU, 13.9% of the VALU stream**.
-Same-wave-size comparison: modeled `Inverse Throughput` −14.08% total, median
-−9.92%, 8 fragment stages ~2% *worse*.
-⚠️ That is **ACO's static cost model, not measured time** — do not quote it as a
-speed-up. A-vs-B across wave sizes is invalid (wave32 needs 2× the waves).
-⚠️ Join on `(Pipeline hash, Executable name)`, never on `Hash` — the shader hash
-changes with the code and drops every affected stage (287 of 300 lost).
-⚠️ **Open discrepancy:** driver reports `Subgroups per SIMD` = 32 for wave64;
-SOTA §4 item 5 says the max is 16. Resolve before any occupancy claim.
+- Preserved all 38 original docs files, including proposal v5, under
+  [2026-09-07](docs/attic/2026-09-07/), with SHA-256/size/path manifest.
+  Six operational snapshots preserve the previous root/config state.
+- Replaced the active research layer with nine documents: two arms, premise,
+  methodology, metrics, glossary, bibliography, corpusToResearch and currentResearch.
+- Added a tenth on 2026-09-07 during the cross-check: [WORKFLOW](docs/WORKFLOW.md),
+  which owns procedure (one open increment, six phases, the increment log).
+- Checked central claims against AMD manuals, pinned Mesa/LLVM source, paper
+  sections/abstracts, bibliographic records and recorded CSVs. The
+  [audit](docs/attic/2026-09-07/RESEARCH_AUDIT.md) states each verification limit.
+- Narrowed the existing E2.2 definition to three profiles, removing an arbitrary
+  80% VOPD-prevalence prediction and separating static from runtime conclusions.
+- Updated root navigation and the research queue. No GPU experiment, compiler
+  rebuild or application-code change was made during this consolidation.
 
-**4. Literature.** CuAsmRL (He & Yoneki, CGO'25 — 9% mean / 26% max over `-O3`,
-A100) and SIP added to the bibliography. 🔴 CuAsmRL's action space is **memory
-load/store reordering only** — the previous entry credited it with register bank
-optimization, which is wrong; corrected. LLVM PR #147826 confirms a **VOPD3**
-encoding for gfx1250; the "same source VGPRs" capability is secondary reporting
-only and must not be cited yet. A dated RDNA3 search returned **no peer-reviewed
-paper on VOPD or `s_delay_alu`** — the novelty claim survives.
+## Evidence that is usable now
 
-**5. 🔴 `aco_opt_vopd.cpp` does not exist.** It was cited in METHODOLOGY,
-SYNTHESIS and `PRE_PROJETO_v4.tex`, and SYNTHESIS additionally claimed ACO
-"reassigns register indices" for bank rules — the opposite of the truth. Fixed in
-the docs; **the .tex still carries it** → v5.
+The recorded exploratory E2.6 run `data/results/E2.6/20260902-215918/` has
+410 ACO executables and 110 LLVM executables, with **26.83% joined coverage**.
+Exactly 150 vertex and 150 fragment executables are missing under LLVM.
+The A/A null records 410 unchanged rows and the code-size positive control differs
+on all 110 joined rows. All emitted rows in both CSVs are wave64. Four compute
+executables exist in this snapshot, but they are not yet validated timing cases.
 
-## 2026-08-21 — SASS precedent, Three Hardwalls, Two Arms & Pre-project v4
+This establishes a coverage problem, not a whole-game backend winner. Historical
+300-stage Sol Cesto totals used different input and are not confirmatory evidence.
+The current inventory showed five corpus metadata directories; old completeness
+claims for 18 games were not revalidated.
 
-Research synthesis, literature grounding, and Pre-project v4 delivered:
+## Corrections future work must retain
 
-**1. SASS Rearrangement Precedent & NVIDIA Literature:**
-- Kepler GK110 scoreboard removal: hardware latency interlocks moved to compiler control codes (Huerta et al. 2025: 0.09% control bits vs 5.32% scoreboard, ~59× area reduction).
-- SASS assembly hacking (Maxas, CuAssembler, CuAsmRL, Zhang et al. PPoPP 2017) proved that compiler heuristics leave significant performance on the table due to 4-bank register collisions and suboptimal stall scheduling. RDNA3 faces the exact same triad (4-bank VGPR rules, VOPD pairing, `s_delay_alu` countdowns).
+- RDNA3 retains hardware dependency handling. `S_DELAY_ALU` is an optional timing
+  hint; its count is not stalled cycles or a fixed instruction cost.
+- RADV selects subgroup size before backend compilation. Wave32 flags are
+  preferences subject to application, stage and workgroup constraints.
+- `max_waves` is wave32-equivalent capacity in the pinned RADV; divide by
+  `subgroup_size/32` for physical waves. ACO inverse throughput is already
+  wave64-normalized and remains a model, not game time.
+- ACO VOPD runs after RA; LLVM 18.1.3 also uses post-RA pairing. `nosched`
+  disables VOPD as well as the other schedulers and cannot isolate its window.
+- The adjacent-pair analyzer has legality/coverage limitations and is not a
+  proven lower bound. Bank-only opportunity and runtime benefit need validation.
 
-**2. The Three Hardwalls of Compiler-Managed GPU Scheduling:**
-- *Divergence/EXEC mask in Wave64* (Sampaio & Pereira TOPLAS 2013): compiler cannot know if a VALU is 1 or 2 issue cycles, forcing conservative delays.
-- *Memory latency interleaving*: static ALU delays stall waves already waiting on memory (`S_WAITCNT`).
-- *Register pressure vs ILP/bank conflicts* (Shobaki et al. CGO 2024, Sampaio et al. SBLP 2012): reordering for VOPD triggers 24-VGPR occupancy cliffs on gfx1101.
+## Built versus still needed
 
-**3. Architectural Permanence (RDNA4 / GFX12 & RDNA 3.5):**
-- LLVM `AMDGPUInsertDelayAlu.cpp` confirms GFX12 retains and expands `S_DELAY_ALU` for FP8/BF8 and adds `s_wait_alu` (SGPR/VALU hazard tracking). RDNA 3.5 introduced single-use VGPR hints.
-
-**4. Deliverable: `docs/preprojeto/PRE_PROJETO_v4.tex`**
-- Successfully compiled with `pdflatex` to **strictly 4 pages** (cover included, 0 overfull hboxes).
-- Fully integrates the Two Arms, the SASS/Kepler precedent, the Three Hardwalls, Chips and Cheese analysis, and verified bibliography.
-
-## 2026-08-20 — pre-project v1-v3 drafted, research layer pruned
-
-No code ran. Two deliverables.
-
-**1. Pre-project v1** — `docs/preprojeto/PRE_PROJETO_v1.tex`, PT-BR, single
-self-contained LaTeX file (no TeX toolchain on this machine; built for Overleaf).
-Cover and section order follow `pre_projeto_LucasAndradeBrandao.pdf` — same
-advisor, **Andrei Rimsa Álvares**. Methodology is split in two as required:
-**Parte I (Pesquisa)** P1–P4 defines what to measure, **Parte II
-(Experimentação)** E1–E7 measures it. §2.3 carries the deliberate scope margin —
-three named decision points, each with the redirection it triggers — and
-cronograma activity 11 reserves the window for it. **Rule: every revision is a
-new numbered file.**
-
-**2. Research layer pruned.** Three documents retired to `docs/attic/`
-(`outdated_research.md`, `RDNA3_COMPILER_HAZARD_RESEARCH.md`,
-`things_biblio.md`) — the first two carried the same wrong `S_DELAY_ALU`
-bitfield, wrong dependency code 8, 6-opcode VOPD list and "3 distinct VGPR
-sources" budget, the second while wearing a "✅ Verified" matrix.
-
-**🔴 Two citation errors found and corrected:**
-- **`DIAS, B. C.; PEREIRA — "Divergence-Aware Register Allocation for GPUs",
-  TOPLAS 38(4), 2016, DOI 10.1145/2940293` does not exist** (DOI 404s). It was
-  the *only* source resolving the Brazilian-reference requirement, and it was
-  marked ✅. Replaced with two verified UFMG papers: Sampaio, Souza, Collange &
-  Pereira, *Divergence analysis* (TOPLAS 35(4), 2013, DOI 10.1145/2523815) and
-  Sampaio, Gedeon, Pereira & Collange, *Spill code placement for SIMD machines*
-  (SBLP 2012, p. 12–26).
-- **Rau & Fisher's DOI was wrong** — `BF01205182` is Lowney et al.,
-  *The Multiflow trace scheduling compiler*. Correct: `BF01205181`.
-
-**✅ Promoted to verified-at-source:** Huerta's 0.09% vs 5.32% read verbatim in
-the arXiv PDF (§7 + Table 7); Wong, Gebhart, Zhang reference data confirmed.
-**Corrected from the Mesa tree:** SQTT is `MESA_VK_TRACE=rgp`
-(`radv_instance.c:150-155`), not the legacy `RADV_THREAD_TRACE=1`; VGPR
-allocation granularity on a 1536-VGPR SIMD is **24/12, not 16/8** (ISA §3.3.2.1);
-SGPRs can never limit occupancy on RDNA.
-
-## 2026-08-17 — research foundation & synthesis completed
-
-No code ran. Produced the comprehensive research layer in `docs/` and three PT-BR
-mind maps in `mapas/` (`Premissa`, `Metodologia`, `Board`).
-
-**🔴 Core Findings from Primary ISAs, Mesa source, and LLVM backend:**
-- **Framing corrected:** Hardware interlocks resolve dependencies for correctness in
-  both RDNA2 (§4.4) and RDNA3 (§5.6). RDNA3 introduces `S_DELAY_ALU` (§5.7, §16.5)
-  to optimize issue distance and multi-wave occupancy on ALU stalls.
-- **Wave64 Driver Default:** `radv_physical_device.c:2505` defaults CS/PS/GE to Wave64,
-  structurally preventing Wave32-only VOPD dual-issue (§7.6).
-- **Occupancy math:** 256 VGPRs on gfx1101 allocates 264 VGPRs (granularity 24),
-  yielding strictly 5 waves/SIMD (31.25%), not 6.
-- **Architectural Permanence:** LLVM AMDGPU backend confirms GFX12 (RDNA4) expands
-  `S_DELAY_ALU` (FP8/BF8 packed types), proving it is a durable paradigm shift.
-- **Literature & Brazilian Reference:** Huerta et al. 2025 (arXiv:2503.20481)
-  quantifies 0.09% control code area vs 5.32% scoreboard; Dias & Pereira (UFMG,
-  TOPLAS 2016) provides the top Brazilian GPU register/divergence foundation.
-
-## 2026-08-03 — corpus merge, Metric 3, ISA analysis
-
-Merged `.foz` per game (re6 52%, remnant2 50%, helldivers2 42%). M1 null verdict
-passed (17,725 rows, zero delta). M3 null verdict passed (6 shaders, −0.008%).
-M3 covers native Vulkan; D3D12/vkd3d titles stay on M1+M2.
-
-## Next step
-
-1. **E2.2 — scale the ablation to the whole corpus.** The solcesto run took ten
-   minutes and produced the project's first real number. Repeat it across all 18
-   titles under `stock` / `stock-wave32` / `stock-novopd` / `stock-nosched`, join
-   on `(Pipeline hash, Executable name)`, group by `cohort`/`api`.
-   **Cheapest defensible result available; nothing new needs to be built.**
-2. **Resolve the waves/SIMD 32-vs-16 discrepancy** (ARM2 §5) — it sits under H3.
-3. **Run M3** on the native-Vulkan subset under `stock` vs `stock-wave32`: turn
-   ACO's modeled −14.08% into measured GPU time, or refute it.
-4. **`tcc collect`** on the 10 games holding unsaved data (`tcc collect --check`).
-5. **PRE_PROJETO_v5.tex** — v4 cites the non-existent `aco_opt_vopd.cpp`.
-
-## Built vs missing
-
-| | |
+| Component | Current interpretation |
 |---|---|
-| session/config/doctor/provenance, foz snapshot+delta, arm/steam/wrapper, game bench | ✅ works |
-| `collect` + corpus (30.02 GB, 18 games, 100% current, sha256-verified) | ✅ |
-| `stats`/`mine`/`compare`/`chart`/`isa` — M1, null verdict passed | ✅ |
-| `bench shaders` + `ledger` — M3, null verdict passed, native-Vulkan only | ✅ |
-| research layer: premise, methodology, state of the art, synthesis, glossary, bib, guidelines | ✅ complete |
-| pre-project `.docx` (phase 2) | ❌ not started |
-| `hazards.py`, occupancy model (H3), workload taxonomy, statistics layer | ❌ not started |
-| `rga.py`, `renderdoc_ctl.py`, `report.py` | ❌ not started |
+| Experiment registry, runner, profile/null/coverage checks | Exists; E2.6 demonstrates a run and its failed coverage gate |
+| Static replay and ISA/statistics tools | Exists; metric meanings and cross-backend missing values need the documented care |
+| Compute timing harness | Exists; synthesized resources, batch timing and default trimming require explicit validation |
+| Authored compute experiment with output oracle | Not implemented as a complete path; build only if existing compute candidates fail prerequisites |
+| Graphics timing harness, allocator patch, isolated delay-hint intervention | Deferred; not prerequisites for the static pilot |
 
-## Open questions
+Passing repository tests is not a certification of all scientific instruments.
+Validation results for this edit are in
+[validation.json](docs/attic/2026-09-07/validation.json).
 
-- **Which GPU?** Target is RX 7800 XT = Navi 32 = **gfx1101**.
-- **Does the custom compiler actually differ?** Still byte-identical.
-- **`bin/` is gitignored**, so `bin/tcc-launch.sh` needs a backup in git.
-- **`data/archive/` — 2.4 GB** untracked legacy logs: `rm -rf data/archive`?
-- **Bibliography:** Brazilian reference resolved via Prof. Fernando Pereira (UFMG, TOPLAS 2016).
+## How to work
 
-## Waiting on a human
+One open increment at a time, six phases, recorded in
+[WORKFLOW](docs/WORKFLOW.md). Pick from [corpusToResearch](docs/corpusToResearch.md)
+only at phase 1; while an increment is open that backlog is closed for selection.
+The current increment is **I-001** on that file's board.
 
-- [ ] Steam launch options → `<repo>/bin/tcc-launch.sh %command%` for **control,
-      cs2, re-requiem, remnant2** (metro-ee done); clear Remnant II's old GFXRECON options
-- [ ] CS2: subscribe to workshop map `3240880604`
-- [ ] `sudo apt install renderdoc vkmark`; RGA tarball → `tools/rga/`; GravityMark → `tools/`
-- [ ] Wukong **Benchmark Tool** appid **3132990** (2358720 = base game, not the bench)
-- [ ] Pre-project cover: full student name and advisor name (placeholders for now)
+## Next action
+
+```bash
+rtk proxy ./build/venv/bin/tcc experiment show E2.2
+```
+
+Delegate [C1](docs/plans/CURRENT_STUDY.md) with the shared contract. The command
+currently shows an uncommitted definition and no registered E2.2 runs.
+Review/freeze the definition before a confirmatory run. The next measurement is
+`./build/venv/bin/tcc experiment run E2.2 --session-game solcesto`; uncommitted
+runs remain exploratory. Do not bypass failed checks. Then select one checkable
+compute case before interpreting M3 timing. The protocol and decision criteria
+are in [METHODOLOGY](docs/METHODOLOGY.md) and [ARM2](docs/ARM2_COMPILER.md).
+
+## Navigation and deferred work
+
+[ARM1](docs/ARM1_CORPUS.md) · [ARM2](docs/ARM2_COMPILER.md) ·
+[PREMISE](docs/PREMISE.md) · [METHODOLOGY](docs/METHODOLOGY.md) ·
+[METRICS](docs/METRICS.md) · [WORKFLOW](docs/WORKFLOW.md) ·
+[GLOSSARY](docs/GLOSSARY.md) ·
+[BIBLIOGRAPHY](docs/BIBLIOGRAPHY.md) · [corpusToResearch](docs/corpusToResearch.md).
+
+The old implementation/human task lists remain in
+[the TODO snapshot](docs/attic/2026-09-07/operational-snapshots/TODO.md).
+Recheck installation, download and Steam configuration status only when needed.
+Do not act on historical deletion suggestions or claim the old environment is current.

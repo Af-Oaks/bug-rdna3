@@ -4,8 +4,8 @@ Custom rules for this repository. `AGENTS.md` §0.8 points here; these complemen
 it and win on conflict. The mechanism is in [DOMAIN.md](DOMAIN.md), live status
 in [ONGOING.md](ONGOING.md), the queue in [TODO.md](TODO.md).
 
-This repo is a thesis workspace measuring why AMD RDNA3 shows uneven
-gen-over-gen gains. Target: RX 7800 XT, Navi 32, **gfx1101**.
+This thesis workspace characterizes compiler scheduling interventions on AMD RDNA3.
+Generational uplift is historical motivation, not a locally measured outcome. Target: RX 7800 XT, Navi 32, **gfx1101**.
 
 ## Read in this order
 
@@ -13,28 +13,32 @@ gen-over-gen gains. Target: RX 7800 XT, Navi 32, **gfx1101**.
 2. **[DOMAIN.md](DOMAIN.md)** — what a `.foz` is, why replay recompiles, what the
    columns mean, what the hypotheses are and where they stand.
 3. **[src/CONTEXT.md](src/CONTEXT.md)** — the code, explained per folder.
-4. **[TODO.md](TODO.md)** — the queue. Measurement plans live in `docs/`:
-   [THESIS_NOTES.md](docs/THESIS_NOTES.md) and
-   [METRICS_CATALOG.md](docs/METRICS_CATALOG.md).
+4. **[TODO.md](TODO.md)** — the bounded queue. Start the research through
+   [currentResearch](docs/currentResearch.md); measurement definitions live in
+   [METRICS](docs/METRICS.md).
 
 ## The research layer — read before writing anything academic
 
-Added 2026-08-17. These carry the thesis argument; the files above carry the
-mechanism. Anything that will reach the dissertation goes through them.
+Consolidated 2026-09-07 at the user's request. The nine active documents below
+own the research plan; older documents are preserved, not treated as current evidence.
+The evidence rules formerly in RESEARCH_GUIDELINES are now binding in METHODOLOGY.
 
-| file | what it holds |
+| file | purpose |
 |---|---|
-| [docs/PREMISE.md](docs/PREMISE.md) | why the study exists: the announced-vs-measured gap, and **what RDNA3 actually changed according to AMD's own manuals** — the popular "it removed hazard detection" framing is wrong and §2 shows why |
-| [docs/STATE_OF_THE_ART.md](docs/STATE_OF_THE_ART.md) | **verified reference data** (`S_DELAY_ALU` encoding, VOPD rules, gfx1101 occupancy constants) + the literature on compiler-managed hazards + §4, the claim-by-claim audit of the reports now in `docs/attic/`, whose bitfield and occupancy tables are **wrong** |
-| [docs/RESEARCH_SYNTHESIS_AND_REFUTATION.md](docs/RESEARCH_SYNTHESIS_AND_REFUTATION.md) | second-opinion layer. Its occupancy work is sound; its LLVM/GFX12 sections are **unverified and labelled as such**, and three of its claims were retracted on 2026-08-20 |
-| [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | research question, the three hypotheses with falsification criteria, the variable table, the nine-step protocol, the outcome space, threats to validity |
-| [docs/GLOSSARY.md](docs/GLOSSARY.md) | controlled vocabulary, PT/EN, each term tied to its ISA section |
-| [docs/BIBLIOGRAPHY.md](docs/BIBLIOGRAPHY.md) | annotated references, ABNT, each with a verification status. **Nothing ⚠️ may be cited** |
-| [docs/RESEARCH_GUIDELINES.md](docs/RESEARCH_GUIDELINES.md) | claim classes, provenance obligations, the standing prohibitions. **Binding on agents** |
-| [docs/ARM1_CORPUS.md](docs/ARM1_CORPUS.md) | **Arm 1** — the `.foz` production corpus: what each instrument proved, the queued analyses in dependency order, and what this arm structurally cannot conclude |
-| [docs/ARM2_COMPILER.md](docs/ARM2_COMPILER.md) | **Arm 2** — microbenchmarking and compiler architecture: the ACO pass order read at the source, the post-RA/VOPD-blind-allocator finding, the `ACO_DEBUG` ablation switches, six experiments, and the first measured result |
-| [docs/preprojeto/](docs/preprojeto/) | the PT-BR pre-project, LaTeX. **One new numbered file per revision** — never edit a version in place |
-| [docs/attic/](docs/attic/README.md) | **retired documents. Nothing here may be cited.** Claims checked and found wrong; kept as history, not as evidence |
+| [docs/currentResearch.md](docs/currentResearch.md) | one active question, reading and next experiment |
+| [docs/ARM1_CORPUS.md](docs/ARM1_CORPUS.md) | characterize production pipelines with the three-profile comparison |
+| [docs/ARM2_COMPILER.md](docs/ARM2_COMPILER.md) | validate controlled compute timing, then investigate one mechanism |
+| [docs/PREMISE.md](docs/PREMISE.md) | thesis motivation, limits and corrections for a future proposal revision |
+| [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | protocol, evidence rules, correctness and statistics |
+| [docs/METRICS.md](docs/METRICS.md) | definitions, units, denominators and instrument limits |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | vocabulary and explanations, with Portuguese equivalents |
+| [docs/BIBLIOGRAPHY.md](docs/BIBLIOGRAPHY.md) | sources supporting active work, with verification scope |
+| [docs/corpusToResearch.md](docs/corpusToResearch.md) | ARM1, ARM2 and related research routes with reopening conditions |
+| [docs/attic/2026-09-07/](docs/attic/2026-09-07/) | preserved originals, proposal v5, source audit and integrity manifest |
+
+Proposal v5 is preserved in the dated archive. Never edit a numbered proposal
+revision in place; a future revision must have a new number. Archiving a document
+means it is historical, not that every statement in it has been found false.
 
 **Standing rule added 2026-08-20:** a ✅ mark is a claim like any other. The
 project shipped a fabricated reference carrying one — *"DIAS, B. C.; PEREIRA,

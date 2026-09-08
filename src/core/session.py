@@ -11,7 +11,7 @@ from __future__ import annotations
 import functools
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +53,7 @@ def _load_schema(name: str) -> dict:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 def _note_entry(text: str) -> dict[str, str]:
@@ -95,7 +95,7 @@ class Session:
 
     # -- lifecycle ------------------------------------------------------
     @classmethod
-    def create(cls, game: str, scene: str, note: str | None = None) -> "Session":
+    def create(cls, game: str, scene: str, note: str | None = None) -> Session:
         game_slug = slugify(game)
         scene_slug = slugify(scene)
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -118,7 +118,7 @@ class Session:
         return session
 
     @classmethod
-    def load(cls, ref: str) -> "Session":
+    def load(cls, ref: str) -> Session:
         dirs = _all_session_dirs()
         if ref == "@last":
             if not dirs:
@@ -138,7 +138,7 @@ class Session:
         return cls._load_dir(matches[0])
 
     @classmethod
-    def _load_dir(cls, root: Path) -> "Session":
+    def _load_dir(cls, root: Path) -> Session:
         manifest = util.read_json(root / "session.json")
         registry_path = root / "artifacts.json"
         # save() always writes both files together, so a manifest without a

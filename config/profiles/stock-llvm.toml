@@ -1,0 +1,49 @@
+# Stock Mesa build, compiling shaders through the AMD LLVM backend instead of
+# Valve's ACO (RADV_DEBUG=llvm -> radv_instance.c:50 -> pdev->use_llvm ->
+# radv_use_llvm_for_stage(), radv_physical_device.h:280-283, which applies to
+# every stage with no gating).
+#
+# Arm 2, experiment E2.6. Two independent teams solving one ISA constraint;
+# where they disagree, at least one is leaving something on the table.
+#
+# Runnable here because the local Mesa build was configured with
+# `amd-use-llvm = True` and `llvm = enabled` (build/mesa/meson-info/
+# intro-buildoptions.json, llvm-config 18.1.3). Verified 2026-09-02.
+#
+# NOTE ON WAVE SIZE: the Wave64 default is RADV's, not a compiler-backend
+# choice -- radv_shader.c picks the wave size from pdev->{cs,ps,ge}_wave_size
+# before radv_use_llvm_for_stage() is ever consulted. So this profile compares
+# two compilers at the SAME wave size, which is what makes it a clean A/B.
+#
+# Added 2026-09-02.
+
+[profile]
+name = "stock-llvm"
+driver = "stock"
+radv_debug = ["llvm"]
+radv_perftest = []
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+
+# `code_size` and NOT `instructions`, for a reason found by running it:
+# `Instructions`, `VALU`, `SALU`, `Latency` and `Inverse Throughput` are ACO's
+# OWN statistics (aco_statistics.cpp, surfaced through radv_pipeline.c:839).
+# Under the LLVM backend they are reported as **0**. So "instructions differ"
+# would pass on 100% of stages whether or not LLVM had actually compiled
+# anything -- a check that passes for the wrong reason is no better than one
+# that cannot fail.
+#
+# `code_size` comes from the driver's shader config rather than from ACO, so it
+# is non-zero on both sides and genuinely comparable.
+# Measured on solcesto 2026-09-02: ACO median 432 bytes, LLVM median 428,
+# differing on 105/105 joined stages.
+[bite]
+baseline = "stock"
+metric = "code_size"
+change = "differs"
+min_fraction = 0.90
+note = "RADV_DEBUG=llvm verified to engage on solcesto 2026-09-02. Do NOT use ACO-only counters (instructions/valu/salu/latency/inverse_throughput/vopd) to compare these arms: LLVM reports them as 0."

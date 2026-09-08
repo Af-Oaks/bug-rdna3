@@ -1,0 +1,94 @@
+# E2.6 -- ACO versus the AMD LLVM backend on identical input.
+#
+# The cheapest unrun experiment in the project: one profile, one replay path,
+# no new code, no compiler patch. The local Mesa build was configured with
+# amd-use-llvm = True, so RADV_DEBUG=llvm reaches a real second compiler.
+#
+# Pre-registered 2026-09-02. Nothing has been run.
+
+[experiment]
+id = "E2.6"
+title = "ACO vs the AMD LLVM backend on identical input"
+hypothesis = """
+ACO and the LLVM AMDGPU backend compile the same SPIR-V for the same target
+under the same driver wave-size policy, so any difference in s_delay_alu
+density, VOPD rate, register usage or ACO's modeled cost is attributable to
+compiler design rather than to hardware. Where the two disagree, at least one
+of them is leaving something on the table -- and because both are open, the
+reason is readable rather than reverse-engineered.
+"""
+arms = ["stock", "stock-llvm"]
+control = "stock"
+games = ["solcesto"]
+# Only driver-reported columns are comparable across these two arms. The ACO
+# counters are collected anyway -- they are the evidence that LLVM does not
+# report them -- but they must not be read as a delta. See notes.
+metrics = ["code_size", "vgprs", "sgprs", "spilled_vgprs", "spilled_sgprs",
+           "max_waves", "subgroup_size", "lds", "scratch",
+           "instructions", "valu", "salu", "vopd", "inverse_throughput"]
+join_key = ["pipeline_hash", "stage"]
+min_join_rate = 0.95
+null_arm = true
+notes = """
+PRELIMINARY OBSERVATION, 2026-09-02, from a hand-run pilot before this
+definition existed -- treat as a design input, not a result:
+
+  * RADV_DEBUG=llvm DOES engage on this build.
+  * LLVM produced stats for only **105 of 229** ACO stages (45.9%). The 124
+    missing stages are 80 fragment, 42 vertex, 2 vertex+geometry. Whether LLVM
+    failed to compile them or the replayer dropped them is UNKNOWN and is the
+    first thing this experiment must establish -- a coverage gap that large
+    breaks the "denominator never shrinks" rule, and the join gate is expected
+    to FAIL at 0.95. That failure is the finding, not an error to route around.
+  * ACO's own counters read 0 under LLVM: instructions, valu, salu, latency,
+    inverse_throughput, vopd. They are ACO statistics
+    (aco_statistics.cpp -> radv_pipeline.c:839), not driver facts.
+  * Driver-reported columns that ARE comparable: code_size (ACO median 432 vs
+    LLVM 428, differing on 105/105), vgprs (24 vs 16 median), sgprs, max_waves,
+    subgroup_size, spilled_*.
+  * subgroup_size was 64 on both arms across all 105 joined stages, confirming
+    that wave size is driver policy and not a backend choice.
+
+Start on solcesto: 158 graphics pipelines / 300 stages, replays in about ten
+minutes, and it is the one title whose numbers are already known under `stock`
+(2026-08-21), so a gross harness fault shows up immediately as a mismatch
+against a figure on record.
+
+Wave size is NOT a confound here. radv_shader.c fixes the wave size from
+pdev->{cs,ps,ge}_wave_size before radv_use_llvm_for_stage() is consulted, so
+both arms compile at the driver's default Wave64. If the reported subgroup_size
+differs between arms, that assumption is wrong and everything else in the run
+must be re-read before use.
+"""
+
+[acceptance]
+primary_metric = "instructions"
+criteria = """
+The run is INFORMATIVE if the bite check passes (instruction counts differ on
+>= 90% of stages, i.e. LLVM really compiled the shaders) and the join rate is
+>= 95% per game.
+
+Read the result as:
+  * LLVM allocates materially fewer VGPRs or emits smaller code at equal wave
+    size -> ACO has recoverable headroom on RDNA3, and register pressure is
+    where to look.
+  * The two are within noise on the comparable columns -> the two backends
+    converge, which retires a hypothesis cheaply and is worth reporting.
+  * LLVM is worse or cannot compile a large fraction of real game pipelines ->
+    that is a finding about the vendor backend's coverage of graphics workloads,
+    and it also explains why RADV ships ACO by default.
+
+REPORT THE COVERAGE FIRST, before any delta. A 46% join rate means the delta is
+computed over the subset LLVM could handle, which is not a random subset of the
+corpus -- it is biased toward whatever LLVM finds easy. No mean over that subset
+may be presented as a property of the game.
+
+NOTE: every metric here is static, and half of them are ACO's own. Any delta on
+instructions / valu / salu / latency / inverse_throughput / vopd across these
+two arms is an artifact of LLVM not reporting them, NOT a compiler difference.
+"""
+falsified_if = """
+The bite check fails -- code_size does not move on >= 90% of stages. That means
+RADV silently fell back to ACO and the comparison never happened. Do not report
+a null from it; fix the build or the flag first.
+"""

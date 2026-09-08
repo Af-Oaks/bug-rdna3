@@ -2,7 +2,9 @@
 # root (walked up from src/core/paths.py); ~ paths are expanded as-is.
 
 [paths]
-data_dir = "data"
+# data_dir was removed 2026-09-02: it was a key that collect/corpus/ledger read
+# and session.py did not, so pointing it elsewhere split artifacts across two
+# roots silently. `paths.data_dir()` is the single owner and is not configurable.
 mesa_stock = "build/install"
 mesa_custom = "build/install_custom"
 tools_dir = "tools"

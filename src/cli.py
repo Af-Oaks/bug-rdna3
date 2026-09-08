@@ -19,25 +19,29 @@ import shlex
 import sys
 from pathlib import Path
 
-from core import __version__
-from core.errors import TccError
-from launcher import arm as arm_mod
-from benchmark import game_bench as bench_mod
-from benchmark import ledger as ledger_mod
-from benchmark import shaderbench as sb_mod
-from core import config as config_mod
-from shader_extractor import collect as collect_mod
-from shader_extractor import corpus as corpus_mod
-from shader_extractor import foz as foz_mod
 from analysis import chart as chart_mod
 from analysis import compare as compare_mod
 from analysis import isa as isa_mod
 from analysis import mine as mine_mod
-from core import session as session_mod
+from analysis import pairing as pairing_mod
 from analysis import stats as stats_mod
+from benchmark import game_bench as bench_mod
+from benchmark import ledger as ledger_mod
+from benchmark import shaderbench as sb_mod
+from core import __version__, toolchain
+from core import config as config_mod
+from core import paths as paths_mod
+from core import session as session_mod
+from core.errors import TccError
+from experiment import registry as exp_registry
+from experiment import results as exp_results
+from experiment import runner as exp_runner
+from launcher import arm as arm_mod
 from launcher import steam as steam_mod
-from core import toolchain
-
+from shader_extractor import collect as collect_mod
+from shader_extractor import corpus as corpus_mod
+from shader_extractor import foz as foz_mod
+from shader_extractor import generator as generator_mod
 
 # ---------------------------------------------------------------------------
 # doctor
@@ -357,7 +361,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
 def cmd_corpus_build(args: argparse.Namespace) -> int:
     """Merge every collected .foz for a game into one deduplicated corpus."""
     slugs = args.game.split(",") if args.game else [
-        d.name for d in sorted((config_mod.load_tcc_config().paths.data_dir / "foz").iterdir())
+        d.name for d in sorted((paths_mod.data_dir() / "foz").iterdir())
         if d.is_dir()
     ]
     results, failures = [], {}
@@ -394,6 +398,197 @@ def cmd_corpus_show(args: argparse.Namespace) -> int:
     return 0
 
 
+
+# ---------------------------------------------------------------------------
+# experiment -- the pre-registered sweep
+# ---------------------------------------------------------------------------
+
+
+def _corpus_foz_for(game: str):
+    """Resolve one game's database for a sweep.
+
+    The sweep spans games, so it cannot lean on the session's own game the way
+    `resolve_foz` does. Precedence mirrors it: merged corpus first, then the
+    largest archived file. Never by mtime.
+    """
+    candidate = corpus_mod.corpus_foz(game)
+    if candidate.is_file():
+        return candidate
+    archive = sorted((paths_mod.data_dir() / "foz" / game).glob("*.foz"))
+    if not archive:
+        return None
+    return max(archive, key=lambda p: p.stat().st_size)
+
+
+def cmd_experiment_list(args: argparse.Namespace) -> int:
+    ids = exp_registry.list_experiments()
+    if args.json:
+        print(json.dumps(ids, indent=2))
+        return 0
+    if not ids:
+        print("no experiments defined; add config/experiments/<id>.toml")
+        return 0
+    for eid in ids:
+        e = exp_registry.load(eid)
+        mark = " " if exp_registry.is_committed(e) else "*"
+        runs = len(exp_results.list_runs(eid))
+        print(f"{mark}{e.id:<8} {len(e.resolved_arms())} arms  {len(e.resolved_games()):>2} games  "
+              f"{runs} run(s)  {e.title}")
+    print("\n* = definition not committed; results from it are exploratory (R8)")
+    return 0
+
+
+def cmd_experiment_show(args: argparse.Namespace) -> int:
+    e = exp_registry.load(args.id)
+    if args.json:
+        print(json.dumps({"id": e.id, "title": e.title, "arms": e.resolved_arms(),
+                          "games": e.resolved_games(), "metrics": e.metrics,
+                          "primary_metric": e.acceptance.primary_metric,
+                          "committed": exp_registry.is_committed(e)}, indent=2))
+        return 0
+    print(f"{e.id} -- {e.title}")
+    print(f"committed: {exp_registry.is_committed(e)}   join key: {e.join_key}   "
+          f"min join rate: {e.min_join_rate:.0%}")
+    print(f"\narms:  {', '.join(e.resolved_arms())}   (control: {e.control})")
+    for arm in e.resolved_arms():
+        spec = exp_registry.load_bite_spec(arm)
+        desc = "NO [bite] BLOCK - unaudited" if spec is None else \
+            f"{spec.metric} {spec.change} vs {spec.baseline} (>= {spec.min_fraction:.0%})"
+        print(f"       {arm:<24} {desc}")
+    print(f"\ngames: {len(e.resolved_games())} -- {', '.join(e.resolved_games())}")
+    print(f"\nhypothesis:\n{e.hypothesis.strip()}")
+    print(f"\nprimary metric: {e.acceptance.primary_metric}")
+    print(f"acceptance:\n{e.acceptance.criteria.strip()}")
+    if e.acceptance.falsified_if:
+        print(f"\nfalsified if:\n{e.acceptance.falsified_if.strip()}")
+    if e.notes:
+        print(f"\nnotes:\n{e.notes.strip()}")
+    runs = exp_results.list_runs(e.id)
+    print(f"\nruns: {', '.join(r for _, r in runs) if runs else '(none)'}")
+    return 0
+
+
+def cmd_experiment_run(args: argparse.Namespace) -> int:
+    e = exp_registry.load(args.id)
+    games = args.games.split(",") if args.games else None
+    session = (session_mod.Session.load(args.session) if args.session
+               else session_mod.Session.create(game=args.session_game or "corpus",
+                                               scene=f"experiment-{e.id}",
+                                               note=f"{e.id}: {e.title}"))
+    report = exp_runner.run(
+        e, session, games=games, skip_bite=args.skip_bite, skip_null=args.skip_null,
+        allow_unaudited=args.allow_unaudited, exploratory=args.exploratory,
+        foz_for_game=_corpus_foz_for,
+    )
+    if args.json:
+        print(json.dumps({"experiment": report.experiment, "run_id": report.run_id,
+                          "aborted": report.aborted, "bite": report.bite_checks,
+                          "null": report.null_check, "join": report.join_report,
+                          "outcomes": [vars(o) for o in report.outcomes]}, indent=2, default=str))
+    else:
+        print(exp_runner.render(report, e))
+    return 1 if report.aborted else 0
+
+
+def _add_experiment_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
+    p_exp = sub.add_parser("experiment", parents=[common],
+                           help="run a pre-registered experiment (config/experiments/*.toml)")
+    exp_sub = p_exp.add_subparsers(dest="experiment_action", required=True)
+
+    p = exp_sub.add_parser("list", parents=[common])
+    p.set_defaults(func=cmd_experiment_list)
+
+    p = exp_sub.add_parser("show", parents=[common])
+    p.add_argument("id")
+    p.set_defaults(func=cmd_experiment_show)
+
+    p = exp_sub.add_parser("run", parents=[common])
+    p.add_argument("id")
+    p.add_argument("--games", default=None,
+                   help="comma-separated slugs, overriding the experiment definition")
+    p.add_argument("--session", default=None, help="reuse a session (default: create one)")
+    p.add_argument("--session-game", default=None,
+                   help="game slug for the created session (default: corpus)")
+    p.add_argument("--skip-bite", action="store_true",
+                   help="skip the per-arm 'does this knob bite' gate. Only for re-runs where "
+                        "the gate already passed in the same session")
+    p.add_argument("--skip-null", action="store_true",
+                   help="skip the control-vs-itself null gate. Same caveat")
+    p.add_argument("--allow-unaudited", action="store_true",
+                   help="permit arms with no [bite] block; a null from them means nothing")
+    p.add_argument("--exploratory", action="store_true",
+                   help="mark results exploratory: not reportable as confirmatory (R8)")
+    p.set_defaults(func=cmd_experiment_run)
+
+
+def cmd_profile_audit(args: argparse.Namespace) -> int:
+    """Prove a profile changes the emitted code, standalone."""
+    session = (session_mod.Session.load(args.session) if args.session
+               else session_mod.Session.create(game=args.game, scene="profile-audit",
+                                               note=f"bite check: {args.profile}"))
+    foz = _corpus_foz_for(args.game)
+    verdict = exp_runner.check_bite(session, args.profile, foz_path=foz)
+    if args.json:
+        print(json.dumps(verdict, indent=2))
+    else:
+        print(f"profile   {verdict['arm']}")
+        print(f"verdict   {verdict['status'].upper()}")
+        for k in ("baseline", "metric", "change", "observed_fraction",
+                  "baseline_fraction", "required_fraction", "joined_rows"):
+            if k in verdict:
+                print(f"{k:<19} {verdict[k]}")
+        if verdict.get("detail"):
+            print(f"\n{verdict['detail']}")
+    return 0 if verdict["status"] == "pass" else 1
+
+
+def _add_profile_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
+    p_prof = sub.add_parser("profile", parents=[common],
+                            help="audit a profile: prove its knob changes the emitted code")
+    prof_sub = p_prof.add_subparsers(dest="profile_action", required=True)
+    p = prof_sub.add_parser("audit", parents=[common])
+    p.add_argument("profile")
+    p.add_argument("--game", default="solcesto",
+                   help="corpus to pilot against (default: solcesto -- small, and its "
+                        "numbers under stock are already on record)")
+    p.add_argument("--session", default=None)
+    p.set_defaults(func=cmd_profile_audit)
+
+
+def cmd_corpus_api_detect(args: argparse.Namespace) -> int:
+    """Read each game's SPIR-V generator out of its corpus.
+
+    `api` is "unknown" in most game TOMLs and A1.1 cannot stratify without it.
+    This never guesses: a generator that does not identify an API is reported
+    unresolved rather than mapped.
+    """
+    slugs = args.game.split(",") if args.game else [
+        d.name for d in sorted((paths_mod.data_dir() / "foz").iterdir()) if d.is_dir()]
+    detections, failures = [], {}
+    for slug in slugs:
+        try:
+            detections.append(generator_mod.detect(slug, sample=args.sample))
+        except TccError as exc:
+            failures[slug] = str(exc)
+    if args.json:
+        print(json.dumps([vars(d) for d in detections], indent=2))
+    else:
+        print(generator_mod.render(detections))
+    written = []
+    if args.write:
+        for d in detections:
+            if d.api and d.confidence in ("exact", "strong"):
+                generator_mod.write_api(d.game, d.api)
+                written.append(f"{d.game}={d.api}")
+        print(f"\nwrote api for {len(written)}: {', '.join(written) or '(none)'}")
+        weak = [d.game for d in detections if d.api and d.confidence == "weak"]
+        if weak:
+            print(f"NOT written (weak, mixed toolchains -- decide by hand): {', '.join(weak)}")
+    for slug, why in sorted(failures.items()):
+        print(f"{slug:<18} SKIPPED  {why}", file=sys.stderr)
+    return 0
+
+
 def _add_corpus_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
     p_corpus = sub.add_parser("corpus", parents=[common],
                               help="merge all collected .foz per game into one database")
@@ -406,6 +601,15 @@ def _add_corpus_parser(sub: argparse._SubParsersAction, common: argparse.Argumen
 
     p = corpus_sub.add_parser("show", parents=[common])
     p.set_defaults(func=cmd_corpus_show)
+
+    p = corpus_sub.add_parser("api-detect", parents=[common],
+                              help="identify each game's shader toolchain from its SPIR-V generator")
+    p.add_argument("--game", default=None, help="comma-separated slugs (default: everything collected)")
+    p.add_argument("--sample", type=int, default=generator_mod.DEFAULT_SAMPLE,
+                   help=f"modules to sample per game (default {generator_mod.DEFAULT_SAMPLE})")
+    p.add_argument("--write", action="store_true",
+                   help="write confidently-detected values into config/games/<slug>.toml")
+    p.set_defaults(func=cmd_corpus_api_detect)
 
 
 def _add_collect_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
@@ -602,6 +806,28 @@ def cmd_isa_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_isa_pairing(args: argparse.Namespace) -> int:
+    """Counterfactual VOPD pairing: why did each eligible pair fail to form?
+
+    Reads a directory of `--target isa` dumps -- either a session's
+    <session>/isa/<driver>/ or an explicit --dir -- and re-runs ACO's own
+    legality test over adjacent independent VALU pairs.
+    """
+    if args.dir:
+        isa_dir = Path(args.dir)
+    else:
+        session = session_mod.Session.load(args.session)
+        isa_dir = session.subdir("isa") / args.driver
+    rows = pairing_mod.analyse_dir(isa_dir)
+    if args.json:
+        print(json.dumps(pairing_mod.summarize(rows), indent=2))
+    else:
+        print(pairing_mod.render(rows))
+    if args.out:
+        print(f"\n{pairing_mod.write_report(Path(args.out), rows)}")
+    return 0
+
+
 def cmd_chart(args: argparse.Namespace) -> int:
     session = session_mod.Session.load(args.session)
     out = chart_mod.generate(session, driver=args.driver)
@@ -694,6 +920,14 @@ def _add_isa_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentPa
     p.add_argument("--b", required=True)
     p.set_defaults(func=cmd_isa_diff)
 
+    p = isa_sub.add_parser("pairing", parents=[common],
+                           help="why each VOPD-eligible pair did or did not form")
+    p.add_argument("--session", default=None)
+    p.add_argument("--driver", default="stock")
+    p.add_argument("--dir", default=None, help="an ISA dump directory, instead of a session")
+    p.add_argument("--out", default=None, help="write the full JSON report here")
+    p.set_defaults(func=cmd_isa_pairing)
+
 
 def _add_compare_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
     p = sub.add_parser("compare", parents=[common], help="diff two stats tables (Metric 1)")
@@ -721,6 +955,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_mine_parser(sub, common)
     _add_collect_parser(sub, common)
     _add_corpus_parser(sub, common)
+    _add_experiment_parser(sub, common)
+    _add_profile_parser(sub, common)
     _add_arm_launch_parsers(sub, common)
     _add_bench_parser(sub, common)
     _add_ledger_parser(sub, common)

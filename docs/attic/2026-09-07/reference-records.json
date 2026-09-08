@@ -1,0 +1,1465 @@
+[
+  {
+    "doi": "10.1145/2523815",
+    "title": [
+      "Divergence analysis"
+    ],
+    "author": [
+      {
+        "given": "Diogo",
+        "family": "Sampaio",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "Universidade Federal de Minas Gerais, Belo Horizonte, Brazil"
+          }
+        ],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Rafael Martins de",
+        "family": "Souza",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Universidade Federal de Minas Gerais, Belo Horizonte, Brazil"
+          }
+        ],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Caroline",
+        "family": "Collange",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "INRIA, Rennes Cedex, France"
+          }
+        ],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Fernando Magno Quintão",
+        "family": "Pereira",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Universidade Federal de Minas Gerais, Belo Horizonte, Brazil"
+          }
+        ],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2013,
+          12
+        ]
+      ]
+    },
+    "container-title": [
+      "ACM Transactions on Programming Languages and Systems"
+    ],
+    "page": "1-36",
+    "type": "journal-article"
+  },
+  {
+    "doi": "10.1007/978-3-642-33182-4_3",
+    "title": [
+      "Spill Code Placement for SIMD Machines"
+    ],
+    "author": [
+      {
+        "given": "Diogo Nunes",
+        "family": "Sampaio",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Elie",
+        "family": "Gedeon",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Fernando Magno Quintão",
+        "family": "Pereira",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Caroline",
+        "family": "Collange",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2012
+        ]
+      ]
+    },
+    "container-title": [
+      "Lecture Notes in Computer Science",
+      "Programming Languages"
+    ],
+    "page": "12-26",
+    "type": "book-chapter"
+  },
+  {
+    "doi": "10.1145/3018743.3018755",
+    "title": [
+      "Understanding the GPU Microarchitecture to Achieve Bare-Metal Performance Tuning"
+    ],
+    "author": [
+      {
+        "given": "Xiuxia",
+        "family": "Zhang",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "Chinese Academy of Sciences, Beijing, China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Guangming",
+        "family": "Tan",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Chinese Academy of Sciences, Beijing, China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Shuangbai",
+        "family": "Xue",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Chinese Academy of Sciences, Beijing, China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Jiajia",
+        "family": "Li",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Georgia Institute of Technology, Atlanta, GA, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Keren",
+        "family": "Zhou",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Chinese Academy of Sciences, Beijing, China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Mingyu",
+        "family": "Chen",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Chinese Academy of Sciences, Beijing, China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2017,
+          1,
+          26
+        ]
+      ]
+    },
+    "container-title": [
+      "Proceedings of the 22nd ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming"
+    ],
+    "page": "31-43",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1145/3168806",
+    "title": [
+      "Register allocation for Intel processor graphics"
+    ],
+    "author": [
+      {
+        "given": "Wei-Yu",
+        "family": "Chen",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "Intel, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Guei-Yuan",
+        "family": "Lueh",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Intel, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Pratik",
+        "family": "Ashar",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Intel, India"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Kaiyu",
+        "family": "Chen",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Intel, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Buqi",
+        "family": "Cheng",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Intel, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2018,
+          2,
+          24
+        ]
+      ]
+    },
+    "container-title": [
+      "Proceedings of the 2018 International Symposium on Code Generation and Optimization"
+    ],
+    "page": "352-364",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1145/3368826.3377918",
+    "title": [
+      "Optimizing occupancy and ILP on the GPU using a combinatorial approach"
+    ],
+    "author": [
+      {
+        "given": "Ghassan",
+        "family": "Shobaki",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "California State University at Sacramento, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Austin",
+        "family": "Kerbow",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Advanced Micro Devices, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Stanislav",
+        "family": "Mekhanoshin",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Advanced Micro Devices, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2020,
+          2,
+          22
+        ]
+      ]
+    },
+    "container-title": [
+      "Proceedings of the 18th ACM/IEEE International Symposium on Code Generation and Optimization"
+    ],
+    "page": "133-144",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1109/CGO57630.2024.10444869",
+    "title": [
+      "Instruction Scheduling for the GPU on the GPU"
+    ],
+    "author": [
+      {
+        "given": "Ghassan",
+        "family": "Shobaki",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "California State University,Department of Computer Science,Sacramento,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Pınar",
+        "family": "Muyan-Özçelik",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "California State University,Department of Computer Science,Sacramento,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Josh",
+        "family": "Hutton",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "California State University,Department of Computer Science,Sacramento,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Bruce",
+        "family": "Linck",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "California State University,Department of Computer Science,Sacramento,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Vladislav",
+        "family": "Malyshenko",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "California State University,Department of Computer Science,Sacramento,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Austin",
+        "family": "Kerbow",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "GPU-Compute Compiler Team, Advanced Micro Devices,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Ronaldo",
+        "family": "Ramirez-Ortega",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "California State University,Department of Computer Science,Sacramento,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Vahl Scott",
+        "family": "Gordon",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "California State University,Department of Computer Science,Sacramento,United States"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2024,
+          3,
+          2
+        ]
+      ]
+    },
+    "container-title": [
+      "2024 IEEE/ACM International Symposium on Code Generation and Optimization (CGO)"
+    ],
+    "page": "435-447",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1109/CGO57630.2024.10444841",
+    "title": [
+      "PresCount: Effective Register Allocation for Bank Conflict Reduction"
+    ],
+    "author": [
+      {
+        "given": "Xiaofeng",
+        "family": "Guan",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "Shainghai Jiao Tong University,Shanghai,China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Hao",
+        "family": "Zhou",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Shanghai Enflame Technology Co. Ltd,Shanghai,China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Guoqing",
+        "family": "Bao",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Shanghai Enflame Technology Co. Ltd,Shanghai,China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Handong",
+        "family": "Li",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Shainghai Jiao Tong University,Shanghai,China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Liang",
+        "family": "Zhu",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Shainghai Jiao Tong University,Shanghai,China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Jianguo",
+        "family": "Yao",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Shainghai Jiao Tong University,Shanghai,China"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2024,
+          3,
+          2
+        ]
+      ]
+    },
+    "container-title": [
+      "2024 IEEE/ACM International Symposium on Code Generation and Optimization (CGO)"
+    ],
+    "page": "170-181",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1109/MICRO.2012.21",
+    "title": [
+      "Rethinking DRAM Power Modes for Energy Proportionality"
+    ],
+    "author": [
+      {
+        "given": "Krishna T.",
+        "family": "Malladi",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Ian",
+        "family": "Shaeffer",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Liji",
+        "family": "Gopalakrishnan",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "David",
+        "family": "Lo",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Benjamin C.",
+        "family": "Lee",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Mark",
+        "family": "Horowitz",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2012,
+          12
+        ]
+      ]
+    },
+    "container-title": [
+      "2012 45th Annual IEEE/ACM International Symposium on Microarchitecture"
+    ],
+    "page": "131-142",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1109/MICRO.2014.41",
+    "title": [
+      "Skewed Compressed Caches"
+    ],
+    "author": [
+      {
+        "given": "Somayeh",
+        "family": "Sardashti",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Andre",
+        "family": "Seznec",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "David A.",
+        "family": "Wood",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2014,
+          12
+        ]
+      ]
+    },
+    "container-title": [
+      "2014 47th Annual IEEE/ACM International Symposium on Microarchitecture"
+    ],
+    "page": "331-342",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1109/HPCA.2015.7056023",
+    "title": [
+      "Coordinated static and dynamic cache bypassing for GPUs"
+    ],
+    "author": [
+      {
+        "given": "Xiaolong",
+        "family": "Xie",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Yun",
+        "family": "Liang",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Yu",
+        "family": "Wang",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Guangyu",
+        "family": "Sun",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Tao",
+        "family": "Wang",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2015,
+          2
+        ]
+      ]
+    },
+    "container-title": [
+      "2015 IEEE 21st International Symposium on High Performance Computer Architecture (HPCA)"
+    ],
+    "page": "76-88",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1007/BF01205181",
+    "title": [
+      "Instruction-level parallel processing: History, overview, and perspective"
+    ],
+    "author": [
+      {
+        "given": "B. Ramakrishna",
+        "family": "Rau",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      },
+      {
+        "given": "Joseph A.",
+        "family": "Fisher",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "role": "author",
+            "vocabulary": "crossref"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          1993,
+          5
+        ]
+      ]
+    },
+    "container-title": [
+      "The Journal of Supercomputing"
+    ],
+    "page": "9-50",
+    "type": "journal-article"
+  },
+  {
+    "doi": "10.1145/2000064.2000093",
+    "title": [
+      "Energy-efficient mechanisms for managing thread context in throughput processors"
+    ],
+    "author": [
+      {
+        "given": "Mark",
+        "family": "Gebhart",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "The University of Texas at Austin, Austin, TX, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Daniel R.",
+        "family": "Johnson",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "University of Illinois at Urbana-Champaign, Urbana, IL, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "David",
+        "family": "Tarjan",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "NVIDIA, Santa Clara, CA, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Stephen W.",
+        "family": "Keckler",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "NVIDIA / The University of Texas at Austin, Santa Clara, CA, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "William J.",
+        "family": "Dally",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "NVIDIA / Stanford University, Santa Clara, CA, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Erik",
+        "family": "Lindholm",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "NVIDIA, Santa Clara, CA, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Kevin",
+        "family": "Skadron",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "University of Virginia, Charlottesville, VA, USA"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2011,
+          6,
+          4
+        ]
+      ]
+    },
+    "container-title": [
+      "Proceedings of the 38th annual international symposium on Computer architecture"
+    ],
+    "page": "235-246",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1145/3696443.3708943",
+    "title": [
+      "CuAsmRL: Optimizing GPU SASS Schedules via Deep Reinforcement Learning"
+    ],
+    "author": [
+      {
+        "ORCID": "https://orcid.org/0009-0008-9713-1678",
+        "authenticated-orcid": false,
+        "given": "Guoliang",
+        "family": "He",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "University of Cambridge, Cambridge, United Kingdom"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "ORCID": "https://orcid.org/0000-0002-5552-4536",
+        "authenticated-orcid": false,
+        "given": "Eiko",
+        "family": "Yoneki",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "University of Cambridge, Cambridge, United Kingdom"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2025,
+          3
+        ]
+      ]
+    },
+    "container-title": [
+      "Proceedings of the 23rd ACM/IEEE International Symposium on Code Generation and Optimization"
+    ],
+    "page": "493-506",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1109/ISPASS.2010.5452013",
+    "title": [
+      "Demystifying GPU microarchitecture through microbenchmarking"
+    ],
+    "author": [
+      {
+        "given": "Henry",
+        "family": "Wong",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Misel-Myrto",
+        "family": "Papadopoulou",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Maryam",
+        "family": "Sadooghi-Alvandi",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Andreas",
+        "family": "Moshovos",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2010,
+          3
+        ]
+      ]
+    },
+    "container-title": [
+      "2010 IEEE International Symposium on Performance Analysis of Systems &amp; Software (ISPASS)"
+    ],
+    "page": "235-246",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1145/3725843.3756041",
+    "title": [
+      "Dissecting and Modeling the Architecture of Modern GPU Cores"
+    ],
+    "author": [
+      {
+        "ORCID": "https://orcid.org/0000-0003-0052-7710",
+        "authenticated-orcid": false,
+        "given": "Rodrigo",
+        "family": "Huerta",
+        "sequence": "first",
+        "affiliation": [
+          {
+            "name": "Universitat Politècnica de Catalunya, Barcelona, Spain"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "ORCID": "https://orcid.org/0000-0003-2377-6939",
+        "authenticated-orcid": false,
+        "given": "Mojtaba Abaie",
+        "family": "Shoushtary",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Universitat Politècnica de Catalunya, Barcelona, Spain"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "ORCID": "https://orcid.org/0000-0001-5325-9153",
+        "authenticated-orcid": false,
+        "given": "José-Lorenzo",
+        "family": "Cruz",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Universitat Politècnica de Catalunya, Barcelona, Spain"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "ORCID": "https://orcid.org/0000-0002-0009-0996",
+        "authenticated-orcid": false,
+        "given": "Antonio",
+        "family": "Gonzalez",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Universitat Politècnica de Catalunya, Barcelona, Spain"
+          }
+        ],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2025,
+          10,
+          17
+        ]
+      ]
+    },
+    "container-title": [
+      "Proceedings of the 58th IEEE/ACM International Symposium on Microarchitecture"
+    ],
+    "page": "369-384",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1109/HPCA.2015.7056024",
+    "title": [
+      "Priority-based cache allocation in throughput processors"
+    ],
+    "author": [
+      {
+        "given": "Dong",
+        "family": "Li",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Minsoo",
+        "family": "Rhu",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Daniel R.",
+        "family": "Johnson",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Mike",
+        "family": "O'Connor",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Mattan",
+        "family": "Erez",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Doug",
+        "family": "Burger",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Donald S.",
+        "family": "Fussell",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "given": "Stephen W.",
+        "family": "Redder",
+        "sequence": "additional",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "published": {
+      "date-parts": [
+        [
+          2015,
+          2
+        ]
+      ]
+    },
+    "container-title": [
+      "2015 IEEE 21st International Symposium on High Performance Computer Architecture (HPCA)"
+    ],
+    "page": "89-100",
+    "type": "proceedings-article"
+  },
+  {
+    "doi": "10.1145/2940293",
+    "error": "HTTP Error 404: Not Found"
+  }
+]

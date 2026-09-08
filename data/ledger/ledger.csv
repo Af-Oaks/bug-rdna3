@@ -1,0 +1,2 @@
+run_id,date,game,session_id,cohort,api,compiler_rev,driver_label,n_pipelines,n_ok,n_failed,n_unstable,m1_rows,m1_verdict,d_vgprs_mean,d_max_waves_mean,d_spilled_sum,m3_shaders,m3_mean_delta_pct,m3_median_delta_pct,m3_batches_faulted,fps_avg,fps_1pct_low,frametime_p99,notes
+20260803-231627_mechabellum,2026-08-03T23:16:27+00:00,mechabellum,20260803-201507_mechabellum_m3b,unclassified,unknown,e6e1e5f,,24,12,4,0,0,,0.0,0.0,0.0,6,-0.1856,-0.0082,0,0.0,0.0,0.0,SB-0 verified: native-Vulkan path

@@ -24,12 +24,12 @@ from typing import Any
 
 import pandas as pd
 
-from launcher import arm as arm_mod
 from core import config, util
 from core.errors import TccError
+from core.session import Session
+from launcher import arm as arm_mod
 from launcher import steam
 from shader_extractor import foz
-from core.session import Session
 
 
 class BenchError(TccError):
@@ -81,13 +81,16 @@ def parse_mangohud_csv(path: Path, pause_ms: float = PAUSE_FRAMETIME_MS) -> dict
     if header_idx >= 2:  # two system-info rows precede the column header
         keys = [k.strip() for k in lines[0].split(",")]
         vals = [v.strip() for v in lines[1].split(",")]
-        meta = {k: v for k, v in zip(keys, vals) if k and v}
+        # strict=False is correct here: MangoHud's two system-information rows
+        # are not guaranteed to have equal cell counts across 0.6/0.7, and the
+        # pairs that do line up are all we want. Truncation is the behaviour.
+        meta = {k: v for k, v in zip(keys, vals, strict=False) if k and v}
 
     duration_s = float(ft.sum()) / 1000.0
     summary = {
         "file": str(path),
-        "frames": int(len(ft)),
-        "raw_frames": int(len(ft_raw)),
+        "frames": len(ft),
+        "raw_frames": len(ft_raw),
         "pause_frames_dropped": dropped,
         "pause_floor_ms": pause_ms,
         "duration_s": round(duration_s, 2),

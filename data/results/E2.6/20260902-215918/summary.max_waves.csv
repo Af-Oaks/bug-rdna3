@@ -1,0 +1,3 @@
+cohort,api,arm,n,total,mean,median,nonzero,nonzero_pct
+unclassified,unknown,stock,410,13104,31.960975609756098,32.0,410,100.0
+unclassified,unknown,stock-llvm,110,3520,32.0,32.0,110,100.0

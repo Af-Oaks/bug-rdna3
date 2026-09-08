@@ -30,7 +30,6 @@ Nothing here should ever be reported as a performance result on its own.
 
 from __future__ import annotations
 
-import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field

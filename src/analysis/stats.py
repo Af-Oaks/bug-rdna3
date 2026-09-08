@@ -29,8 +29,8 @@ import pandas as pd
 
 from core import config
 from core.errors import TccError
-from shader_extractor import foz as foz_mod
 from core.session import Session
+from shader_extractor import foz as foz_mod
 
 _DRIVER_PROFILE = {"system": "baseline", "stock": "stock", "custom": "custom"}
 
@@ -145,7 +145,11 @@ def load_stats_csv(csv_path: Path, driver: str,
         for raw_row in reader:
             row: dict = {"driver": driver}
             extra: dict = {}
-            for col_name, field, raw_value in zip(header, fields, raw_row):
+            # strict=True: a row with fewer cells than the header would
+            # otherwise be parsed silently, leaving the trailing columns absent
+            # rather than raising -- and the trailing columns are the ACO
+            # counters (VALU/VOPD/Inverse Throughput) this thesis reads.
+            for col_name, field, raw_value in zip(header, fields, raw_row, strict=True):
                 value = _coerce(raw_value)
                 if field:
                     row[field] = value
@@ -163,34 +167,44 @@ def load_stats_csv(csv_path: Path, driver: str,
 # ---------------------------------------------------------------------------
 
 
-def run(
+def run_profile(
     session: Session,
-    driver: str,
+    profile_name: str,
+    label: str | None = None,
     foz_path: Path | None = None,
     threads: int | None = None,
     timeout_s: int | None = None,
     cfg: config.TccConfig | None = None,
 ) -> Path:
-    """Run fossilize-replay --enable-pipeline-stats for `driver`
-    (system|stock|custom -> baseline|stock|custom profile), parse the
-    result, and save the tidy table to <session>/stats/stats.<driver>.csv."""
-    if driver not in _DRIVER_PROFILE:
-        raise StatsError(f"driver must be one of {sorted(_DRIVER_PROFILE)}, got {driver!r}")
+    """Replay one .foz under ONE NAMED PROFILE and save the tidy table to
+    <session>/stats/stats.<label>.csv.
 
+    This is the general form, and it is what the ablation work needs. `run()`
+    below is the three-driver sugar it grew out of; that version could only
+    reach `baseline`/`stock`/`custom`, which meant the ablation profiles
+    (`stock-wave32`, `stock-novopd`, `stock-nosched*`) existed in config/ with
+    no command able to use them. Every ablation number produced before
+    2026-09-02 was therefore typed as raw shell, outside the session, outside
+    run_recorded, and outside the artifact registry.
+
+    `label` names the output file and defaults to the profile name. The
+    experiment runner passes an explicit label so an arm can be re-run without
+    clobbering the previous table.
+    """
+    label = label or profile_name
     cfg = cfg or config.load_tcc_config()
     threads = threads or cfg.defaults.replay_threads
     timeout_s = timeout_s or cfg.defaults.replay_timeout_s
     foz_path = foz_mod.resolve_foz(session, explicit=foz_path)
 
-    profile_name = _DRIVER_PROFILE[driver]
     profile = config.load_profile_config(profile_name)
     env = config.profile_env(profile, session.root, force_nocache=True, cfg=cfg)
 
-    raw_csv = session.subdir("stats") / f"_raw.{driver}.csv"
+    raw_csv = session.subdir("stats") / f"_raw.{label}.csv"
     # run_recorded (inside replay_stats) writes the logs and the step record,
     # including the environment snapshot that names the ICD.
     result = foz_mod.replay_stats(
-        session, f"stats_replay_{driver}", foz_path, raw_csv, env,
+        session, f"stats_replay_{label}", foz_path, raw_csv, env,
         threads=threads, timeout_s=timeout_s,
     )
     session.use_profile(profile_name)
@@ -200,11 +214,30 @@ def run(
 
     from shader_extractor import corpus as corpus_mod
 
-    df = load_stats_csv(raw_csv, driver, provenance_map=corpus_mod.provenance_lookup(session.game))
-    out_csv = session.subdir("stats") / f"stats.{driver}.csv"
+    df = load_stats_csv(raw_csv, label, provenance_map=corpus_mod.provenance_lookup(session.game))
+    out_csv = session.subdir("stats") / f"stats.{label}.csv"
     df.to_csv(out_csv, index=False)
     session.record_artifact(out_csv, kind="stats_table", producer="tcc stats run", confidence="exact")
     return out_csv
+
+
+def run(
+    session: Session,
+    driver: str,
+    foz_path: Path | None = None,
+    threads: int | None = None,
+    timeout_s: int | None = None,
+    cfg: config.TccConfig | None = None,
+) -> Path:
+    """`tcc stats run --driver system|stock|custom`. Thin mapping onto
+    run_profile; the driver name is kept as the table label so existing
+    sessions and `tcc compare --a stock --b custom` keep working unchanged."""
+    if driver not in _DRIVER_PROFILE:
+        raise StatsError(f"driver must be one of {sorted(_DRIVER_PROFILE)}, got {driver!r}")
+    return run_profile(
+        session, _DRIVER_PROFILE[driver], label=driver, foz_path=foz_path,
+        threads=threads, timeout_s=timeout_s, cfg=cfg,
+    )
 
 
 def load_session_stats(session: Session, driver: str | None = None) -> pd.DataFrame:

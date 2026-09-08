@@ -1,0 +1,62 @@
+# A1.1 -- corpus-wide wave-size and VOPD census.
+#
+# Arm 1's external-validity result: what compiler behaviour actually looks like
+# across shipped games, so that nothing Arm 2 proves in a synthetic kernel gets
+# generalised to code no game ever writes.
+#
+# Pre-registered 2026-09-02. Nothing has been run.
+
+[experiment]
+id = "A1.1"
+title = "Corpus-wide wave-size and VOPD census across the 18-title corpus"
+hypothesis = """
+The wave64 default is device policy (radv_physical_device.c:2506-2509), not a
+per-title decision, so the wave64 fraction should be near-universal across the
+corpus and independent of engine, API translation layer and cohort. VOPD should
+be absent wherever wave64 is chosen.
+"""
+arms = ["stock"]
+control = "stock"
+games = ["all"]
+metrics = ["subgroup_size", "vopd", "valu", "vgprs", "spilled_vgprs",
+           "max_waves", "instructions", "inverse_throughput", "code_size"]
+join_key = ["pipeline_hash", "stage"]
+# Single-arm census: there is nothing to join across arms, so the join gate is
+# not meaningful here and the floor is set to admit any coverage.
+min_join_rate = 0.0
+null_arm = true
+notes = """
+One arm, so this is a census rather than an A/B. Its job is to turn the n = 2
+finding (Remnant II, Sol Cesto) into a corpus distribution, stratified by the
+`cohort` and `api` fields in config/games/*.toml.
+
+BLOCKER TO RESOLVE FIRST: `api` is "unknown" in nine or more game TOMLs and
+`cohort` is "unclassified" in most. Stratification is the entire point of using
+18 games instead of 2, so run `tcc corpus api-detect --all --write` before this
+experiment and re-check what remains unknown.
+
+CONFOUNDER TO CHECK, NOT ASSUME: radv_shader.c gives compute shaders wave32
+whenever local_size <= 32, regardless of the driver default. If the wave32
+population turns out to be small-workgroup compute, then "wave32 stages carry
+more VOPD" is comparing two different workload classes, and only the FORCED
+wave32 comparison in E2.2 is free of that. Report the stage mix of the wave32
+population alongside its VOPD rate.
+"""
+
+[acceptance]
+primary_metric = "subgroup_size"
+criteria = """
+SUPPORTED if the wave64 fraction exceeds 95% in every title and shows no
+systematic relationship to `api` or `cohort`, and if vopd > 0 occurs in under 2%
+of wave64 stages.
+
+Report per title and per (cohort, api) group: stage count, wave64 fraction,
+fraction of stages with vopd > 0, and the stage-kind mix of the wave32 subset.
+"""
+falsified_if = """
+The wave64 fraction differs by more than ~10 points between api groups
+(vkd3d / dxvk / native vulkan). That would mean the translation layer influences
+wave size -- plausibly through SPIR-V execution modes or subgroup-size control
+that vkd3d-proton emits and a native title does not -- and the "driver policy,
+not workload" framing would be wrong.
+"""

@@ -1,0 +1,33 @@
+# Stock driver, Wave32 forced, VOPD pair formation disabled.
+#
+# This is arm C of the Sol Cesto ablation, and it is the ONLY controlled way to
+# ask what VOPD is worth. Comparing `stock` against `stock-novopd` cannot answer
+# it: under the driver's default Wave64 policy no VOPD is emitted in the first
+# place, so disabling the pass changes nothing and the null is vacuous rather
+# than informative. Wave size must be held constant and only the pairing pass
+# toggled -- B vs C, never A vs C.
+#
+# Added 2026-09-02.
+
+[profile]
+name = "stock-wave32-novopd"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+ACO_DEBUG = "nosched-vopd"
+
+# The assertion that makes this profile trustworthy, and the reason its baseline
+# is stock-wave32 rather than stock: against stock (wave64) "VOPD is zero" is
+# already true, so the check could not fail. The runner rejects that as vacuous.
+[bite]
+baseline = "stock-wave32"
+metric = "vopd"
+change = "zero"
+min_fraction = 1.0
+note = "ACO_DEBUG=nosched-vopd gates schedule_vopd (aco_ir.cpp:37, aco_interface.cpp:157). Measured on solcesto 2026-08-21: 2990 VOPD instructions under stock-wave32, 0 here."

@@ -23,8 +23,8 @@ from __future__ import annotations
 import csv
 import json
 import subprocess
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from core import config, paths
@@ -49,7 +49,7 @@ class LedgerError(TccError):
 
 
 def ledger_path() -> Path:
-    return config.load_tcc_config().paths.data_dir / "ledger" / "ledger.csv"
+    return paths.data_dir() / "ledger" / "ledger.csv"
 
 
 def compiler_rev() -> str:
@@ -110,7 +110,7 @@ def build_row(session, game: str, compare_json: Path | None = None,
     """Assemble one row from whichever metrics were actually run. Missing
     metrics stay zero rather than blocking the row: a run that only produced
     Metric 1 is still a valid, comparable observation."""
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     row = Row(run_id=f"{now.strftime('%Y%m%d-%H%M%S')}_{game}",
               date=now.isoformat(), game=game,
               session_id=getattr(session, "session_id", ""),

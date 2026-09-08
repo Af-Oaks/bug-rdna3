@@ -13,10 +13,9 @@ never contaminate the next day's launch (TTL is the second safety net).
 
 from __future__ import annotations
 
-import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from core import config, paths, util
@@ -116,7 +115,7 @@ def arm(
         tcc_vars["TCC_EXE_MATCH"] = match
 
     payload = {
-        "created_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "created_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "profile": profile.name,
         "driver": profile.driver,
         "game": game_slug,

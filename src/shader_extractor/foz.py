@@ -49,9 +49,9 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 from core import config, provenance, toolchain, util
 from core.errors import TccError
@@ -148,6 +148,27 @@ def import_foz(session: Session, game: str, path: Path) -> Path:
 # ---------------------------------------------------------------------------
 # list_hashes / delta
 # ---------------------------------------------------------------------------
+
+
+def run_tool(name: str, args: list[str], env: dict[str, str] | None = None,
+             timeout: int = 600) -> subprocess.CompletedProcess:
+    """Run a fossilize binary OUTSIDE a session, for reads whose output is
+    metadata rather than a measurement.
+
+    The session-recorded path (`provenance.run_recorded`) is mandatory for
+    anything whose output could reach the thesis. This is the other case:
+    listing hashes, reading a SPIR-V generator string, checking a database is
+    loadable. Keeping it here means tool resolution still has one owner --
+    build/install/bin beats tools/ beats PATH -- rather than each caller
+    reinventing it with shutil.which and picking up the distro's build.
+    """
+    tool = _tool(name)
+    argv = [str(tool), *args]
+    full_env = {**os.environ, **(env or {})} if env else None
+    proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=full_env)
+    if proc.returncode != 0:
+        raise FozError(f"{name} failed ({' '.join(argv[1:])[:200]}): {proc.stderr[-2000:]}")
+    return proc
 
 
 def list_hashes(foz_path: Path, tag: int) -> set[str]:

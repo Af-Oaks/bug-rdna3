@@ -72,7 +72,7 @@ def build_payload(df: pd.DataFrame, max_rows: int = 20000) -> dict:
         cols[c] = [int(v) if float(v).is_integer() else round(float(v), 4) for v in s]
 
     return {
-        "n": int(len(df)),
+        "n": len(df),
         "hash": [str(h) for h in df.get("pipeline_hash", pd.Series([""] * len(df)))],
         "stage": [str(s) for s in df.get("stage", pd.Series(["?"] * len(df)))],
         "driver": [str(s) for s in df.get("driver", pd.Series(["?"] * len(df)))],

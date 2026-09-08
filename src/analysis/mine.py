@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import stats as stats_mod
 from core.session import Session
+
+from . import stats as stats_mod
 
 _RANK_COLUMNS = {
     "score": ("score", False),

@@ -32,8 +32,8 @@ import time
 from pathlib import Path
 
 from core import config
-from core.errors import TccError
 from core.config import GameConfig
+from core.errors import TccError
 
 _VDF_PATH_RE = re.compile(r'"path"\s+"([^"]+)"')
 

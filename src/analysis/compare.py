@@ -12,7 +12,6 @@ bug, and either way it gets explained before any later number is trusted.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -144,9 +143,9 @@ def compare_frames(a: pd.DataFrame, b: pd.DataFrame) -> dict:
 
     return {
         "verdict": verdict,
-        "rows_a": int(len(a1)),
-        "rows_b": int(len(b1)),
-        "rows_joined": int(len(merged)),
+        "rows_a": len(a1),
+        "rows_b": len(b1),
+        "rows_joined": len(merged),
         "collapsed": {"a": int(collapsed_a), "b": int(collapsed_b)},
         "compile_divergence": {"only_in_a": int(only_a), "only_in_b": int(only_b)},
         "metrics": [m.__dict__ for m in metrics],

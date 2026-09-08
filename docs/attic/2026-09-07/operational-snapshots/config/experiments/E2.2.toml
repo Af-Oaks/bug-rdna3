@@ -1,0 +1,79 @@
+# E2.2 -- corpus-wide ACO pass ablation.
+#
+# The cheapest defensible result in the project: the corpus, the replay path,
+# the ledger and the null protocol all exist and all passed their null tests.
+# What did not exist until 2026-09-02 was anything that could run the sweep.
+#
+# Pre-registered 2026-09-02. Nothing has been run.
+
+[experiment]
+id = "E2.2"
+title = "What each ACO scheduling pass buys on production shaders"
+hypothesis = """
+H2. VOPD emission on RDNA3 is governed by the driver's wave-size policy, not by
+the compiler failing to find pairs: under RADV's default Wave64 the hardware
+forbids dual-issue, so the pairing pass has nothing to do. Forcing Wave32 should
+unlock VOPD on the large majority of stages, at a cost in registers and
+occupancy that only measured time can adjudicate.
+
+Secondarily: each ACO scheduling pass (VOPD pairing, post-RA ILP, and the
+pre-RA scheduler) buys a quantifiable amount of ACO's own modeled cost on real
+production shaders. No published number exists for this on RDNA3.
+"""
+arms = ["stock", "stock-wave32", "stock-wave32-novopd", "stock-nosched-ilp", "stock-nosched"]
+control = "stock"
+games = ["solcesto"]
+metrics = ["vopd", "valu", "salu", "vmem", "smem", "instructions", "vgprs",
+           "sgprs", "spilled_vgprs", "code_size", "max_waves",
+           "inverse_throughput", "latency", "subgroup_size"]
+join_key = ["pipeline_hash", "stage"]
+min_join_rate = 0.95
+null_arm = true
+notes = """
+`games` starts at solcesto deliberately: it is the title with a published
+baseline (300 stages, 0 VOPD under default, 2990 under forced wave32,
+2026-08-21), so the first run of this experiment doubles as a regression test on
+the new runner. Widen to ["all"] only after that reproduces.
+
+THE COMPARISON THAT IS VALID is stock-wave32 vs stock-wave32-novopd: same wave
+size, one pass toggled. Comparing stock against stock-wave32 changes the wave
+size, and two of the metrics here are normalised in ways that make such a
+comparison read wrongly:
+
+  * `max_waves` is the driver's `Subgroups per SIMD`, and radv_get_max_waves()
+    returns max_simd_waves * (wave_size / 32) -- it counts wave32-EQUIVALENT
+    slots, so a wave64 shader at full occupancy reports 32, not 16.
+  * `inverse_throughput` is ACO's own model and already divides by wave size
+    (aco_statistics.cpp:615), but it also takes `parallelism` from
+    program->num_waves, which moves with register pressure -- and ACO's own
+    comment says the model "exaggerates the effectiveness of parallelism".
+
+Neither is a measurement of time. Only M3 is.
+"""
+
+[acceptance]
+primary_metric = "vopd"
+criteria = """
+H2 SUPPORTED if, across the swept titles:
+  * under `stock`, the fraction of stages with vopd > 0 is under 5%; and
+  * under `stock-wave32`, it exceeds 80%; and
+  * the identity VALU(novopd) - VALU(vopd) == VOPD(vopd) holds per stage, which
+    is what licenses reading the driver's VOPD counter as "VALU instructions
+    eliminated by pairing".
+
+REPORT REGARDLESS of the verdict:
+  * the wave64 fraction per game, grouped by cohort and api;
+  * the per-stage distribution of inverse_throughput for wave32 vs
+    wave32-novopd (the controlled pair), including the stages that get WORSE --
+    8 of 300 fragment stages regressed ~2% on solcesto, so the pairing
+    heuristic is not monotonically good and that must not be smoothed away;
+  * the register cost: median and max VGPRs per arm.
+"""
+falsified_if = """
+The wave64 fraction under `stock` varies materially by game rather than being
+near-universal. The Wave64 default is set in radv_physical_device.c per device,
+not per title, so a per-game pattern would mean something else is choosing wave
+size -- most likely radv_shader.c's `local_size <= 32` rule for compute, or
+per-shader SPIR-V execution modes -- and the H2 framing would need rewriting
+before any of these numbers are reported.
+"""

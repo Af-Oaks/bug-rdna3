@@ -23,10 +23,10 @@ replay_cache.*, and transcoded_video.foz (PRAGMATA ships 1.2GB of *video* there)
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from core import config, provenance, util
+from core import config, paths, provenance, util
 from core.errors import TccError
 from launcher import steam
 
@@ -84,7 +84,7 @@ def collect_game(slug: str, dest_root: Path | None = None, skip_whitelist: bool 
     if not sources:
         raise CollectError(f"{slug}: no pipeline cache found -- has the game been played?")
 
-    dest_dir = util.ensure_dir((dest_root or (config.load_tcc_config().paths.data_dir / "foz")) / slug)
+    dest_dir = util.ensure_dir((dest_root or (paths.data_dir() / "foz")) / slug)
 
     files: list[CollectedFile] = []
     taken: set[str] = set()
@@ -243,7 +243,7 @@ def check_game(slug: str, dest_root: Path | None = None, deep: bool = False) -> 
     sources = steam.shadercache_foz(game_cfg)
     live_bytes = sum(p.stat().st_size for p in sources)
 
-    dest_dir = (dest_root or (config.load_tcc_config().paths.data_dir / "foz")) / slug
+    dest_dir = (dest_root or (paths.data_dir() / "foz")) / slug
     index = _collected_index(dest_dir)
     at_risk = [str(p) for p in sources if not _is_saved(p, index.get(_cache_key(p)), deep)]
 

@@ -1,0 +1,65 @@
+# Revised 2026-09-07: a new narrow protocol under the existing experiment ID.
+# The earlier definition is preserved with the research audit, not overwritten as history.
+
+[experiment]
+id = "E2.2"
+title = "Wave-size policy and VOPD emission on one production corpus"
+hypothesis = """
+Changing RADV's default wave preference can change actual subgroup size and
+VOPD emission on eligible pipeline executables. This establishes the static
+intervention; neither VOPD presence nor ACO's model establishes a runtime gain.
+Compare stock-wave32 against stock-wave32-novopd to isolate the VOPD-pass
+intervention at fixed actual wave size. Compare stock-wave32 against stock
+separately to characterize the total policy intervention.
+"""
+arms = ["stock", "stock-wave32", "stock-wave32-novopd"]
+control = "stock"
+games = ["solcesto"]
+metrics = ["vopd", "valu", "vgprs", "spilled_vgprs", "code_size", "max_waves",
+           "inverse_throughput", "subgroup_size"]
+join_key = ["pipeline_hash", "stage"]
+min_join_rate = 0.95
+null_arm = true
+notes = """
+Protocol owner: docs/currentResearch.md and docs/METHODOLOGY.md.
+Use the merged corpus and record its hash. The historical 300-stage pilot used
+a different input: do not require its counts or model totals to reproduce.
+The existing runner labels uncommitted definitions exploratory. Freeze the
+revised definition before any confirmatory run; do not relabel older results.
+
+The current profile bite checks are positive-control checks on their pilot,
+not scientific predictions that all titles must change wave size. A failed
+wave32 check can indicate application constraints; diagnose applicability
+before changing any gate. Never bypass a failed check just to produce data.
+
+Subgroup size is an actual per-executable covariate, not a universal force.
+max_waves is wave32-equivalent capacity; divide by subgroup_size/32 to obtain
+physical waves. inverse_throughput is a wave64-normalized ACO model, not time.
+B/A and B/C are distinct valid contrasts; report them separately. The runner's
+per-arm summaries do not by themselves calculate the B/C causal contrast.
+"""
+
+[acceptance]
+primary_metric = "vopd"
+criteria = """
+The static pilot is interpretable when its input/environment are recorded,
+the applicable wave32 and VOPD-off positive controls pass, the deterministic
+A/A null passes, executable identities are unique, and joined coverage is at
+least 95% with every missing/failed case counted and inspected.
+
+Report actual subgroup transitions, VOPD prevalence and encoded-instruction
+fraction, register/capacity changes, and paired model deltas for both B/C and
+B/A. The absence of VOPD on some wave32 stages is a valid observation; no
+80% prevalence threshold is required. The counter identity
+VALU(C)-VALU(B)=VOPD(B) is diagnostic only when other operation counts agree.
+The next acceptance step is validated GPU timing, specified in ARM2; this
+static experiment does not establish any percentage speedup.
+"""
+falsified_if = """
+A repeatable subgroup change without increased VOPD limits the claim that
+wave preference exposes pairing opportunities in those particular inputs.
+No subgroup change is an applicability/policy finding, not evidence that
+VOPD is unnecessary. No timing improvement, once correctly measured with
+adequate precision, limits the runtime-benefit hypothesis for tested cases.
+A failed identity/null/coverage gate makes a performance inference invalid.
+"""

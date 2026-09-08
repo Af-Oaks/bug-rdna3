@@ -1,0 +1,81 @@
+{
+  "date": "2026-09-07",
+  "scope": "Research documentation consolidation and existing E2.2 protocol definition; no GPU experiment run",
+  "preservation": {
+    "original_docs_files": 38,
+    "operational_snapshots": 6,
+    "sha256_and_byte_checks_passed": 44
+  },
+  "active_document_names": [
+    "ARM1_CORPUS.md",
+    "ARM2_COMPILER.md",
+    "BIBLIOGRAPHY.md",
+    "GLOSSARY.md",
+    "METHODOLOGY.md",
+    "METRICS.md",
+    "PREMISE.md",
+    "corpusToResearch.md",
+    "currentResearch.md"
+  ],
+  "local_markdown_links_checked": 132,
+  "missing_local_markdown_links": [],
+  "backlog_routes": {
+    "A1": 19,
+    "A2": 16,
+    "R": 15
+  },
+  "ongoing_lines": 97,
+  "experiment_definition": {
+    "command": "./build/venv/bin/tcc experiment show E2.2",
+    "exit_code": 0,
+    "arms": [
+      "stock",
+      "stock-wave32",
+      "stock-wave32-novopd"
+    ],
+    "games": [
+      "solcesto"
+    ],
+    "primary_metric": "vopd",
+    "committed": false,
+    "gpu_runs_started": 0,
+    "limitation": "Existing profile effect gates remain; definition loading does not validate runtime behavior."
+  },
+  "checks": {
+    "baseline_pytest": "11 passed before edits",
+    "post_edit_pytest": {
+      "command": "./build/venv/bin/python -m pytest -q",
+      "exit_code": 0,
+      "passed": 11,
+      "reported_seconds": 0.24
+    },
+    "tracked_document_git_diff_check": "passed",
+    "new_and_updated_markdown_whitespace": "passed",
+    "stale_old_doc_path_search": "no matches in current Markdown outside the archive and excluded dependency/build trees"
+  },
+  "limitations": [
+    "No new GPU timings, compiler rebuild or game benchmark.",
+    "Full text was not reread for every reference; verification scope is explicit per entry.",
+    "Large corpus files and Steam cache completeness were not rehashed or re-established.",
+    "Tests do not certify all scientific instruments.",
+    "Existing unrelated working-tree changes remain uncommitted."
+  ],
+  "reviewed_artifacts": {
+    "docs/ARM1_CORPUS.md": "4007f3c3d8dd14a99c43fb5bb637a4b83b29fc7d3c83ab1ca2d18509125c40e6",
+    "docs/ARM2_COMPILER.md": "37464249a32864affb81a164b07fc43f30aa945fd59a2c87fd79e55935c9feba",
+    "docs/BIBLIOGRAPHY.md": "17abac825b3053cd297d917df1672d745c4af6983034b906c7b08cd70f32fe46",
+    "docs/GLOSSARY.md": "509b308d8772419e8296ee51f91b55465b5404b05ee963e596f37923c1cd17b9",
+    "docs/METHODOLOGY.md": "2be42044478b829e8a904eec190bb6c6a6965e88b32def8274db3cfeaa31a18f",
+    "docs/METRICS.md": "3048ee1d92c3676af875d9306f715b94240bd422244bdace1be67f06513d70e1",
+    "docs/PREMISE.md": "1b602245230c8f3be5a72282c0844651aa0ce062f1ee8103df88239db10b65a5",
+    "docs/corpusToResearch.md": "594d0372921dda7a2b0c351bdbb256113c08f26e97ceff2e3c9a1cde6beffc26",
+    "docs/currentResearch.md": "5545d529bec0f302c298fe55b7574059ab41639aefeec829ec70bc55a9e586a7",
+    "README.md": "eaa94de4e0cbaa13b3c68b52394f8bb137d0e1d454745758a85b4bd7952b9349",
+    "REPOCONTEXT.md": "a7abcb238007860338a96263e11fee977a7bd1adaaf927a0ea56103f54089481",
+    "DOMAIN.md": "182fa3987bf4f6aafbb3f3e8b16041eb6ef3a90174aa3e876dfce7d563b2b3f4",
+    "TODO.md": "0dc24c0379f03c1ff3755a2239f9e12adc31e0f9776f09bed5e0ce77e553d405",
+    "ONGOING.md": "6662a3be59402e498cf5e3b72802ee9e3bf4ca1b54df4112e310d02f1d70df5f",
+    "docs/attic/2026-09-07/RESEARCH_AUDIT.md": "255b24ac0f4beb8cf2004eb38d0e733894793c6070ae37a8ae09143b828f5fcc",
+    "config/experiments/E2.2.toml": "b1df2361fe8bc6cc65099dfaaddb68d474f65fedda5dde87b8d060a044ed667f"
+  }
+}

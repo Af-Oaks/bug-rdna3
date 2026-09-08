@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING
 
 from . import util
 
@@ -56,7 +56,7 @@ def _pump(stream: IO[bytes], log_file: IO[bytes], mirror: IO[bytes]) -> None:
 
 
 def run_recorded(
-    session: "Session",
+    session: Session,
     step: str,
     argv: list[str],
     env: dict[str, str] | None = None,

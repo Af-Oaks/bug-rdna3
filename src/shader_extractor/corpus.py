@@ -38,15 +38,14 @@ starting from the largest file minimises I/O.
 from __future__ import annotations
 
 import shutil
-import subprocess
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-from core import config, provenance, util
+from core import paths, provenance, util
 
 from . import collect
-from .foz import TAGS, FozError, list_hashes, _tool
+from .foz import TAGS, FozError, list_hashes, run_tool
 
 #: Tags whose hashes are worth indexing by provenance. Modules (4) are shared
 #: between pipelines and carry no run/precache meaning of their own.
@@ -73,7 +72,7 @@ class CorpusResult:
 
 
 def corpus_dir(slug: str, root: Path | None = None) -> Path:
-    base = root or (config.load_tcc_config().paths.data_dir / "corpus")
+    base = root or (paths.data_dir() / "corpus")
     return base / slug
 
 
@@ -86,7 +85,7 @@ def corpus_index(slug: str, root: Path | None = None) -> Path:
 
 
 def _source_files(slug: str, foz_root: Path | None = None) -> list[Path]:
-    src_dir = (foz_root or (config.load_tcc_config().paths.data_dir / "foz")) / slug
+    src_dir = (foz_root or (paths.data_dir() / "foz")) / slug
     if not src_dir.is_dir():
         raise CorpusError(f"{slug}: nothing collected at {src_dir}; run `tcc collect --game {slug}`")
     return sorted(p for p in src_dir.glob("*.foz") if p.is_file())
@@ -160,17 +159,22 @@ def build(slug: str, root: Path | None = None, foz_root: Path | None = None,
     shutil.copy2(base, tmp)
 
     if rest:
-        argv = [str(_tool("fossilize-merge-db")), str(tmp), *(str(p) for p in rest)]
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=7200)
-        if proc.returncode != 0:
+        # Through foz.run_tool rather than subprocess directly: tool resolution
+        # has one owner (build/install/bin beats tools/ beats PATH), and a merge
+        # performed by the distro's fossilize instead of the local build would
+        # not be reproducible.
+        try:
+            run_tool("fossilize-merge-db",
+                     [str(tmp), *(str(p) for p in rest)], timeout=7200)
+        except FozError as exc:
             tmp.unlink(missing_ok=True)
-            raise CorpusError(f"{slug}: fossilize-merge-db failed: {proc.stderr[-2000:]}")
+            raise CorpusError(f"{slug}: {exc}") from exc
 
     tmp.replace(out_foz)
 
     payload = {
         "slug": slug,
-        "built_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "built_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "corpus_foz": str(out_foz),
         "sha256": provenance.sha256_file(out_foz),
         "size_bytes": out_foz.stat().st_size,
@@ -217,7 +221,7 @@ def provenance_lookup(slug: str, root: Path | None = None) -> dict[str, str]:
 
 
 def list_built(root: Path | None = None) -> list[dict]:
-    base = root or (config.load_tcc_config().paths.data_dir / "corpus")
+    base = root or (paths.data_dir() / "corpus")
     if not base.is_dir():
         return []
     out = []

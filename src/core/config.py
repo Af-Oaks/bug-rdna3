@@ -48,7 +48,11 @@ def _resolve_repo_path(value: str) -> Path:
 
 @dataclass
 class Paths:
-    data_dir: Path
+    # NOTE: there is deliberately no `data_dir` here. It existed as a TOML key
+    # that collect.py/corpus.py/ledger.py honoured and session.py did not --
+    # point it elsewhere and sessions landed in a different root from the foz
+    # archive with nothing warning you. `paths.data_dir()` is now the single
+    # owner (2026-09-02). See REPOCONTEXT.md "One owner per decision".
     mesa_stock: Path
     mesa_custom: Path
     tools_dir: Path
@@ -75,7 +79,6 @@ def load_tcc_config() -> TccConfig:
     d = raw.get("defaults", {})
     return TccConfig(
         paths=Paths(
-            data_dir=_resolve_repo_path(p.get("data_dir", "data")),
             mesa_stock=_resolve_repo_path(p.get("mesa_stock", "build/install")),
             mesa_custom=_resolve_repo_path(p.get("mesa_custom", "build/install_custom")),
             tools_dir=_resolve_repo_path(p.get("tools_dir", "tools")),

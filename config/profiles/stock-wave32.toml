@@ -13,3 +13,13 @@ sqtt = false
 shader_cache_dir = "session"
 
 [env]
+
+# Prove the knob bites before any null from this profile is believed
+# (REPOCONTEXT, added 2026-08-21 after two of six profiles were found inert).
+# Verified by hand on solcesto 2026-08-21: 300/300 stages moved 64 -> 32.
+[bite]
+baseline = "stock"
+metric = "subgroup_size"
+change = "differs"
+min_fraction = 0.99
+note = "cswave32/pswave32/gewave32 are real tokens (radv_instance.c:110-112); the driver-reported subgroup size must move 64 -> 32."

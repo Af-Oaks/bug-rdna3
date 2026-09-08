@@ -17,8 +17,10 @@ import read `tcc.tcc.something` and told you nothing about what the module did.
 | `analysis/` | turning compiler output into numbers you can defend (Metric 1) | [analysis/CONTEXT.md](analysis/CONTEXT.md) |
 | `benchmark/` | what the player actually sees (Metric 2), later Metric 3 | [benchmark/CONTEXT.md](benchmark/CONTEXT.md) |
 | `launcher/` | forcing a chosen driver into a game you do not control | [launcher/CONTEXT.md](launcher/CONTEXT.md) |
+| `experiment/` | a run you decided on **before** you saw the numbers: definition, gates, results store | [experiment/CONTEXT.md](experiment/CONTEXT.md) |
 | `../shaderlab/harness/` | the Metric 3 C++ executor (outside `src/`, built by `build.sh`) | [../shaderlab/CONTEXT.md](../shaderlab/CONTEXT.md) |
 | `core/schemas/` | the written-down shape of files that outlive a session | [core/schemas/CONTEXT.md](core/schemas/CONTEXT.md) |
+| `../tests/` | tripwires on the functions whose failure produces plausible wrong numbers | [../tests/CONTEXT.md](../tests/CONTEXT.md) |
 
 A new module goes in the package that owns its concept. If it does not fit any
 of them, that is a signal the concept is new — argue for a new package rather
@@ -63,24 +65,31 @@ tcc stats run --driver custom
 tcc compare --a stock --b custom
 ```
 
+And the sweep, which is what an ablation actually needs:
+
+```
+tcc corpus api-detect --write   # fill `api` from each game's SPIR-V generator
+tcc profile audit <profile>     # prove a knob changes the emitted code
+tcc experiment list             # what is pre-registered
+tcc experiment run E2.2         # bite -> null -> sweep -> join -> report
+tcc isa pairing --dir <isa>     # why each VOPD-eligible pair did not form
+```
+
 `core` underlies every step; `launcher` owns the third; `shader_extractor`
 feeds the fourth; `analysis` owns the last two.
 
 ## Known problems, costs, and things I would flag
 
-1. **`bin/tcc-launch.sh` is gitignored.** `.gitignore` excludes `bin/` as a build
-   directory, but the wrapper is 115 lines of hand-written, acceptance-tested
-   source implementing half the armed-profile contract — the half that runs
-   inside pressure-vessel. The Python side is versioned; its counterpart is not,
-   and is one `rm` from gone.
-2. **There is no test suite.** `find . -name "test_*.py"` outside `lib/` and
-   `build/` returns nothing. AGENTS.md §6 says run the suite as a baseline;
-   there is none. The two places a silent regression would corrupt results
-   rather than crash are `config.profile_env()` (if `nocache` ever stops being
-   appended, every A/B compares warm against cold) and
-   `stats._classify_column()` (correctness depends on branch order, and it has
-   already produced one wrong-column bug). A thirty-minute fixture file would
-   cover both.
+1. ~~`bin/tcc-launch.sh` is gitignored.~~ **Fixed 2026-09-02**: `.gitignore` now
+   excludes `bin/*` and re-includes the wrapper, so the half of the
+   armed-profile contract that runs inside pressure-vessel is versioned with the
+   half that does not. `.claude/skills/` and `data/results/` were un-ignored in
+   the same change, for the same reason.
+2. **The test suite is eleven tripwires, not coverage.** Added 2026-09-02 over
+   the two functions whose failure produces plausible wrong numbers rather than
+   a crash — `config.profile_env()` and `stats._classify_column()`. See
+   [../tests/CONTEXT.md](../tests/CONTEXT.md). Everything else in `src/` is
+   still untested, and the GPU-facing half cannot be tested here at all.
 3. **`--help` is honest now, but the planned surface lives only in prose.**
    Deleting the stub parsers removed the lie that `tcc` could do six things it
    could not; the cost is that the intended command surface is now discoverable

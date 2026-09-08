@@ -19,3 +19,13 @@ shader_cache_dir = "session"
 
 [env]
 ACO_DEBUG = "nosched"
+
+# The positive control for the whole ablation matrix: turning off ALL scheduling
+# must produce large, obvious movement. If this profile does not bite, the
+# measurement chain is broken, not the compiler.
+[bite]
+baseline = "stock"
+metric = "inverse_throughput"
+change = "differs"
+min_fraction = 0.80
+note = "ACO_DEBUG=nosched sets DEBUG_NO_SCHED | DEBUG_NO_SCHED_ILP | DEBUG_NO_SCHED_VOPD (aco_ir.cpp:35). Expect a large regression in ACO's modeled cost."

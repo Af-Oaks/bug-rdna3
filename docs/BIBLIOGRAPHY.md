@@ -1,390 +1,77 @@
-# Bibliography — annotated, ABNT-formatted
+# Bibliography — sources serving the current thesis
 
-The pre-answer to §5 (Bibliografia básica). Every entry states **which claim it
-supports**, so a reference that supports nothing gets deleted rather than padding
-the list.
+**Checked: 2026-09-07.** Keep a reference only while it supports an active premise, definition, method or gated ARM2 follow-up. Add new work incrementally with its supported claim and verification scope. Superseded entries remain in the [dated archive](attic/2026-09-07/BIBLIOGRAPHY.md); disposition and corrected identifiers are in the [audit](attic/2026-09-07/RESEARCH_AUDIT.md).
 
-**Verification status — this column is the point of the file.**
+**Verification vocabulary:** “section read” means the cited passage was consulted, not the whole paper; “abstract read” supports only abstract-level statements; “record verified” establishes bibliographic identity, not the paper's empirical conclusions. DOI metadata responses are retained with the 2026-09-07 audit in [reference-records.json](attic/2026-09-07/reference-records.json). No unchecked entry carries a blanket verified mark.
 
-| | meaning |
-|---|---|
-| ✅ | consulted directly; the specific fact cited was read at the source |
-| 🔎 | source located and identified, but the specific content not yet read here |
-| ⚠️ | **incomplete reference data** — a field below is unconfirmed and must be fixed before it appears in the document |
+## Architecture and instruments — read first
 
-**Hard rule:** nothing enters the pre-project carrying ⚠️. A reference is either
-verified or removed. Inventing a page range, a year or an author is worse than
-omitting the reference, because it is undetectable to the reader and fatal if
-found.
+| ID | Reference | Verification and permitted use |
+|---|---|---|
+| R01 | AMD. **“RDNA3” Instruction Set Architecture: Reference Guide.** Cover: 15 Aug. 2023. [Local PDF](../pdf_context/rdna3-shader-instruction-set-architecture-feb-2023_0.pdf); [vendor copy](https://www.amd.com/content/dam/amd/en/documents/radeon-tech-docs/instruction-set-architectures/rdna3-shader-instruction-set-architecture-feb-2023_0.pdf). | Local cover and relevant dependency/clause text read; §§5.6–5.7, 7.6 and 16.5 define correctness, hints and pairing. Filename says February; cite the consulted cover revision |
+| R02 | AMD. **“RDNA 2” Instruction Set Architecture: Reference Guide.** Cover: 30 Nov. 2020. [Local PDF](../pdf_context/rdna2-shader-instruction-set-architecture.pdf). | Cover and §4.4 read. Establishes continuity of hardware dependency handling; not a measurement on this bench |
+| R03 | AMD. **RDNA 3: Beyond the Current Gen / Get the best out of RDNA3.** Reboot Develop Blue presentation, Apr. 2023. [Slides](https://gpuopen.com/download/RDNA3_Beyond-the-current-gen-v4.pdf). | Relevant slides read: architecture overview and wave-size measurement advice. This deck is not a 2022 launch-preview source |
+| R04 | MESA PROJECT. **RADV and ACO source code.** Version `26.1.0-devel`, commit `6e3d8057357e9375952343c6ed7bc4ef0237f5c7`. [Local tree](../lib/mesa); [RADV documentation](https://docs.mesa3d.org/drivers/radv.html). | Relevant local functions read: `radv_shader_choose_subgroup_size`, `radv_get_max_waves`, ACO pass order/debug controls/VOPD legality/statistics, allocator affinities, GFX11 cache flags. Evidence applies to this commit; web docs can describe a newer version |
+| R05 | VALVE SOFTWARE. **Fossilize.** Software and documentation. [Repository](https://github.com/ValveSoftware/Fossilize). | README consulted. Pipeline-object input capture/replay, not scene resource/execution reconstruction. Record the local software revision per experiment |
+| R06 | GUTHMANN, François. **Occupancy explained.** AMD GPUOpen, 20 Dec. 2023; updated 26 June 2024. [Article](https://gpuopen.com/learn/occupancy-explained/). | Relevant explanatory sections read. Separates theoretical capacity, resource limits and runtime occupancy; vendor guidance, not this project's measurement |
+| R07 | LLVM PROJECT. **AMDGPU VOPD implementation**, tag `llvmorg-18.1.3`. [GCNCreateVOPD.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-18.1.3/llvm/lib/Target/AMDGPU/GCNCreateVOPD.cpp), [AMDGPUTargetMachine.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-18.1.3/llvm/lib/Target/AMDGPU/AMDGPUTargetMachine.cpp). | Tagged files read from official raw source. Establishes post-RA pairing/creation in that version. Does not establish parity with every installed LLVM build or a faster backend |
 
----
+## Scheduling and resource tradeoffs — scientific basis
 
-## A. Primary vendor documentation
+**R08 — SHOBAKI, Ghassan; MUYAN-ÖZÇELIK, Pınar; HUTTON, Josh; LINCK, Bruce; MALYSHENKO, Vladislav; KERBOW, Austin; RAMIREZ-ORTEGA, Ronaldo; GORDON, Vahl Scott.** Instruction Scheduling for the GPU on the GPU. *CGO*, 2024, p. 435–447. [DOI: 10.1109/CGO57630.2024.10444869](https://doi.org/10.1109/CGO57630.2024.10444869). [Author-hosted paper](https://athena.ecs.csus.edu/~gordonvs/papers/cgo24-paper69b.pdf).
 
-Establishes what the architecture *is*. These carry the load-bearing claims in
-[PREMISE.md](PREMISE.md) §2.
+Record verified; abstract and relevant evaluation/resource-pressure passages read. Direct prior art for scheduling/pressure on AMD Radeon VII/gfx906 with ROCm/rocPRIM, not RDNA3/VOPD. Its “ACO” means **Ant Colony Optimization**, not Mesa ACO. Supports ARM2's cost tradeoff and the need for measurement; its reported best-case result is not a forecast for this thesis.
 
-**✅ ADVANCED MICRO DEVICES. "RDNA 2" Instruction Set Architecture: Reference
-Guide.** [S.l.]: AMD, dez. 2020.
-→ Supports: §4.4 "Data Dependency Resolution" states hardware resolves most
-dependencies; `S_DELAY_ALU` **does not appear anywhere in the document**; there
-is no dual-issue encoding. Local copy: `pdf_context/`; date from PDF metadata.
+**R09 — SAMPAIO, Diogo; SOUZA, Rafael Martins de; COLLANGE, C.; PEREIRA, Fernando Magno Quintão.** Divergence analysis. *ACM Transactions on Programming Languages and Systems*, v. 35, n. 4, 2013, p. 1–36. [DOI: 10.1145/2523815](https://doi.org/10.1145/2523815). [Institutional publication record](https://www2.dcc.ufmg.br/laboratorios/lac/publications.html).
 
-**✅ ADVANCED MICRO DEVICES. "RDNA3" Instruction Set Architecture: Reference
-Guide.** [S.l.]: AMD, fev. 2023.
-→ Supports: §5.6 repeats RDNA 2's dependency-resolution sentence verbatim; §5.7
-"ALU Instruction Software Scheduling" introduces `S_DELAY_ALU`; §16.5 states it
-is optional for correctness and describes the occupancy cost of omitting it;
-§7.6 gives the dual-issue restrictions and the wave32-only rule; §2.1 defines
-wave32/wave64; §3.3.2.1 gives VGPR allocation granularity. Local copy:
-`pdf_context/`. ⚠️ *the manual's own revision date needs confirming — PDF
-metadata shows a Nov/2022 modification and a later regeneration.*
+DOI and institutional record verified; complete paper not reread in this audit. Retain as Brazilian compiler-analysis grounding for uniform/divergent values. RDNA3 wave64 timing uncertainty is established by R01/R04, not by claiming this 2013 paper proves a property of later hardware.
 
-**🔎 ADVANCED MICRO DEVICES. RDNA 3: beyond the current gen.** GPUOpen, 2022.
-Disponível em: https://gpuopen.com/download/RDNA3_Beyond-the-current-gen-v4.pdf
-→ Supports: the vendor's own architectural overview — compute-unit count,
-dual-issue as a headline feature, the clocking changes. Needed for the
-specification figures behind the premise arithmetic. **Not yet read here.**
+**R10 — SHOBAKI, Ghassan; KERBOW, Austin; MEKHANOSHIN, Stanislav.** Optimizing occupancy and ILP on the GPU using a combinatorial approach. *CGO*, 2020, p. 133–144. [DOI: 10.1145/3368826.3377918](https://doi.org/10.1145/3368826.3377918). [Conference program](https://cgo-conference.github.io/cgo2020/program/).
 
-**🔎 ADVANCED MICRO DEVICES. RDNA architecture.** GPUOpen, 2019. Disponível em:
-https://gpuopen.com/download/RDNA_Architecture_public.pdf
-→ Supports: the RDNA baseline, for contrast with what RDNA3 changed.
+Record verified; full evaluation not reread. Retain for ARM2's occupancy/ILP literature review. It establishes prior research on the problem, not proof that one vendor's current allocator is unaware of it.
 
-**✅ MEKHANOSHIN, S. [AMDGPU] gfx1250 VOPD MC tests. NFC.** LLVM project,
-pull request #147826, 9 jul. 2025. Disponível em:
-https://github.com/llvm/llvm-project/pull/147826
-→ *Verified 2026-08-21 via the llvm-branch-commits archive.* Adds
-`gfx1250_asm_vopd.s`, `gfx1250_asm_vopd3.s` and matching disassembler tests —
-about 61,800 lines — establishing that a **third VOPD encoding (VOPD3)** exists
-for gfx1250 and that wave64 remains rejected (`W64-ERR` checks).
-→ Supports: the architectural-trajectory argument. RDNA3 introduced VOPD under
-strict operand-bank rules; RDNA4/GFX12 kept it and added a WaR restriction;
-gfx1250 adds a third encoding.
-→ ⚠️ **The capability claim is not verified.** Secondary reporting states VOPD3
-lets X and Y read the *same* source VGPRs, relaxing the constraint this thesis
-measures. That comes from Tom's Hardware and Chips and Cheese, **not** from the
-instruction definitions. Read `VOPDInstructions.td` for gfx1250 before asserting it.
+**R11 — GUAN, Xiaofeng; ZHOU, Hao; BAO, Guoqing; LI, Handong; ZHU, Liang; YAO, Jianguo.** PresCount: Effective Register Allocation for Bank Conflict Reduction. *CGO*, 2024, p. 170–181. [DOI: 10.1109/CGO57630.2024.10444841](https://doi.org/10.1109/CGO57630.2024.10444841). [Author/institution-hosted paper](https://tcloud.sjtu.edu.cn/pdf/CGO_2024_PresCount.pdf).
 
-## B. Compiler-managed versus hardware-managed scheduling
+Record verified and abstract excerpt consulted; complete PDF retrieval through the browser failed. Retain as the first algorithmic reading if the bank-allocation gate opens. Bank-conflict reduction elsewhere does not imply an equal runtime improvement or a compatible ACO implementation.
 
-The frame of reference for the tradeoff AMD made. This block is what turns the
-relevance argument from an opinion into a positioned claim.
+**R12 — CHEN, Wei-Yu; LUEH, Guei-Yuan; ASHAR, Pratik; CHEN, Kaiyu; CHENG, Buqi.** Register allocation for Intel processor graphics. *CGO*, 2018, p. 352–364. [DOI: 10.1145/3168806](https://doi.org/10.1145/3168806).
 
-**✅ RAU, B. R.; FISHER, J. A. Instruction-level parallel processing: history,
-overview, and perspective. The Journal of Supercomputing**, v. 7, n. 1-2,
-p. 9-50, 1993. DOI: 10.1007/BF01205181.
-→ *Reference data verified 2026-08-20 (Semantic Scholar, by DOI).* ⚠️ **Do not
-use DOI `10.1007/BF01205182`** — that identifier resolves to Lowney et al.,
-*The Multiflow trace scheduling compiler*, p. 51-142 of the same issue. The
-wrong DOI was circulating in this project's own notes.
-→ Supports: the canonical statement of static versus dynamic scheduling — the
-compiler sees an arbitrarily large window but must commit before runtime facts
-are known. The theoretical anchor for why RDNA3's shift has a predictable cost
-structure.
+DOI record verified; publisher PDF was inaccessible in this audit. Retain as production-allocator prior art for the gated ARM2 review. Do not quote detailed algorithm behavior or performance figures until the relevant paper sections are available.
 
-**🔎 NVIDIA CORPORATION. NVIDIA's next generation CUDA compute architecture:
-Kepler GK110/GK210.** Whitepaper. [S.l.]: NVIDIA, 2014. Disponível em:
-https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-product-literature/NVIDIA-Kepler-GK110-GK210-Architecture-Whitepaper.pdf
-→ Supports: **the direct precedent.** Kepler replaced Fermi's hardware
-scoreboard with compiler-supplied control information, justified by deterministic
-math-pipeline latency, to spend the area and power on compute density. RDNA3's
-decision is the same decision, ten years later, on another vendor's hardware.
-⚠️ *confirm the publication year of the revision cited.*
+**R13 — CASTAÑEDA LOZANO, Roberto; SCHULTE, Christian.** Survey on Combinatorial Register Allocation and Instruction Scheduling. arXiv:1409.7628, v3, 7 June 2019. [Record and abstract](https://arxiv.org/abs/1409.7628).
 
-**✅ ZHANG, X.; TAN, G.; XUE, S.; LI, J.; ZHOU, K.; CHEN, M. Understanding the
-GPU microarchitecture to achieve bare-metal performance tuning.** In: ACM SIGPLAN
-SYMPOSIUM ON PRINCIPLES AND PRACTICE OF PARALLEL PROGRAMMING, 22., 2017, Austin.
-**Proceedings** [...]. New York: ACM, 2017. DOI: 10.1145/3018743.3018755.
-→ Supports: **the closest methodological analogue.** Reverse-engineers the
-compiler control codes governing dual-issue and shows register-bank assignment
-determines achieved throughput — the same two compiler-owned levers RDNA3
-exposes through VOPD. Evidence that this class of question is answerable and
-that the answer matters.
-→ *Authors and venue verified 2026-08-20 (Semantic Scholar, by DOI): ZHANG, X.;
-TAN, G.; XUE, S.; LI, J.; ZHOU, K.; CHEN, M.; PPoPP '17.* ⚠️ *page range still
-unconfirmed — omit it rather than guess.*
+Record and abstract read. Frames allocation/scheduling as interacting optimization problems and explains the compile-time tradeoff. Cite this verified preprint version; a journal venue was not independently established here.
 
-**✅ GEBHART, M.; JOHNSON, D. R.; TARJAN, D.; KECKLER, S. W.; DALLY, W. J.;
-LINDHOLM, E.; SKADRON, K. Energy-efficient mechanisms for managing thread context
-in throughput processors.** In: INTERNATIONAL SYMPOSIUM ON COMPUTER ARCHITECTURE,
-38., 2011, San Jose. **Proceedings** [...]. New York: ACM, 2011.
-→ Supports: why scheduler and register-file area and energy are worth reclaiming
-on a throughput processor — the currency AMD spent.
-→ *Verified 2026-08-20: ISCA '11, San Jose, June 2011, **p. 235-246**; authors
-Gebhart, Johnson, Tarjan, Keckler, Dally, Lindholm, Skadron.* ⚠️ *DOI not
-confirmed — omit it.*
+## Measurement and bounded analogies
 
-**✅ HUERTA, R.; ABAIE SHOUSHTARY, M.; CRUZ, J.-L.; GONZÁLEZ, A. Analyzing modern
-NVIDIA GPU cores.** arXiv:2503.20481, 2025. Disponível em:
-https://arxiv.org/abs/2503.20481
-→ Supports: **the quantified form of the trade this thesis is about.**
-Reverse-engineers the issue logic of Turing and Ampere cores and describes the
-same mechanism RDNA3 adopted — the compiler sets control bits carrying stall and
-dependence counters that count down until issue is allowed. Reports that the
-control mechanism occupies **0.09% of register-file area against 5.32% for an
-equivalent hardware scoreboard**, and identifies the resulting issue policy
-(*Compiler Guided Greedy Then Youngest*). The single strongest citation available
-for why a vendor makes this choice.
+**R14 — WONG, Henry; PAPADOPOULOU, Misel-Myrto; SADOOGHI-ALVANDI, Maryam; MOSHOVOS, Andreas.** Demystifying GPU microarchitecture through microbenchmarking. *ISPASS*, 2010, p. 235–246. [DOI: 10.1109/ISPASS.2010.5452013](https://doi.org/10.1109/ISPASS.2010.5452013).
 
-**✅ Read at the source 2026-08-20** (arXiv PDF v1, submitted 26 Mar 2025). Both
-figures verbatim, from §7 and Table 7:
+DOI record verified; body not reread. Methodological lineage for targeted microbenchmarks; no historical latency/throughput numbers are imported into the gfx1101 protocol.
 
-> *"For the entire SM, this translates to 111,552 bits, which is **5.32% of the
-> register file size**."* — a traditional scoreboard supporting up to 63
-> consumers per entry.
->
-> *"This amounts to just 41 bits per warp or 1968 bits per SM. In terms of
-> overhead, this is **only 0.09% of the register file size**, which is much less
-> than the scoreboard alternative."* — the software-hardware control-bit
-> mechanism.
+**R15 — ZHANG, Xiuxia; TAN, Guangming; XUE, Shuangbai; LI, Jiajia; ZHOU, Keren; CHEN, Mingyu.** Understanding the GPU Microarchitecture to Achieve Bare-Metal Performance Tuning. *PPoPP*, 2017, p. 31–43. [DOI: 10.1145/3018743.3018755](https://doi.org/10.1145/3018743.3018755).
 
-Table 7 places them side by side with speed-up (1.00 vs 0.97×) and MAPE (13.98%
-vs 14.87%). The **59× ratio is derived, not quoted** — label it as such. The
-abstract states plainly that *"the software-based dependence management
-mechanism included in modern NVIDIA GPUs outperforms a hardware mechanism based
-on scoreboards in terms of performance and area."*
-⚠️ *Still an arXiv preprint; cite it as such unless a conference version appears
-before submission.*
+DOI record verified; body not reread. Retain for ARM2's low-level tuning-method review. Its NVIDIA findings cannot establish RDNA3 bank timing or hardware topology.
 
-**🔎 GRAY, S. Maxas: Assembler for NVIDIA Maxwell Architecture.** GitHub repository, 2014. Disponível em:
-https://github.com/NervanaSystems/maxas
-→ Supports: empirical precedent for hand-tuning SASS machine code, manual dual-issue pairing,
-and register bank conflict avoidance to overcome compiler heuristic bottlenecks.
+**R16 — HE, Guoliang; YONEKI, Eiko.** CuAsmRL: Optimizing GPU SASS Schedules via Deep Reinforcement Learning. *CGO*, 2025, p. 493–506. [DOI: 10.1145/3696443.3708943](https://doi.org/10.1145/3696443.3708943). [Paper](https://arxiv.org/html/2501.08071v1).
 
-**🔎 XU, D. et al. CuAssembler: An unofficial assembler for NVIDIA SASS.** GitHub / arXiv:2311.14470, 2023. Disponível em:
-https://github.com/cloudcores/CuAsm
-→ Supports: SASS instruction scheduling and dependency barrier (`DEPBAR`) control at the
-assembly level on a closed toolchain.
-→ 🔴 **Corrected 2026-08-21.** This entry previously credited CuAssembler with
-"automated register bank conflict optimization via reinforcement learning
-(CuAsmRL)". That merged two separate works and misdescribed the second — see the
-CuAsmRL entry below for what it actually does.
+Record and relevant action-space/abstract passages read. Demonstrates empirical native-schedule optimization on NVIDIA; the studied mutation space centers on memory instructions. It does not establish RDNA3 VOPD, ALU scheduling, or cache-thrashing benefit. Do not import percentages as expected outcomes here.
 
-**✅ HE, G.; YONEKI, E. CuAsmRL: optimizing GPU SASS schedules via deep
-reinforcement learning.** In: *Proceedings of the 23rd ACM/IEEE International
-Symposium on Code Generation and Optimization (CGO '25)*, Las Vegas, NV, USA,
-2025. DOI: 10.1145/3696443.3708943. Preprint: arXiv:2501.08071.
-→ *Read at the source (arXiv:2501.08071v1) 2026-08-21.* Formulates SASS
-scheduling as an "assembly game" and trains an RL agent to mutate a `-O3`
-schedule, keeping mutations that raise measured throughput. **"up to 26%, and on
-average 9%"** over already-specialised CUDA kernels, on an **NVIDIA A100 80GB
-PCIe (Ampere)**.
-→ Supports: the strongest published quantification of headroom left by a
-production compiler on hardware where the compiler owns the schedule — the
-closest analogue to what this thesis looks for on RDNA3.
-→ ⚠️ **Scope it honestly.** The action space is restricted to swapping
-`LDG`/`LDGSTS`/`STG` with adjacent instructions — **memory ordering only**. It
-does not touch ALU scheduling, dual-issue pairing or register banks. Citing the
-9% as evidence about *ALU* scheduling would be an overclaim. The paper's own
-explanation of why `-O3` loses is operand-cache reuse invalidated when the warp
-scheduler switches at a long-latency `LDGSTS` — a runtime fact the compiler
-could not have known, i.e. an instance of the same hardwall this project calls
-variable-latency memory interleaving.
+**R17 — HUERTA, Rodrigo; ABAIE SHOUSHTARY, Mojtaba; CRUZ, José-Lorenzo; GONZÁLEZ, Antonio.** Analyzing Modern NVIDIA GPU cores. arXiv:2503.20481, 2025. [Paper, v1](https://arxiv.org/html/2503.20481v1).
 
-**🔎 HE, G.; YONEKI, E. SIP: autotuning GPU native schedules via stochastic
-instruction perturbation.** arXiv:2403.16863, 2024.
-→ Supports: the same research line one step earlier — random perturbation of
-native GPU schedules, validated over 10 million test samples, as an alternative
-to trusting the vendor compiler's ordering.
-→ ⚠️ *Abstract only; speedup figures and target GPUs not yet read at the source.*
+Relevant mechanism discussion and §7/Table 7 read. Supports a bounded NVIDIA software/hardware dependency-management analogy. Storage-bit estimates normalized to register-file size do not measure AMD die area, transistor savings, or an identical scheduler. Retain as contextual support, not a central premise requiring a numerical ratio. The arXiv record now links the published version, **Dissecting and Modeling the Architecture of Modern GPU Cores**, MICRO 2025, p. 369–384, [DOI: 10.1145/3725843.3756041](https://doi.org/10.1145/3725843.3756041). That publication record was verified; the passage consulted here was v1, so do not silently attribute its table to an unread final version.
 
-**⚠️ GONG, X. Hint-assisted scheduling on modern GPUs.** Tese (Doutorado) —
-Northeastern University. Disponível em:
-https://ece.northeastern.edu/groups/nucar/publications/Xun_Gong_thesis.pdf
-→ Supports: compiler and software hints steering GPU scheduling decisions.
-⚠️ *year and exact title unconfirmed.*
+## Historical motivation only
 
-**⚠️ HENNESSY, J. L.; PATTERSON, D. A. Computer architecture: a quantitative
-approach.** 6. ed. Cambridge: Morgan Kaufmann, 2019.
-→ Supports: textbook grounding for hazards, scoreboarding and the
-static-versus-dynamic scheduling tradeoff — useful for an undergraduate reader.
-Also the MIPS delay-slot precedent: the oldest instance of exposing a pipeline
-hazard to software, and of compilers filling the slot with `NOP` when they could
-not prove anything better. ⚠️ *edition and year not verified in this session.*
+**R18 — AMD.** AMD Unveils World's Most Advanced Gaming Graphics Cards, Built on Groundbreaking AMD RDNA 3 Architecture with Chiplet Design. Press release, 3 Nov. 2022. [Original announcement](https://www.amd.com/en/newsroom/press-releases/2022-11-3-amd-unveils-world-s-most-advanced-gaming-graphics-.html).
 
-## C. GPU characterization by microbenchmarking — the method's lineage
+Announcement read. Supports selected-title marketing context, not an average performance guarantee, compiler attribution, or this Navi 32 bench's result.
 
-Establishes that this **method** is an accepted way to study a GPU whose internals
-the vendor documents only partially.
+**R19 — WALTON, Steven.** AMD Radeon RX 7900 XTX Review. *TechSpot*, 12 Dec. 2022. [Original review](https://www.techspot.com/review/2588-amd-radeon-7900-xtx/).
 
-**✅ WONG, H.; PAPADOPOULOU, M.; SADOOGHI-ALVANDI, M.; MOSHOVOS, A. Demystifying
-GPU microarchitecture through microbenchmarking.** In: IEEE INTERNATIONAL
-SYMPOSIUM ON PERFORMANCE ANALYSIS OF SYSTEMS & SOFTWARE (ISPASS), 2010.
-**Proceedings** [...]. [S.l.]: IEEE, 2010. p. 235-246.
-→ Supports: the founding work of the tradition — measure an undocumented GPU by
-constructing targeted experiments and reading the timings.
-→ *Verified 2026-08-20: ISPASS 2010, White Plains NY, p. 235-246,
-**DOI 10.1109/ISPASS.2010.5452013**.*
+Relevant benchmark and summary text read. Original industry measurements, not a peer-reviewed paper. Exact AMD driver revision was not established here; numerical cohorts remain inadmissible pending complete conditions. The review concerns different products/platforms from this experiment.
 
-**🔎 JIA, Z.; MAGGIONI, M.; STAIGER, B.; SCARPAZZA, D. P. Dissecting the NVIDIA
-Volta GPU architecture via microbenchmarking.** arXiv:1804.06826, 2018.
-Disponível em: https://arxiv.org/abs/1804.06826
-→ Supports: the modern template — combine microbenchmarks with **instruction-set
-disassembly** to recover undocumented behaviour. This project's static analysis
-plus isolated execution is the same pairing.
+## Keeping the list useful
 
-**🔎 JIA, Z. et al. Dissecting the NVidia Turing T4 GPU via microbenchmarking.**
-arXiv:1903.07486, 2019.
-→ Supports: that the method generalizes across generations, which is precisely
-the claim this work needs in order to apply it to a new architecture.
+The active reading order is R01/R04/R06 → R08/R09 → the specific ARM2 follow-up's sources. The rest is reference support, not a requirement to finish reading before the first static pilot. Cache/GEMM literature, broader NVIDIA generation surveys, future AMD targets, assembly tools and generic textbooks are preserved as leads in [corpusToResearch](corpusToResearch.md) and the archive rather than padding the active bibliography.
 
-**⚠️ Demystifying the NVIDIA Ampere architecture through microbenchmarking and
-instruction-level analysis.** arXiv:2208.11174, 2022.
-→ Supports: the most recent application of the method. ⚠️ *author list not
-captured. Complete it or drop the entry.*
-
-**🔎 JARMUSCH, A.; GRADDON, N.; CHANDRASEKARAN, S. Dissecting the NVIDIA Blackwell
-architecture with microbenchmarks.** arXiv:2507.10789, 2025. Disponível em:
-https://arxiv.org/abs/2507.10789
-→ Supports: that this method is **current practice**, not a historical technique —
-the same approach applied to hardware released the year this work is written.
-
-**⚠️ Microbenchmarking NVIDIA's Blackwell architecture: an in-depth architectural
-analysis.** arXiv:2512.02189, 2025.
-→ Supports: a second independent 2025 application of the method. ⚠️ *authors not
-captured; entry unusable until completed.*
-
-## C.1 Instruction scheduling versus register pressure
-
-The compiler-side tension that H3 is about.
-
-**🔎 SHOBAKI, G. et al. Instruction scheduling for the GPU on the GPU.** In:
-INTERNATIONAL SYMPOSIUM ON CODE GENERATION AND OPTIMIZATION (CGO), 2024.
-Disponível em: https://athena.ecs.csus.edu/~gordonvs/papers/cgo24-paper69.pdf
-→ Supports: that balancing instruction-level parallelism against register pressure
-is NP-hard in each objective separately, and that production compilers therefore
-use greedy heuristics. ACO is one of those compilers — which is exactly why its
-heuristics are worth measuring rather than assuming optimal. ⚠️ *full author list
-to complete.*
-
-**⚠️ CHEN, G. Optimal and heuristic min-reg scheduling algorithms for GPU
-programs.** arXiv:2303.06855, 2023.
-→ Supports: the register-pressure-minimizing side of the scheduling problem.
-
-## C.2 Brazilian literature — divergence and register allocation on SIMD
-
-Resolves Known Problem 5 below. Both are from the Compilers Lab at **UFMG**
-(Prof. Fernando Magno Quintão Pereira), and both sit closer to this thesis than
-a generic national reference would: they are about exactly the two things the
-RDNA3 compiler cannot resolve statically — the execution mask and register
-pressure.
-
-**✅ SAMPAIO, D.; SOUZA, R. M. de; COLLANGE, C.; PEREIRA, F. M. Q. Divergence
-analysis. ACM Transactions on Programming Languages and Systems (TOPLAS)**,
-v. 35, n. 4, p. 1-36, 2013. DOI: 10.1145/2523815.
-→ Supports: the static analysis distinguishing values uniform across a wave from
-values that diverge per lane. This is the formal statement of the limitation
-RDNA3 ISA §5.7 gives in one sentence — *"for wave64, the user may not know the
-status of the EXEC mask and hence not know if instructions take 1 or 2 passes to
-issue."* Anchors H1's mechanism and H2's wave-size argument in compiler theory
-rather than in a vendor footnote.
-→ *Reference data verified 2026-08-20 (Semantic Scholar, by DOI).*
-
-**✅ SAMPAIO, D.; GEDEON, E.; PEREIRA, F. M. Q.; COLLANGE, C. Spill code
-placement for SIMD machines.** In: SIMPÓSIO BRASILEIRO DE LINGUAGENS DE
-PROGRAMAÇÃO (SBLP), 2012. **Proceedings** [...]. Berlin: Springer, 2012.
-p. 12-26. DOI: 10.1007/978-3-642-33182-4_3.
-→ Supports: divergence-aware spill placement — the register-pressure half of the
-same tradeoff, which is what H3 is about.
-→ *Reference data verified 2026-08-20 (Semantic Scholar, by DOI).*
-
-🔴 **Retracted.** An earlier note in
-[RESEARCH_SYNTHESIS_AND_REFUTATION.md](RESEARCH_SYNTHESIS_AND_REFUTATION.md)
-offered *"DIAS, B. C.; PEREIRA, F. M. Q. Divergence-Aware Register Allocation
-for GPUs, TOPLAS 38(4), 2016, DOI 10.1145/2940293"* as the Brazilian reference.
-**That publication does not exist** — the DOI returns 404 and no database holds
-the record. It was the only entry resolving this requirement, and it was
-fabricated. See §3.3 of that file.
-
-**🔎 CHIPS AND CHEESE. Microbenchmarking AMD's RDNA 3 graphics architecture.**
-2023. Disponível em:
-https://chipsandcheese.com/p/microbenchmarking-amds-rdna-3-graphics-architecture
-→ Supports: the only public measurement of this architecture's dual-issue
-behaviour — reports that convincing dual-issue appears mainly for FP32 adds and
-identifies register allocation and pairing distance as the compiler's obstacles.
-**Label as industry analysis, not peer-reviewed**, every time it is cited.
-
-**🔎 CHIPS AND CHEESE. AMD RDNA 3.5's LLVM changes.** Disponível em:
-https://chipsandcheese.com/p/amd-rdna-3-5s-llvm-changes
-→ Supports: that compiler-provided hints are a continuing AMD direction rather
-than a one-off — RDNA 3.5 adds single-use VGPR hints on the same pattern. Useful
-for arguing the study's relevance outlasts one product generation.
-⚠️ *publication date not captured.*
-
-**🔎 CHIPS AND CHEESE. RDNA 4's "Out-of-Order" Memory Accesses.** 2025. Disponível em:
-https://chipsandcheese.com/p/rdna-4s-out-of-order-memory-accesses/
-→ Supports: follow-on architectural trajectory in GFX12, where memory ordering and
-compiler scheduling interact with hardware latency mitigation. Label as industry analysis.
-
-## D. Toolchain — cited as software, not as literature
-
-**🔎 SCHÜRMANN, D. [RFC] ACO: a new compiler backend for RADV.** mesa-dev mailing
-list, jul. 2019. Disponível em:
-https://lists.freedesktop.org/archives/mesa-dev/2019-July/221006.html
-→ Supports: what ACO is, why Valve built it, and its stated goals — the design
-rationale this work will measure against.
-
-**🔎 MESA 3D GRAPHICS LIBRARY. RADV.** Documentação. Disponível em:
-https://docs.mesa3d.org/drivers/radv.html
-→ Supports: driver behaviour, environment variables and the debug and
-performance-test flags used as the independent variable.
-
-**🔎 VALVE SOFTWARE. Fossilize.** Software. Disponível em:
-https://github.com/ValveSoftware/Fossilize
-→ Supports: the capture format and its guarantees. **There is no academic paper
-for Fossilize** — cite it as software, never as a publication.
-
-**⚠️ KHRONOS GROUP. Vulkan specification** and **SPIR-V specification**.
-→ Supports: the definitions of pipeline, shader module and subgroup used
-throughout. ⚠️ *version and access date to be fixed at citation time.*
-
-## E. Premise sources — external performance evidence
-
-These carry the justification, not any result. Each needs **resolution,
-settings, driver version and date** recorded, per [PREMISE.md](PREMISE.md) §1.
-
-**🔎 TECHSPOT. AMD Radeon RX 7900 XTX review.** 2022. Disponível em:
-https://www.techspot.com/review/2588-amd-radeon-7900-xtx/
-→ Supports: measured generational uplift across a game suite. URL verified; **the
-percentage itself has not been read at the source.**
-
-**⚠️ HARDWARE UNBOXED. [16-game average measurements].**
-→ Supports: the ~34% average figure. ⚠️ *no identified article, date or URL.
-Locate the exact video or article, or drop the figure.*
-
-**⚠️ ADVANCED MICRO DEVICES. [Pre-launch performance preview, RX 7900 XTX vs
-RX 6950 XT].** 2022.
-→ Supports: the announced uplift the premise contrasts against. ⚠️ *the original
-slide deck or press material must be located. This figure is the foundation of
-the entire justification and is currently the least sourced item in the project.*
-
----
-
-## Known problems, costs, and things I would flag
-
-1. **Section E is the weakest block and carries the most weight.** The premise —
-   the whole reason the study exists — rests on three entries, two of which have
-   no identified source. If an examiner asks "where does 50% come from?", there
-   is currently no answer. Fix E before anything else in this file.
-2. **Nine entries carry ⚠️ and cannot be cited as they stand.** Most need only
-   the reference metadata completed, which is an hour with the sources open, but
-   until that hour happens the bibliography is not submittable.
-3. **Eight entries are now ✅; the rest still are not.** Verified at source on
-   2026-08-20: the two ISA manuals, Huerta (read in the PDF), Rau & Fisher,
-   Wong, Gebhart, Zhang, and both UFMG entries. Everything still marked 🔎 was
-   located by search and **not read** — its annotation describes what the source
-   is *expected* to support, and that expectation must be confirmed before any
-   claim is attached to it.
-4. **Two of the strongest supporting sources are not peer-reviewed** — Chips and
-   Cheese and the Kepler whitepaper are industry material. They are the right
-   sources for their claims, but a bibliography whose most specific evidence is
-   non-academic invites the objection that the topic has no scholarly basis. The
-   Rau & Fisher, Zhang, Gebhart and Wong entries exist precisely to answer that,
-   and they must therefore actually be read rather than merely listed.
-5. ~~**No Brazilian or Portuguese-language source appears here.**~~
-   **Resolved 2026-08-20** — see §C.2: two verified UFMG entries. Worth recording
-   *how* it was nearly resolved wrongly: the first candidate offered for this
-   slot was a fabricated citation carrying a ✅ mark and a 404 DOI. **A
-   verification column is worth nothing if an entry can be marked ✅ without a
-   check** — that is the real lesson, and it applies to every 🔎 still in this
-   file.
+Before importing a new paper: resolve its identifier, read the relevant claim, record target/workload/baseline, state what it does **not** establish, and connect it to one active question. A search miss cannot establish universal novelty; a DOI match cannot establish that a paper supports an annotation.

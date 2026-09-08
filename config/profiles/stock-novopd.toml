@@ -24,3 +24,16 @@ shader_cache_dir = "session"
 
 [env]
 ACO_DEBUG = "nosched-vopd"
+
+# DELIBERATELY NO [bite] BLOCK.
+#
+# This profile cannot be shown to bite and must not be used as an experiment arm.
+# It disables VOPD pairing while leaving the driver's Wave64 default in place --
+# and under Wave64 the hardware forbids VOPD, so no pairs exist to disable.
+# "VOPD is zero" is already true of the baseline, which makes the assertion
+# vacuous; the runner detects and rejects exactly this.
+#
+# Use `stock-wave32-novopd` instead: same pass disabled, wave size held at 32 so
+# the baseline actually emits VOPD and the check can fail.
+# (Recorded 2026-09-02. The profile is kept because it is what the historical
+# solcesto arm C was reached through, and deleting it would orphan that record.)

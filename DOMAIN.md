@@ -6,22 +6,21 @@ rules are in [REPOCONTEXT.md](REPOCONTEXT.md); live status is
 
 ## Framing
 
-Investigate which workload, pipeline, shader, compiler and runtime
-characteristics correlate with **high versus low gen-over-gen gains on RDNA3**.
-Never frame it as proving an architectural flaw.
+Measure how wave-size policy, VOPD formation and resource usage condition the
+execution-time effect of controlled scheduling interventions on RX 7800 XT,
+Navi 32, gfx1101. Historical generational reviews motivate the question;
+this bench has no documented RDNA2 device. The active definitions and evidence
+limits are in [docs/METRICS.md](docs/METRICS.md) and
+[docs/METHODOLOGY.md](docs/METHODOLOGY.md).
 
-- Hardware: RX 7800 XT = Navi 32 = **gfx1101**. (gfx1100 is Navi 31 — wrong chip.)
-- Stack: Linux + Steam/Proton + Vulkan + Mesa RADV + ACO. DX12 titles run through
-  vkd3d-proton and still produce Vulkan pipelines Fossilize records.
-- Comparison axes: high-gain vs low-gain titles; stock ACO vs modified ACO;
-  synthetic vs real scenes.
+Stack: Linux, Vulkan, Mesa RADV/ACO, with Steam/Proton inputs where applicable.
 
 ## Three measurements, one ledger
 
 | | measures | deterministic | needs game |
 |---|---|---|---|
 | **M1 static** | what the compiler emitted (VGPR, VOPD, occupancy) | yes | no |
-| **M3 shaderbench** | what that code costs the GPU | yes | no |
+| **M3 shaderbench** | compute cost under defined synthetic inputs | controlled, noisy | no |
 | **M2 game FPS** | what the player sees | no | yes |
 
 The **ledger** is one row per (workload × compiler revision). Change the
@@ -58,28 +57,17 @@ The research methodology operates along two complementary arms:
 └──────────────────────────────────────┴──────────────────────────────────────┘
 ```
 
-## Microarchitectural Background & The Three Hardwalls
+## Compiler scheduling background
 
-### The SASS Control Code Precedent
-On NVIDIA (Kepler GK110 through Blackwell), hardware scoreboards for fixed-latency
-ALU math were replaced with compiler control codes (stall counts, yield flags, `DEPBAR`,
-operand reuse). Reverse-engineering efforts (Maxas, CuAssembler, CuAsmRL, Huerta et al.,
-Zhang et al.) proved that compiler instruction ordering, register bank conflicts (4 banks),
-and dual-issue packing dominate realized performance. RDNA3 adopted the exact same model
-via `S_DELAY_ALU` (ALU Software Scheduling, SOPP 7) and VOPD (dual-issue VALU, 4 banks).
-LLVM backend commits confirm GFX12 (RDNA4) expands `S_DELAY_ALU` (FP8/BF8, `s_wait_alu`),
-proving this is a permanent architectural paradigm.
+RDNA3 retains hardware dependency handling and adds optional ALU timing hints.
+VOPD encoding is wave32-only, but its presence alone does not establish throughput
+or recoverable performance. RADV chooses subgroup size before backend generation,
+and the pinned ACO VOPD pass operates after physical register allocation.
 
-### The Three Hardwalls of Static GPU Scheduling
-1. **Dynamic Execution Mask & Wave64 Divergence (Sampaio & Pereira TOPLAS 2013):**
-   The compiler cannot know at compile time whether a Wave64 VALU takes 1 or 2 issue
-   cycles, introducing mandatory estimation error into `s_delay_alu` countdowns.
-2. **Variable Memory Latency Interleaving:**
-   Static ALU delays placed between memory instructions (`s_waitcnt`) stall waves
-   that are already memory-blocked, creating false bottlenecks.
-3. **Register Pressure vs. Dual-Issue Conflict (Shobaki et al. CGO 2024):**
-   Reordering instructions to satisfy VOPD 4-bank rules stretches live ranges,
-   crossing 24-VGPR occupancy cliffs (16→12→10→9→8→7→6→5 waves/SIMD on gfx1101).
+The former “three hardwalls” narrative mixed verified facts with unmeasured
+causes. The source-checked statement is in [PREMISE](docs/PREMISE.md); the
+mechanism experiments and LLVM version comparison are in [ARM2](docs/ARM2_COMPILER.md).
+Do not transfer NVIDIA area estimates or later AMD ISA claims to this device.
 
 ## What a `.foz` is
 
@@ -106,7 +94,7 @@ pipeline **creation**, never use.
 Two consequences that constrain every claim:
 
 1. A pipeline in the database was compiled at some point. It was **not**
-   necessarily drawn. RenderDoc frames are the only ground truth for that.
+   necessarily drawn. Establish scene use through frame capture or runtime profiling.
 2. Pipeline creation collapses after first encounter. Three sequential runs of
    the same Metro EE benchmark created **63,699 → 2,526 → 1,178** graphics
    pipelines. By the time FPS is steady the hot shaders are already compiled and
@@ -131,12 +119,13 @@ play the game            Steam's Fossilize layer records into the shadercache
 **compiles it again** — SPIR-V → NIR → ACO → gfx1101 machine code. Nothing is
 drawn, nothing is dispatched, no shader runs on the GPU.
 
-That is why M1 is perfectly deterministic and needs no game, and equally why M1
-alone cannot tell you a frame got faster. Cost: ~350 pipelines/s; remnant2's
-13,180 replay in ~70 s.
+Static code metrics should repeat under identical inputs and compiler conditions;
+compile duration is noisy. M1 needs no running game and cannot establish a frame-time
+improvement. Historical replay-rate examples are not current performance guarantees.
 
 `--enable-pipeline-stats` makes the driver report on itself via
-`VK_KHR_pipeline_executable_properties`: one CSV row per pipeline **stage**.
+`VK_KHR_pipeline_executable_properties`: one CSV row per pipeline **executable**.
+Preserve the complete executable name rather than collapsing it into a coarse stage.
 
 ### Merging is a union, not a concatenation
 
@@ -151,8 +140,8 @@ the hash→provenance index is built **before** the merge and rejoined as a
 
 ### Three file classes, not interchangeable as evidence
 
-- **`run_recorded`** (`steamapprun_*`) — compiled by *this* machine. The only
-  class that proves the local GPU and driver did the work.
+- **`run_recorded`** (`steamapprun_*`) — capture-source classification associated
+  with an application run; retain independent environment and run provenance.
 - **`steam_precache`** — may be Steam's downloaded community cache. Shader
   material, never evidence of what ran here.
 - **`whitelist`** — Valve's curated set.
@@ -165,17 +154,19 @@ separately and analysis uses `run_created`.
 
 From `fossilize-replay --enable-pipeline-stats`, all first-class columns:
 
-- `vgprs`, `sgprs` — allocated registers; high VGPR count limits occupancy.
-- `max_waves` (raw: "Subgroups per SIMD") — occupancy ceiling per SIMD.
-- `spilled_vgprs/sgprs` — the compiler ran out of registers and went to memory.
+- `vgprs`, `sgprs` — reported register counts; allocation rounding and active
+  limiters determine whether reducing VGPR demand increases capacity.
+- `max_waves` (raw: "Subgroups per SIMD") — wave32-equivalent capacity slots.
+- `spilled_vgprs/sgprs` — spill counters; inspect the implementation and emitted
+  code before interpreting where values were stored.
 - `code_size`, `lds`, `scratch` — footprint.
 - `subgroup_size` — **wave32 or wave64**. Load-bearing: VOPD is only emitted for
   wave32.
 - ACO counters: `instructions`, `copies`, `branches`, `latency`,
   `inverse_throughput`, `vmem_clause`, `smem_clause`, `valu`, `salu`, `vmem`,
   `smem`, `vopd`.
-- `vopd_ratio` = `vopd / valu`, derived in `compare.py`. **Never compare raw
-  `vopd`** — it rises when a shader merely gets bigger.
+- `vopd_ratio` = `vopd / valu`, derived in `compare.py`: encoded-instruction
+  fraction, not pairing efficiency. Report counts and denominators together.
 - `provenance` — `run_recorded` / `steam_precache`, joined from the corpus index.
 
 From `fossilize-disasm --target isa`, parsed by `analysis/isa.py` (top-N offenders only):
@@ -183,12 +174,13 @@ From `fossilize-disasm --target isa`, parsed by `analysis/isa.py` (top-N offende
 - Three sections per file: NIR, ACO IR, and **Final Assembly** — the real RDNA3
   ISA with `s_`/`v_` mnemonics.
 - `stall_ratio` = (`s_delay_alu` + `s_waitcnt`/`s_wait_*` + `s_nop`) / total.
-  RDNA3 removed hardware interlocks for VALU hazards; the compiler must insert
-  `s_delay_alu`, so this measures hazard-handling overhead.
+  This is an instruction-density label in the current parser, not measured stalls.
+  RDNA3 retains hardware dependency handling; `s_delay_alu` is optional for correctness.
 
-Runtime: MangoHud frametime CSVs (avg fps, 1%/0.1% lows). Frames slower than
-200 ms are dropped as pauses — `autostart_log` records menus and load screens as
-single multi-minute "frames", and one 57-minute frame poisons every mean.
+Runtime: MangoHud frametime CSVs. The parser drops frames above 200 ms, which
+can remove real stutters as well as menus/pauses. Retain raw data and define scene
+boundaries independently. The reported 1% low uses `1000/p99(frametime)`;
+it is not the mean of the slowest 1%. See [METRICS](docs/METRICS.md).
 
 ## Metric 3 — shaderbench, and the scope limit SB-0 found
 
@@ -199,25 +191,25 @@ device address is pattern-filled into every uniform slot, zeroed push constants
 — and dispatches each compute shader with a fixed invocation budget, timed with
 GPU timestamp queries.
 
-**The SB-0 spike, run 2026-08-03, produced a negative result that defines the
-metric's scope:**
+**Historical SB-0 report, 2026-08-03; raw results not revalidated in this audit:**
 
 | title | API | ran | outcome |
 |---|---|---:|---|
 | Remnant II | vkd3d-proton (DX12) | **0 of 8** | GPUVM fault, e.g. `0x800044800000`, `CLIENT_ID SQC (data)` |
 | mechabellum | native Vulkan | **4 of 6** | cv 0.098%–0.263% |
 
-The arena pointer-fill mitigation is **not sufficient for translated D3D12
-shaders**, and the reason is structural rather than a bug: those shaders read
+The arena pointer-fill mitigation was insufficient for the tested translated D3D12
+shaders. The recorded explanation is that those shaders read
 raw 64-bit pointers out of constant buffers *and read their offsets from the
 same buffers*. Filling every 8-byte word with the arena address makes the
 pointer valid and the offset enormous, so `base + huge` lands outside the
 allocation. Nothing distinguishes a pointer word from an index word, so no
 single fill pattern satisfies both.
 
-**Metric 3 therefore covers native-Vulkan titles. DX12 titles stay covered by
-Metric 1 and Metric 2.** That is a finding worth stating in the thesis: a
-translated D3D12 shader cannot be isolated from its descriptor heap.
+The initial candidate scope is native-Vulkan **compute**, with explicit input/output
+validation. Neither the API label nor a completed dispatch proves correct execution.
+The reported failures constrain this synthetic-resource harness, not every possible
+way to isolate a translated shader. M1/M2 remain available for suitable D3D12 inputs.
 
 Two further failure modes are recorded rather than hidden. RADV aborts outright
 on SPIR-V capabilities it does not implement (`SpvCapabilityRawAccessChainsNV`),
@@ -229,61 +221,48 @@ hash always appears in the output with a status — `ok`, `unstable`,
 `create_failed`, `no_dispatch`, `faulted`, `batch_died` — because a shrinking
 denominator would otherwise look like an improvement.
 
-Timing: L1 = median of N dispatches inside one timed batch; L2 = drop the
-slowest repetition, mean the rest; drivers alternate **at batch granularity**
-so thermal drift and clock ramp hit both sides and cancel. The trim is
-one-sided, so it biases an *absolute* number optimistically and cancels only in
-a delta — never quote a trimmed mean as "this shader costs X ns".
+Timing: the executor timestamps a batch and divides elapsed time by dispatch
+iterations. The Python layer drops the slowest repetition by default and averages
+the rest. Order alternation can reduce drift confounding but does not prove its
+cancellation; one-sided trimming can bias relative effects too. Use untrimmed paired
+results as primary under [METHODOLOGY](docs/METHODOLOGY.md).
 
-**Null A/B passed:** stock vs custom on mechabellum, 6 stable shaders,
-mean −0.186%, median −0.008% — zero within noise, as it must be while the
-custom overlay is byte-identical.
+**Historical null report:** stock vs custom on Mechabellum, six stable shaders,
+mean −0.186%, median −0.008%. Re-establish timing calibration for each new study;
+identical compiler code does not require an exactly zero timing difference.
 
 ## The ledger
 
-`data/ledger/ledger.csv`, one row per (workload × compiler revision), joining
-all three metrics. `compiler_rev` is the git revision of `custom_mesa_layer/`,
-so it changes exactly when the compiler does.
+`data/ledger/ledger.csv` joins measurement summaries by workload and compiler label.
+A revision label alone does not establish binary identity: retain source/dirty state,
+build artifacts, complete profiles and session provenance for each comparison.
 
 Read across a row:
 
 - static win + GPU win + frame win → a real improvement, fully traced
 - static win + no GPU win → the metric you optimised was not the cost
-- static + GPU win + no frame win → the shader is not hot enough to matter
+- static + GPU win + no frame win → investigate scene relevance, dilution and measurement precision
 
 All three are publishable; the third is what a single metric would have called
 a success. The matrix is sparse by design — a shader from a new game has no
 history before its first run, and every comparison is a per-shader, within-run
 pair, never an average across time.
 
-## The hypotheses, and where they stand
+## Research status
 
-- **`s_delay_alu` cost** — `analysis/isa.py` parses the Final Assembly section
-  of `fossilize-disasm --target isa` and counts instruction classes. Verified on
-  a real Remnant II compute shader: 142 `s_delay_alu`, matching an independent
-  grep exactly, with the wait distance decoded (`VALU_DEP_1` ×86, `VALU_DEP_2`
-  ×63, `VALU_DEP_3` ×20, `VALU_DEP_4` ×36, `SALU_CYCLE_1` ×28). That shader
-  spends **12.85% of its instruction stream on pure waits**
-  (`s_delay_alu` + `s_waitcnt` + `s_nop`). **A count is not a cost** — a wait on
-  a path already stalled on memory is free. Connecting the two needs Metric 3.
-- **VOPD underuse** — reframed by measurement. VOPD requires wave32; ACO picks
-  wave64 for 98.6% of remnant2's shaders and emits VOPD in 244 of the 248 wave32
-  ones. So it is a **wave-size selection** outcome, not a failure to find
-  dual-issue pairs. `RADV_PERFTEST=cswave32,pswave32,gewave32` is the real
-  independent variable — **verified 2026-08-21** to move the reported subgroup
-  size 64 → 32 on 300/300 stages.
-  ✅ **n = 2.** Solcesto: 300/300 stages wave64 with **VOPD = 0** by default;
-  forced to wave32, **278/300 (92.7%) carry VOPD**, 2990 instructions, and VALU
-  falls by exactly 2990 — each VOPD absorbs one VALU, 13.9% of the VALU stream.
-  ⚠️ Still two games, graphics-only. Needs the corpus replay grouped by `cohort`
-  and `api`. Numbers and caveats: [docs/ARM2_COMPILER.md](docs/ARM2_COMPILER.md) §5.
-- **VOPD is decided after register allocation** — `schedule_vopd` runs post-RA
-  (`aco_interface.cpp:157`) and `aco_register_allocation.cpp` never mentions
-  VOPD. Bank conflicts that block a pair are an accident of allocation, not a
-  decision. Pairing is also capped at a 16-instruction window. This is the
-  mechanism behind "compiler underuse" and it is readable in the source.
-- **VGPR pressure / occupancy** — `max_waves` is collected; no calibration
-  against measured FPS yet.
+The live question and next command are in [currentResearch](docs/currentResearch.md).
+ARM1 compares default policy, wave32 preference and wave32 without VOPD on one
+frozen corpus first. ARM2 validates compute output/timing before any compiler patch.
+
+The old Sol Cesto 300-stage observations used a different input from the recorded
+E2.6 snapshot (410 ACO stages, four compute). They are historical static observations,
+not measured timing gains. E2.6 joined only 110/410 stages; its coverage failure
+precludes a whole-game ACO/LLVM conclusion. See [ARM1](docs/ARM1_CORPUS.md).
+
+`max_waves` counts wave32-equivalent capacity in this RADV revision;
+`inverse_throughput` is already wave64-normalized and is a compiler model.
+[METRICS](docs/METRICS.md) owns those definitions. No new GPU measurements
+were made during the September 7 consolidation.
 
 ## The modification
 

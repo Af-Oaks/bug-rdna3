@@ -37,6 +37,37 @@ project structure. Sub-agents always skip.
 
 Report in five lines or fewer, then start.
 
+## 1b · Research work in this repo — read before touching `docs/` or running an experiment
+
+This is a thesis bench, not only a codebase. Two layers, different rules:
+
+- **`docs/WORKFLOW.md` owns procedure.** One increment is `OPEN` at a time. While
+  one is open, `docs/corpusToResearch.md` is **closed for selection** — a new idea
+  is appended there as a row, never acted on. An increment ends in a written
+  record, not in a result: a null, a regression or a failed gate all close it
+  successfully. Only an unwritten increment failed. Use the `increment` skill.
+- **`docs/METHODOLOGY.md` owns validity** — the five gates every run must pass.
+  A failed gate is a finding, so record which and why. Never pass `--skip-bite`,
+  `--skip-null` or `--allow-unaudited` to get past a gate that is currently
+  failing; that produces a fabrication, not a datum.
+- **`docs/currentResearch.md` names the single active question.** Start there.
+  `ONGOING.md` is the one-screen state file.
+
+Hard constraints that have each cost real work:
+
+1. Anything touching the GPU or the corpus goes through `./build/venv/bin/tcc`,
+   so `run_recorded()` / `profile_env()` capture provenance. A number produced by
+   a hand-typed `RADV_PERFTEST=... ` in a shell has no environment record and
+   cannot be used.
+2. GPU clocks are **not** pinned by default. Any timing goes through the
+   `bench-deterministic` skill, which pins them and restores `auto` afterwards.
+3. Never cite a source that the `claim-audit` skill has not cleared — this repo
+   has shipped a fabricated reference before.
+4. Never delete a document. Archive it under `docs/attic/<YYYY-MM-DD>/` with a
+   manifest entry. Active docs may not cite the attic as evidence
+   (`scripts/lint_repo.py` enforces this).
+5. Run `./build/venv/bin/python scripts/lint_repo.py` before finishing.
+
 ## 2 · Verify the prompt
 
 - Ambiguous request → restate it in one sentence and ask before acting.
@@ -199,3 +230,5 @@ next and what just happened? If yes, send.
 3. **Debug spiral** — three turns of "still broken" means stop editing code. Name
    the assumption that might be wrong and ask one diagnostic question.
 4. **Real ambiguity** — one short question beats guessing and rewriting.
+
+@RTK.md

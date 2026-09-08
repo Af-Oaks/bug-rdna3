@@ -1,9 +1,9 @@
 # RDNA3 Gain-Variability Thesis Workflow
 
-Investigates **which workload, pipeline, shader, compiler and runtime characteristics correlate
-with high versus low gains on RDNA3** relative to RDNA2-era expectations. Not a search for an
-architectural flaw — a measurement of where the gains go.
-
+Measures how wave-size policy, VOPD formation and resource use condition the
+execution-time effect of compiler scheduling interventions on RDNA3. Real game
+pipelines provide the corpus; controlled compute workloads test selected mechanisms.
+Start with [docs/currentResearch.md](docs/currentResearch.md).
 Target: AMD Radeon RX 7800 XT — Navi 32 — ISA target **`gfx1101`** (not gfx1100, which is Navi 31).
 Stack: Ubuntu 24.04, Steam/Proton, Vulkan, Mesa RADV/ACO, with a stock and a custom local Mesa build.
 
@@ -21,17 +21,19 @@ Stack: Ubuntu 24.04, Steam/Proton, Vulkan, Mesa RADV/ACO, with a stock and a cus
 The files above describe the mechanism. These carry the thesis argument, and
 anything written for the dissertation goes through them.
 
-| file | what it holds |
+| file | purpose |
 |---|---|
-| [docs/PREMISE.md](docs/PREMISE.md) | why the study exists — and **what RDNA3 actually changed according to AMD's own manuals**. The popular "RDNA3 removed hazard detection" framing does not survive reading them side by side |
-| [docs/STATE_OF_THE_ART.md](docs/STATE_OF_THE_ART.md) | verified ISA reference data (`S_DELAY_ALU` encoding, VOPD pairing rules, gfx1101 occupancy constants), the literature on compiler-managed hazards, and a claim-by-claim audit of the retired reports |
-| [docs/RESEARCH_SYNTHESIS_AND_REFUTATION.md](docs/RESEARCH_SYNTHESIS_AND_REFUTATION.md) | second-opinion layer: occupancy edge cases, LLVM/GFX12 comparison (**unverified — labelled**), and the corrections applied to it on 2026-08-20 |
-| [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | research question, hypotheses with falsification criteria, variables, the nine-step protocol, the outcome space, threats to validity |
-| [docs/GLOSSARY.md](docs/GLOSSARY.md) | controlled vocabulary, PT/EN, each term tied to its ISA section |
-| [docs/BIBLIOGRAPHY.md](docs/BIBLIOGRAPHY.md) | annotated references in ABNT form, each with a verification status |
-| [docs/RESEARCH_GUIDELINES.md](docs/RESEARCH_GUIDELINES.md) | claim classes, provenance obligations, standing prohibitions |
-| [docs/preprojeto/](docs/preprojeto/) | the pre-project itself, PT-BR LaTeX, one new numbered file per revision |
-| [docs/attic/](docs/attic/README.md) | **retired documents — nothing here may be cited.** Checked and found wrong; kept as history, not as evidence |
+| [docs/currentResearch.md](docs/currentResearch.md) | one active question, reading and next experiment |
+| [docs/ARM1_CORPUS.md](docs/ARM1_CORPUS.md) | characterize production pipelines with the three-profile comparison |
+| [docs/ARM2_COMPILER.md](docs/ARM2_COMPILER.md) | validate controlled compute timing, then investigate one mechanism |
+| [docs/PREMISE.md](docs/PREMISE.md) | thesis motivation, limits and corrections for a future proposal revision |
+| [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | protocol, evidence rules, correctness and statistics |
+| [docs/METRICS.md](docs/METRICS.md) | definitions, units, denominators and instrument limits |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | vocabulary and explanations, with Portuguese equivalents |
+| [docs/BIBLIOGRAPHY.md](docs/BIBLIOGRAPHY.md) | sources supporting active work, with verification scope |
+| [docs/corpusToResearch.md](docs/corpusToResearch.md) | ARM1, ARM2 and related research routes with reopening conditions |
+| [docs/AGENT_RESEARCH_PLANS.md](docs/AGENT_RESEARCH_PLANS.md) | delegation packets for the current study and gated arm extensions; findings/tool-report contract |
+| [docs/attic/2026-09-07/](docs/attic/2026-09-07/) | preserved originals, proposal v5, source audit and integrity manifest |
 
 ## The three metrics
 
@@ -40,9 +42,9 @@ anything written for the dissertation goes through them.
    instruction mix. Game-free, deterministic, minutes.
 2. **Runtime impact** — run the game's built-in benchmark under MangoHud for real FPS and
    frametime percentiles. The oracle, but noisy and slow.
-3. **Shaderbench** — take the real shaders out of the `.foz` and execute them standalone under a
-   fixed synthetic load with GPU timestamps. Deterministic like (1), but measures actual GPU
-   cost like (2). This is what makes a 2% compiler win visible at all.
+3. **Shaderbench** — execute compute pipelines from the `.foz` under defined synthetic
+   inputs and measure them with GPU timestamps. Noise and output correctness must
+   be validated; the current harness does not execute graphics pipelines.
 
 All three feed a **ledger** keyed by (workload × compiler revision), so a compiler change can be
 followed from "the compiler emitted better code" to "the shader got faster" to "the frame got
@@ -61,14 +63,12 @@ src/
 
 config/             tracked TOML: tcc.toml, games/*.toml, profiles/*.toml
 bin/tcc-launch.sh   Steam %command% wrapper (reads ~/.tcc/armed.env)
-shaderlab/          C++ Vulkan harness + authored GLSL experiments
+shaderlab/          C++ Vulkan compute harness; authored experiment path still needed
 scripts/            setup_env.sh, build_custom_aco.sh
 custom_mesa_layer/  the ACO experiment overlay
-docs/               research layer (premise, methodology, state of the art,
-                    synthesis, glossary, bibliography, guidelines) + measurement
-                    plans (metrics catalog, thesis notes)
-  preprojeto/       PT-BR pre-project, LaTeX, versioned PRE_PROJETO_v<N>.tex
-  attic/            retired documents — do not cite
+docs/               ten active research documents; currentResearch.md is the entry point
+                    for the question, WORKFLOW.md for how the work advances
+  attic/2026-09-07/  preserved originals, proposal revisions and audit
 mapas/              PT-BR mind maps: Premissa, Metodologia, Board (hand-edited)
 pdf_context/        AMD RDNA2 and RDNA3 ISA reference guides — the primary sources
 data/               gitignored: sessions, corpus, ledger, foz caches

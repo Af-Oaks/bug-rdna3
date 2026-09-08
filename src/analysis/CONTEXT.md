@@ -90,14 +90,46 @@ matching an independent grep, with the wait distances decoded — giving a
 `s_delay_alu` on a path already stalled on memory is free. That caveat is
 written into `isa_diff.*.json` so it travels with the number.
 
-### `chart.py` — re-score without re-running
+### `pairing.py` — the counterfactual: *why* did a pair not form
 
-The offender weights are an uncalibrated guess, so baking them into a static
-image would freeze that guess into every figure. The generated page ships the
-raw rows and recomputes z-scores in the browser: move a weight, add `vopd` or a
-stall counter as a term, regroup, and the ranking updates. A replay costs ~70 s
-per driver and the data does not change — only the question does. Verified: the
-browser's ranking matches `mine.py` to four decimals.
+Everything above counts what the compiler emitted. This counts what it did
+**not**, and attributes each miss to a rule.
+
+`isa.py` reads mnemonics; this reads operands. It re-implements ACO's own
+legality test — `get_vopd_info`, `is_vopd_compatible`, `are_src_banks_compatible`
+from `aco_scheduler_ilp.cpp` — over the physical register numbers in the Final
+Assembly, and for every adjacent independent VOPD-eligible pair reports whether
+it paired and, if not, which rule stopped it: destination parity, a literal
+conflict, both operations being OPY-only, or a source **(port, bank)** collision.
+
+That last one is the point. Arm 2's central claim is that ACO allocates
+registers with no knowledge of VOPD, so pairs lost to bank conflicts are lost by
+accident rather than by decision. That is a structural argument about code, and
+its own "known problems" section admits it has no magnitude. This module is the
+magnitude, and it needs no compiler patch — the disassembly already exists.
+
+**Two things it found immediately, on one Sol Cesto shader pair**, both of which
+change what to expect from the bank-conflict hypothesis:
+
+- Six consecutive `v_fmamk_f32` were ineligible for a reason that has nothing to
+  do with banks: **an instruction may not use both an SGPR and a literal**
+  (`aco_scheduler_ilp.cpp:211-212`). Multiplying a uniform by a constant is
+  ubiquitous in shader code and is structurally excluded from dual-issue.
+- Sixteen `v_mul_f32_e64` were ineligible because they read **two** SGPRs, which
+  forces VOP3 encoding, and ACO only considers VOP1/VOP2. Uniform-by-uniform
+  arithmetic cannot dual-issue at all.
+
+Neither is a compiler failure. Both are ISA constraints that a bank-aware
+allocator could not recover — so they lower the ceiling on what §2.1 of
+ARM2_COMPILER can be worth, before any patch is written. Finding that out from a
+static analysis rather than from a semester of compiler work is the whole
+argument for building this first.
+
+**The scope is deliberately narrow: adjacent pairs only.** Proving ACO *could*
+have paired two instructions further apart would mean re-deriving its 16-node
+window and its dependence graph, and being wrong there would inflate the
+headline. So every "lost" number is a **lower bound**, and `summarize()` writes
+that caveat into its own output so it cannot be quoted without it.
 
 ### `compare.py` — the A/B, and the null verdict
 
@@ -125,32 +157,17 @@ Duplicate `(hash, stage)` rows are collapsed to force a 1:1 join, and the count
 is **reported** — if the two sides collapse different amounts the comparison is
 not like-for-like, and that has to be visible.
 
-### `isa.py` — the machine code the compiler actually emitted
-
-Everything above is the driver's *self-report*. This reads the instructions.
-`fossilize-disasm --target isa` emits three sections per shader — NIR, ACO IR,
-and Final Assembly — and only the last is real gfx1101 code; counting mnemonics
-in an intermediate would measure the wrong thing, so a missing Final Assembly
-section raises rather than falling back.
-
-`stall_ratio` is the hypothesis-1 signal: RDNA3 removed the hardware interlocks
-RDNA2 used for VALU hazards, so ACO must emit `s_delay_alu`, which computes
-nothing. Its operands are decoded too (`VALU_DEP_1`, `SALU_CYCLE_1`, …) because
-the wait *distance* distinguishes a cheap hazard from an expensive one.
-Verified against an independent grep on a real Remnant II shader: 142
-`s_delay_alu` in 3,314 instructions, a 12.85% stall ratio.
-
-**The limit that travels with every number here: a count is not a cost.** An
-`s_delay_alu` on a path already stalled on memory costs nothing. Static deltas
-say what changed in the code; only Metric 3 or SQTT says what it cost. `diff`
-writes that caveat into its own JSON output so it cannot be quoted without it.
-
 ## What this package is currently missing
 
 `hazards.py` (the RAW-dependency DAG, for theoretical stall cycles where
 scheduled distance is below instruction latency) is designed and not written.
 The formula is recoverable from `git show a7f0d75:_attic/prototypes/hazards.py`;
 it used `networkx`, which is no longer a declared dependency.
+
+Also missing: the statistics layer METHODOLOGY promises. With 18 metrics across
+18 games, uncorrected p-values will manufacture findings. Benjamini-Hochberg FDR
+across the metric family and clustered inference for shaders nested in titles
+are both specified in the docs and implemented nowhere.
 
 ## Ground rules a future change must not break
 

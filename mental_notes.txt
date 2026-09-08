@@ -1,13 +1,65 @@
-the usage of v_dual_instructions and performance gains. in the .foz extraction
-the quantity of s_delay_alu_instructions
+9. Gray (2014) — Maxas Assembler
+Reference: GRAY, S. Maxas: Assembler for NVIDIA Maxwell Architecture. GitHub Repository, 2014. Available at: https://github.com/NervanaSystems/maxas.
+Resume & Deep Analysis: Scott Gray's seminal open-source project reverse-engineered NVIDIA Maxwell SASS machine code, implementing a custom register allocator and instruction scheduler that manually placed variables into physical register banks to eliminate bank conflicts.
+Significant Outcome: Hand-crafted SASS kernels systematically outperformed NVIDIA's proprietary cuBLAS library by 10–15% purely by resolving 4-bank register collisions that ptxas failed to avoid — the precise historical analogue to ACO's VOPD-blind allocator on RDNA3.
 
-Quebrar faz parte — mas tem que ser medido, não sofrido
+how much nvidia is aware of the register bank conflict and how much amd is aware too, from rnda3 and if anything is change to rdna4.
 
-Quando a gente cortar wait demais, vai dar resultado errado, hang e device lost. Isso é o ponto de quebra e é justamente um resultado do trabalho: mede quanta margem o compilador estava deixando.
+how much is active the register and instruction shcedulling in rnda 3 compared to rnda2.
+6. Gebhart et al. (ISCA 2011)
+Reference: GEBHART, M.; JOHNSON, D. R.; TARJAN, D.; KECKLER, S. W.; DALLY, W. J.; LINDHOLM, E.; SKADRON, K. Energy-Efficient Mechanisms for Managing Thread Context in Throughput Processors. In: International Symposium on Computer Architecture (ISCA '11), 38., San Jose, 2011. Proceedings [...]. ACM, 2011. p. 235–246. DOI: 10.1145/2000064.2000093.
+Resume & Deep Analysis: Quantifies energy and area consumption across GPU pipelines. Demonstrates that register files and instruction issue schedulers dominate total active chip power and die area in massively multithreaded SIMT architectures.
+Verbatim Significant Findings:
+In high-throughput GPU cores, operand access and instruction issue logic account for over 30% of total dynamic power.
+Multi-ported scoreboards scale quadratically with issue width and thread contexts, creating a physical barrier to scaling compute density unless dependency resolution is offloaded to static compiler representations.
+along side with preview information of rnda5
+3. LLVM Project — GFX1250 VOPD3 Commit (PR #147826, Jul 2025)
+Reference: MEKHANOSHIN, S. [AMDGPU] gfx1250 VOPD MC tests. NFC. LLVM Project, Pull Request #147826, 9 Jul. 2025.
+Resume & Deep Analysis: Introduces ~61,800 lines of machine code tests and disassembler definitions for gfx1250_asm_vopd3.s. Establishes that AMD is introducing a third VOPD encoding (VOPD3) in RDNA5 architectures while maintaining Wave64 rejection (W64-ERR).
+Verbatim Significant Findings:
+The patch confirms architectural continuity: VOPD dual-issue is maintained across GFX11, GFX12, and GFX1250.
+Industry analyses indicate VOPD3 addresses operand supply bottlenecks by permitting 
+X
+X and 
+Y
+Y operations to read identical source VGPRs, directly relaxing the 4-bank collision barriers measured on RDNA3.
 
-Para isso ser dado e não dor de cabeça:
-• rodar o harness em processo separado, com watchdog — hang na GPU não pode derrubar a sessão
-• capturar VK_ERROR_DEVICE_LOST e registrar como resultado, não como falha do script
-• RADV_DEBUG=hang e syncshaders para localizar em qual shader quebrou
-• conferir reset de GPU no dmesg
-• validar resultado: guardar o buffer de saída de uma versão sabidamente correta e comparar. Resultado errado silencioso é pior que hang.
+one thing to see in microbench that can be use to our test and how much aware is the compiler for the example in microbench of reordeing the isa to be cache frindly for matrix multiplication
+for example, maybe the overhead for wrong odering can be one of the problems of the lacking of performance, people in nvidia side made custom kernels and rearrange to avoid this.
+continuing the logic Verbatim Significant Findings:
+RDNA3 Dual-Issue Measurement (2023): Measured dual-issue FP32 throughput scaling to 
+2.0
+×
+2.0× peak solely on synthetic, hand-unrolled V_ADD_F32 and V_FMA_F32 streams with perfect register bank alignment. Real-world shaders showed near-zero VOPD utilization due to register allocation bank conflicts and scheduling distance limits.
+RDNA 3.5 LLVM Evolution (2024): Documented the addition of compiler-directed single-use VGPR hints, confirming that software register lifecycle management is an ongoing AMD architectural strategy.
+how much can we adapt the compiler to increase the aware of bank conflicts to gain more performance granting more usage of VOPD? resolving the banks conflicts
+
+i have to read and understand more about:
+12. Sampaio, Souza, Collange & Pereira (ACM TOPLAS 2013)
+Reference: SAMPAIO, D.; SOUZA, R. M. de; COLLANGE, C.; PEREIRA, F. M. Q. Divergence Analysis. ACM Transactions on Programming Languages and Systems (TOPLAS), v. 35, n. 4, p. 1–36, 2013. DOI: 10.1145/2523815.
+Resume & Deep Analysis: Diogo Sampaio and Prof. Fernando Pereira (Compilers Lab, UFMG) develop a rigorous static analysis framework to classify variables into uniform (identical across all SIMD lanes) and divergent categories.
+Verbatim Theoretical Foundation:
+Demonstrates that runtime control flow divergence dynamically alters active execution masks.
+Formally proves why static compilers cannot determine dynamic lane activity at compile time, providing the theoretical proof for why static delay models in Wave64 mode on RDNA3 are fundamentally imprecise.
+13. Sampaio, Gedeon, Pereira & Collange (SBLP 2012)
+Reference: SAMPAIO, D.; GEDEON, E.; PEREIRA, F. M. Q.; COLLANGE, C. Spill Code Placement for SIMD Machines. In: Simpósio Brasileiro de Linguagens de Programação (SBLP '12), 2012. Proceedings [...]. Springer, 2012. p. 12–26. DOI: 10.1007/978-3-642-33182-4_3.
+Resume & Deep Analysis: Examines register allocation and spill code placement algorithms on SIMD/GPU architectures, showing that divergence-aware spill placement substantially reduces GPU memory traffic compared to standard allocators. Direct theoretical anchor for H3 (occupancy pressure).
+14. Shobaki et al. (CGO 2024)
+Reference: SHOBAKI, G. et al. Instruction Scheduling for the GPU on the GPU. In: International Symposium on Code Generation and Optimization (CGO '24), 2024.
+Resume & Deep Analysis: Demonstrates that simultaneously optimizing for Instruction-Level Parallelism (ILP) and Register Pressure (RP) on GPUs is NP-hard. Compilers must rely on greedy heuristics that invariably trigger register spills or occupancy cliff drops when attempting aggressive ILP reordering.
+it maybe give us a hint of something
+
+on mesa Driver Policy Dictates VOPD Availability: Mesa RADV defaults Compute (CS), Pixel (PS), and Geometry (GE) shader stages to Wave64 on all GFX10+ and GFX11 hardware.
+Because VOPD is physically illegal in Wave64, the driver's default configuration structurally suppresses VOPD across almost all game shaders. Wave32 is accessible only via explicit SPIR-V execution modes or by setting RADV_PERFTEST=cswave32,pswave32,gewave32.
+this is exclusive to the version of the AMD compiler not the ACO valve compiler?
+
+studie more about this flags:
+In lib/mesa/src/amd/compiler/aco_ir.cpp:25-39, parsed via os_get_option("ACO_DEBUG"):
+
+Flag / Token	Compiler Pass Disabled	Microarchitectural Experimental Utility
+ACO_DEBUG=nosched-vopd	schedule_vopd	Isolates pure VOPD dual-issue contribution
+ACO_DEBUG=nosched-ilp	schedule_ilp	Isolates post-RA clause and ILP scheduling
+ACO_DEBUG=nosched	Pre-RA & Post-RA schedulers	Reverts to raw NIR instruction ordering
+ACO_DEBUG=noopt	optimize_postRA	Disables post-RA peephole optimizations
+ACO_DEBUG=novn	Value numbering	Disables SSA value numbering
+ACO_DEBUG=perfinfo	Performance info emission	Emits internal ACO latency and throughput models
