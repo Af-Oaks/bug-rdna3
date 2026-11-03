@@ -58,6 +58,7 @@ def test_progress_learns_measured_steps_from_passing_runs_only():
     assert prog.done == 2 and prog.remaining_s() == pytest.approx(9 * 70.0 + 10 * 40.0)
     prog.drop(pack)
     assert prog.remaining_s() == pytest.approx(10 * 40.0) and prog.total == 12
+    assert prog.dropped == {"A": 9, "B": 9}           # the final summary names them
 
 
 def test_failure_reason_names_the_clock_state():

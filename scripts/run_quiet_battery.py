@@ -16,7 +16,8 @@ Usage:
     ./scripts/run_quiet_battery.sh                                # full battery at `max`
     ./scripts/run_quiet_battery.sh --profile both6                # the same at OverDrive +6% (another day)
     ./scripts/run_quiet_battery.sh --units MB-039.full,MB-039.low --label NAME
-Run it as your user; only the gpu_quiet_run.py calls use sudo.
+Run it as your user; only the gpu_quiet_run.py calls use sudo. Exit 3: some packs were dropped
+(named at the end); rerunning the same command resumes the missing runs only.
 """
 
 from __future__ import annotations
@@ -146,6 +147,7 @@ class Progress:
         self.done = 0
         self.measured: dict[str, list[float]] = {}
         self.overheads: list[float] = []
+        self.dropped: dict[str, int] = {}    # unit -> valid runs still missing when its pack was dropped
         self.t0 = time.monotonic()
 
     def factor(self) -> float:
@@ -187,6 +189,8 @@ class Progress:
 
     def drop(self, pack: list[dict]) -> None:
         for u in pack:
+            if self.need[u["id"]]:
+                self.dropped[u["id"]] = self.need[u["id"]]
             self.total -= self.need[u["id"]]
             self.need[u["id"]] = 0
 
@@ -494,11 +498,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n{prog.line()}")
     print(f"\n[REPORT] Compiling battery summary for '{args.label}'...")
     rep = quiet.report(args.label)
-    print("\n=== BATTERY COMPLETE ===")
+    complete = sum(1 for u in units if prog.need[u["id"]] == 0 and u["id"] not in prog.dropped)
+    print("\n=== BATTERY COMPLETE ===" if not prog.dropped else "\n=== BATTERY FINISHED WITH DROPPED UNITS ===")
+    print(f"Units with {args.runs} valid runs: {complete}/{len(units)}")
+    for uid, missing in prog.dropped.items():
+        print(f"  INCOMPLETE {uid}: {args.runs - missing}/{args.runs} valid runs (pack dropped)")
+    if prog.dropped:
+        print("Rerun the same command to resume: units keep their valid runs and only the missing ones run.")
     print(f"Summary JSON: {quiet.root(args.label) / 'report' / 'summary.json'}")
     print(f"Summary CSV:  {quiet.root(args.label) / 'report' / 'summary.csv'}")
     print(f"Reported units: {len(rep['units'])}")
-    return 0
+    return 0 if not prog.dropped else 3
 
 
 if __name__ == "__main__":

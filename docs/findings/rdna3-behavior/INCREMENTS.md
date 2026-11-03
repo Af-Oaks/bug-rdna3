@@ -4587,7 +4587,8 @@ Not analysed as data here: the selection is superseded (below).
   per-process cache of the 123 MB driver-library hash (65 ms per dispatch); the runner copies
   the output mapping once and checks host memory (outside the timestamps; timed region
   unchanged, new build identity); the orchestrator shows the runner's error line, splits an
-  overrunning pack instead of retrying it, and learns the ETA from passing runs only (failed
+  overrunning pack instead of retrying it, names dropped units at the end (exit 3; the old
+  "100% 56/56" hid them), and learns the ETA from passing runs only (failed
   attempts had pulled the old factor to x0.63); step model refitted (`COMBO_FIXED_S` 0.35 s,
   `HOST_S_PER_ELEMENT` 4e-7 s upper bound, plan 2.0 s per combination).
 - **User decision:** restore every removed unit; the full battery must fit 4 h. Battery
