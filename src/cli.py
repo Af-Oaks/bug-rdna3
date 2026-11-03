@@ -1576,7 +1576,7 @@ def _add_microbench_parser(sub, common) -> None:
     p.add_argument("--profiles", help="compare-backends and fault checks: profile slots, optionally @32 or @64")
     p.add_argument("--values", help="compare-backends: comma-separated subset of ladder values")
     p.add_argument("--validation-iterations", type=int, help="compare-backends: untimed iterations, divisible by ladder step")
-    p.add_argument("--unit", default=None, help="quiet-step: unit id (e.g. MB-039.full)")
+    p.add_argument("--unit", default=None, help="quiet-step: unit id, or a comma-separated pack run in one quiet run (e.g. MB-039.full,MB-039.low)")
     p.add_argument("--units", default=None, help="quiet-plan: comma-separated unit ids")
     p.add_argument("--seconds", type=float, default=10.0, help="quiet-load: load duration in seconds")
     p.set_defaults(func=cmd_microbench_mechanisms)
@@ -1640,7 +1640,7 @@ def cmd_microbench_mechanisms(args: argparse.Namespace) -> int:
             if not args.label or not args.unit:
                 raise mech_run.MechanismsError("quiet-step requires --label and --unit")
             res = quiet.step(session, args.label, args.unit)
-            print(json.dumps({"unit": args.unit, "block": res["block"], "elapsed_s": res["elapsed_s"], "rows": len(res["rows"])}, indent=2))
+            print(json.dumps({"units": res["units"], "block": res["block"], "elapsed_s": res["elapsed_s"], "rows": len(res["rows"])}, indent=2))
             return 0
         if args.mode == "quiet-load":
             res = quiet.load(session, float(args.seconds))

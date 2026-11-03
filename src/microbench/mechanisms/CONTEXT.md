@@ -93,6 +93,16 @@ owner (`scripts/run_quiet_battery.py`), with `plan` (outside quiet-run, sizing
 batches and verifying 36s step budget), `step` (executed only under
 `scripts/gpu_quiet_run.py`), `load` (10s saturating load for `--calibrate`),
 and `report` (aggregating >=10 valid runs per unit with within-run A/A noise floor).
+Since 2026-11-02 (after quiet_battery01): the rotation is `max,max`; `plan` needs a
+`max` reference (`reference()`) and sizes batches at that clock (`size_for_reference`:
+rehearsal per-dispatch time × rehearsal sclk / reference sclk, because the rehearsal runs
+at boost and 01's steps took 1.7x the plan); `step` samples telemetry into memory
+(`Sampler(buffered=True)`) and joins it to rows after timing (`_attach_telemetry`).
+After quiet_battery02: `step` and `load` write in-window clock evidence
+(`clock_evidence` → `<run_dir>/stepNN.clock.json`), which gpu_quiet_run verifies instead
+of hwmon averages; `step` accepts a comma-separated pack of units (reverse unit order on
+odd blocks); `estimate_step_s`/`estimate_run_s` are the step-time model the orchestrator
+uses for packs and ETA (fitted on 02, within ~1%); the load floor is 2 s / 3 repetitions.
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a

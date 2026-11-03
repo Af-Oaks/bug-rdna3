@@ -26,9 +26,14 @@ to `auto` (`scripts/clock/auto.sh`, or `--for SECONDS` when setting) before a qu
 4. It arms an independent systemd timer, then switches to text console 9: logind
    deactivates the graphical session and the compositor stops rendering. Detachment is
    verified (`Active=no`, active VT), otherwise the run aborts.
-5. Per step: set the clock profile, settle 2 s, require idle (median busy ≤3%), run the
-   command **as the user** with `TCC_QUIET_RUN`, `TCC_CLOCK_PROFILE`,
-   `TCC_CLOCK_TARGET_MHZ` and `TCC_QUIET_DEADLINE_S`, sample telemetry every 100 ms.
+5. Per step: set the clock profile, flush dirty pages (`sync`), settle 2 s, require idle
+   (median busy ≤3%), run the command **as the user** with `TCC_QUIET_RUN`,
+   `TCC_CLOCK_PROFILE`, `TCC_CLOCK_TARGET_MHZ` and `TCC_QUIET_DEADLINE_S`, sample telemetry
+   every 100 ms into memory. The clock is verified from the command's **in-window evidence**
+   (`<run_dir>/stepNN.clock.json`: gpu_metrics current clocks read inside its timed windows,
+   ≥20 samples); hwmon is the fallback and stays recorded. Under `manual` the GPU drops its
+   clock in host gaps between repetitions, so 100 ms hwmon averages read low although the
+   timed work ran at the target (quiet_battery02: hwmon 2000–2164 MHz, in-window 2265–2269).
 6. Abort on: budget overrun (process group killed), non-zero exit, console switched,
    junction within 10 °C of its limit, any write failure. Restore always runs: kill the
    benchmark, OD reset, level `auto`, original console, timer stopped.
@@ -41,24 +46,54 @@ to `auto` (`scripts/clock/auto.sh`, or `--for SECONDS` when setting) before a qu
 
 | Profile | Setting | Purpose |
 |---|---|---|
-| `standard` | `profile_standard` (amdgpu: fixed per-ASIC level, clock/power gating off) | AMD's documented profiling state; reference |
-| `standard-od` | `manual` + OverDrive min=max at the measured reference | control: the OD mechanism alone must not change time |
+| `max` | `manual` + `pp_dpm_sclk`/`pp_dpm_mclk` masked to the top DPM level (2213/1218 MHz on the RX 7800 XT) | stock maximum without the firmware boost above it (`auto` boosts to ~2.6 GHz); **reference** |
+| `max-od` | `manual` + OverDrive min=max at the measured reference | control: the OD mechanism alone must not change time |
 | `sclk6` | shader clock ×≤1.06, memory at reference | shader-clock sensitivity |
 | `mclk6` | memory clock ×≤1.06, shader at reference | memory-clock sensitivity |
 | `both6` | both ×≤1.06 | interaction |
 
-- The reference is **measured**, never assumed: `--calibrate` runs a load under
-  `profile_standard` and records median under-load sclk/mclk (≥20 samples with busy ≥90%)
-  in `data/gpu_quiet/reference.json`. Recalibrate after any kernel, firmware or driver
-  change; the script refuses a reference from another kernel.
+- The reference is **measured**, never assumed: `--calibrate` runs a load under `max` and
+  records the median in-window sclk/mclk (≥20 samples) in `data/gpu_quiet/reference.json`
+  (2267/1218 MHz from hwmon on 2026-11-02, superseded; a reference from another signal or
+  profile is refused). Recalibrate after any kernel, firmware or driver
+  change; the script refuses a reference from another kernel or another profile.
+- `standard` (`profile_standard`, ~1534 MHz here) stays available to `--set` only. User
+  decision 2026-11-02: it is too low to be useful and is not a quiet-run step.
 - Never more than +6% over the reference, never outside `OD_RANGE`; targets are floored.
   Only frequency is written: never voltage, power limit or fan. Restore is `auto` + OD reset.
 - OD profiles need OverDrive (`amdgpu.ppfeaturemask` bit `0x4000`, a kernel parameter and
   reboot). It is off by default; enabling it is the user's decision. Until then only
-  `standard` can run. An unverified `pp_od_clk_voltage` layout is refused, not guessed.
+  `max` can run. An unverified `pp_od_clk_voltage` layout is refused, not guessed.
 - First use of each OD profile is a ≤10 s smoke step before any real campaign.
-- `standard` and `standard-od` must agree (paired ratio within the frozen equivalence
-  margin) before any +6% result is interpreted.
+- `max` and `max-od` must agree (paired ratio within the frozen equivalence margin)
+  before any +6% result is interpreted.
+
+## Nothing perturbs the measurement
+
+User requirement 2026-11-02: while timed work runs, nothing else writes, parses or stalls.
+- Telemetry is held in memory (`gputelemetry.Sampler(buffered=True)`, the quiet run's own
+  sampler) and written after the step; telemetry is joined to rows after timing.
+- Dirty pages are flushed before each step's settle, so writeback of earlier output never
+  lands inside timed work. Output files are written only between timed regions.
+- Reports, summaries and CSVs are built only after the battery (or a unit's 10 runs), never
+  between steps. Sampling is as slow as its purpose allows (gpu_metrics 20 Hz, hwmon 10 Hz).
+- New perturbation sources found in a run are fixed in the owner and named here.
+
+## Work that yields insight, not volume
+
+User requirement 2026-11-02 ("best compute per second"): every timed second must buy a
+statistic or a question's answer. No long loops repeated for their own sake unless a cited
+source shows the length is needed.
+- Size a unit from its purpose: the clock check needs ≥20 in-window samples (2 s of timed
+  work per step, ≥3 repetitions); the statistics need 10 runs. More needs a written reason.
+- Pack units into one quiet run when their steps fit (≤80% of the step limit, run ≤84 s);
+  each unit keeps its own palindromic A/A. Report time estimates before a battery
+  (`run_quiet_battery.sh --dry-run`).
+- Size batches at the reference clock, not the rehearsal's boost clock.
+- A case whose time is dominated by something other than its question (for example loop
+  overhead in a latency case) is redesigned or dropped, not repeated longer.
+- Prefer slope designs (two loop lengths) over long single lengths when launch/drain cost
+  could be confused with the effect.
 
 ## Counting clocks correctly
 
@@ -132,8 +167,8 @@ clock is not controlled: record it where exposed and name it as an alternative f
 
 ## Order and blocks
 
-Use a palindromic rotation inside each invocation (for example `standard-od,sclk6,mclk6,
-both6,both6,mclk6,sclk6,standard-od`) so drift cancels within the unit. Repeat
+Use a palindromic rotation inside each invocation (for example `max,sclk6,mclk6,
+both6,both6,mclk6,sclk6,max`) so drift cancels within the unit. Repeat
 invocations for the block budget in METHODOLOGY; every invocation is a complete unit.
 Timing claims still need every METHODOLOGY gate; the quiet run supplies clock control
 and isolation evidence, not correctness, A/A calibration or review.

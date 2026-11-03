@@ -1,27 +1,34 @@
 {
   "id": "MB-quiet-battery",
   "written": "2026-11-02",
-  "why": "User request 2026-11-02: run the mechanisms microbenchmark battery under the quiet run, every unit 10 times (.rules/GPU_CLOCKS.md).",
-  "claim_level": "Clock-held (profile_standard) and desktop-detached, 10 valid runs per unit. Confirmatory only for a case whose clocked twin is fully qualified (none yet: the CLOCK=1/CLOCK=0 perturbation ratio is still open); every other row is a clock-held exploratory result.",
+  "why": "User request 2026-11-02: run the mechanisms microbenchmark battery under the quiet run, every unit 10 times (.rules/GPU_CLOCKS.md). Revised the same day after quiet_battery01: profile_standard (~1534 MHz) is too low to be useful; the reference is the stock maximum (`max`, top DPM level) and, once OverDrive is enabled, its +6% variants.",
+  "claim_level": "Clock-held (`max`: top DPM level, no boost) and desktop-detached, 10 valid runs per unit. Confirmatory only for a case whose clocked twin is fully qualified (none yet); every other row is a clock-held exploratory result.",
   "runs_per_unit": 10,
-  "rotation": ["standard", "standard"],
-  "rotation_note": "OverDrive is off, so only `standard` can run. Two steps per run give the within-run A/A (step 1 runs the combinations in reverse order: palindrome).",
+  "rotation": [
+    "max",
+    "max"
+  ],
+  "rotation_note": "OverDrive is off, so only `max` can run; two steps give the within-run A/A (step 1 runs the combinations in reverse: palindrome). With OverDrive on, the intended rotation is max, sclk6, mclk6, both6 mirrored, once the step time fits 84 s.",
   "warmup": 1,
-  "repetitions": 5,
+  "repetitions": 3,
   "max_repetitions": 20,
   "target_rep_ns": 100000000,
   "max_dispatch_ns": 500000000,
-  "min_load_s": 4.0,
-  "min_load_note": "gpu_quiet_run verifies the clock from >= 20 telemetry samples at >= 90% busy (100 ms period). Repetitions are raised per unit until the timed work alone is >= 4 s per step (2x margin).",
+  "min_load_s": 2.0,
+  "min_load_note": "Clock verification uses in-window evidence: gpu_metrics current clocks read at 20 Hz inside the timed windows; gpu_quiet_run needs >= 20 such samples (1 s of windows). Repetitions are raised per unit until the timed work is >= 2 s per step at the reference clock (2x margin), at least 3. Revised 2026-11-02 after quiet_battery02 (was 4 s / 5 for 100 ms hwmon samples): every timed second must buy a statistic (.rules/GPU_CLOCKS.md).",
   "step_budget_s": 36.0,
   "step_budget_note": "Two steps x (36 s + 3 s settle/idle) = 78 s <= 84 s, the 30% margin under the 120 s quiet-run limit. A unit whose rehearsal exceeds it is refused, not truncated.",
-  "telemetry_interval_s": 0.01,
-  "margin": [0.98, 1.02],
+  "telemetry_interval_s": 0.05,
+  "margin": [
+    0.98,
+    1.02
+  ],
   "selection": "Every ladder without timing_blocked and without execution_blocked_values, plus timing_block_overrides; one unit per (ladder, case).",
   "timing_block_overrides": {
     "MB-036": "Block reason was 'qualified timing protocol and held clock gates'; the quiet run supplies the held clock and this battery is the protocol. Untimed qualification (work_loop_gate, exact outputs, faults) is recorded in INCREMENTS.",
     "MB-037": "Same reason as MB-036.",
     "MB-039": "Same reason as MB-036; its CLOCK=6 twin passed the untimed bracket audit (mb039qualify01)."
   },
-  "excluded_note": "Ladders blocked for substantive reasons (MB-015b unsynchronized, MB-034/038 failed work gates, MB-040..047 unqualified contrasts, MB-039 baselines) stay out."
+  "excluded_note": "Ladders blocked for substantive reasons (MB-015b unsynchronized, MB-034/038 failed work gates, MB-040..047 unqualified contrasts, MB-039 baselines) stay out.",
+  "telemetry_note": "gpu_metrics is read at 20 Hz into the sampler child's memory and written once after the step (no file writes during timed work). Clock verification itself is gpu_quiet_run's 100 ms hwmon telemetry."
 }

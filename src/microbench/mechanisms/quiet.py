@@ -38,6 +38,74 @@ BATTERY = HERE / "battery.json"
 QUIET_ENV = ("TCC_QUIET_RUN", "TCC_QUIET_RUN_DIR", "TCC_QUIET_STEP", "TCC_CLOCK_PROFILE",
              "TCC_QUIET_DEADLINE_S", "TCC_CLOCK_TARGET_MHZ")
 LOAD_LADDER = ("MB-013b", "full", "stock-wave32")
+REFERENCE_PROFILE = "max"     # scripts/gpu_quiet_run.py CALIBRATION_PROFILE
+REFERENCE_SIGNAL = "in-window"   # scripts/gpu_quiet_run.py CLOCK_SIGNAL
+
+
+def reference() -> dict:
+    """The quiet-run clock reference (data/gpu_quiet/reference.json), measured under `max`."""
+    path = paths.data_dir() / "gpu_quiet" / "reference.json"
+    if not path.is_file():
+        raise run.MechanismsError(f"no {path}: calibrate first (gpu_quiet_run.py --calibrate)")
+    ref = json.loads(path.read_text(encoding="utf-8"))
+    if ref.get("profile") != REFERENCE_PROFILE or ref.get("signal") != REFERENCE_SIGNAL:
+        raise run.MechanismsError(f"{path} was measured under {ref.get('profile') or ref.get('level')!r} "
+                                  f"from {ref.get('signal') or 'hwmon'!r}, not {REFERENCE_PROFILE!r} from "
+                                  f"{REFERENCE_SIGNAL!r}: recalibrate")
+    return ref
+
+
+def reference_ok() -> bool:
+    try:
+        reference()
+    except run.MechanismsError:
+        return False
+    return True
+
+
+# Step-time model fitted on quiet_battery02 (`max`, MB-039: 4 combinations; measured steps
+# full 8.4-8.6 s, low 6.0-6.6 s; runs = 2 steps + ~8 s of quiet-run overhead). Overhead per
+# step = STEP_FIXED_S + per combination (process, Vulkan device, pipeline: COMBO_FIXED_S, plus
+# host poison/readback/validation per repetition: HOST_S_PER_ELEMENT x count). Estimates only:
+# a real plan replaces them with its rehearsal; the orchestrator then learns actual/estimate.
+STEP_FIXED_S = 1.5
+COMBO_FIXED_S = 0.19
+HOST_S_PER_ELEMENT = 8.7e-7
+RUN_OVERHEAD_S = 8.0
+
+
+def estimate_step_s(bat: dict, combos: int, count: int) -> float:
+    one_rep = combos * float(bat["target_rep_ns"]) / 1e9
+    reps = max(int(bat["repetitions"]), math.ceil(float(bat["min_load_s"]) / one_rep) - int(bat["warmup"]))
+    total_reps = reps + int(bat["warmup"])
+    return STEP_FIXED_S + combos * (COMBO_FIXED_S + total_reps * count * HOST_S_PER_ELEMENT) + one_rep * total_reps
+
+
+def estimate_run_s(bat: dict, step_s: float) -> float:
+    return len(bat["rotation"]) * step_s + RUN_OVERHEAD_S
+
+
+def size_for_reference(rows: list[dict], bat: dict, ref_sclk: float) -> dict:
+    """Batches and repetitions at the reference clock from rehearsal rows timed at `auto`.
+
+    The rehearsal runs outside a quiet run, at boost clocks (~2.6 GHz here vs 2213 MHz `max`);
+    quiet_battery01 sized at boost and its steps took 1.7x the plan. Each combination's
+    per-dispatch time is scaled by (rehearsal steady sclk / reference sclk): exact for
+    sclk-bound work, an overestimate for memory-bound work (its batch is then smaller and the
+    repetitions are raised to keep min_load_s)."""
+    per, scale, batch = {}, {}, {}
+    keys = sorted({f"{r['value']}|{r['slot']}" for r in rows})
+    for key in keys:
+        mine = [r for r in rows if f"{r['value']}|{r['slot']}" == key]
+        ns = statistics.median(r["gpu_ns_per_dispatch"] for r in mine)
+        clocks = [r["steady_mhz"] for r in mine if r.get("steady_mhz")]
+        scale[key] = (statistics.median(clocks) / ref_sclk) if clocks else 1.0
+        per[key] = ns * scale[key]
+        batch[key] = max(1, min(4096, round(float(bat["target_rep_ns"]) / per[key])))
+    one_rep_s = sum(batch[k] * per[k] for k in keys) / 1e9
+    reps = max(int(bat["repetitions"]), math.ceil(float(bat["min_load_s"]) / one_rep_s) - int(bat["warmup"]))
+    return {"per_dispatch_ns": per, "batch": batch, "clock_scale": scale, "repetitions": reps,
+            "est_load_s": one_rep_s * reps, "est_timed_s": one_rep_s * (reps + int(bat["warmup"]))}
 
 
 def battery() -> dict:
@@ -106,7 +174,10 @@ def _combos(unit: dict, reverse: bool) -> list[tuple[int, str]]:
 
 def _measure(session: Session, prefix: str, lad: dict, case: dict, unit: dict, spvs: dict, block: int,
              budget_s: float, sampler: gputelemetry.Sampler) -> list[dict]:
-    """Time every combination once with the frozen batch; fail rather than truncate."""
+    """Time every combination once with the frozen batch; fail rather than truncate.
+
+    Rows carry their host windows; `_attach_telemetry` joins them with the telemetry after
+    the buffered sampler has stopped, so nothing reads or parses telemetry while timing."""
     start = time.monotonic()
     rows: list[dict] = []
     for value, slot in _combos(unit, reverse=block % 2 == 1):
@@ -127,13 +198,48 @@ def _measure(session: Session, prefix: str, lad: dict, case: dict, unit: dict, s
         if len(windows) != len(data["reps_ns"]):
             raise run.MechanismsError(f"{unit['id']} {key}: host windows missing")
         for r, (ns, (t0, t1)) in enumerate(zip(data["reps_ns"], windows, strict=True)):
-            tel = gputelemetry.window(sampler.samples, int(t0), int(t1))
             rows.append({"block": block, "value": value, "slot": slot, "rep": r, "batch": unit["batch"][key],
                          "gpu_ns_per_dispatch": float(ns) / unit["batch"][key],
                          "subgroup_size": data["subgroup_size"], "code_sha256": code,
-                         "run_directory": data["run_directory"], "telemetry_samples": tel["n"],
-                         **{k: tel.get(k) for k in ("steady_mhz", "effective_mhz", "clock_cv", "gfx_activity_mean",
-                                                    "umc_activity_mean", "power_mean_w", "hotspot_max_c")}})
+                         "run_directory": data["run_directory"], "_window": (int(t0), int(t1))})
+    return rows
+
+
+TELEMETRY_KEYS = ("steady_mhz", "effective_mhz", "clock_cv", "gfx_activity_mean", "umc_activity_mean",
+                  "power_mean_w", "hotspot_max_c")
+
+
+CLOCK_EVIDENCE_SOURCE = "gpu_metrics current_gfxclk/current_uclk inside timed windows"
+
+
+def clock_evidence(windows: list[tuple[int, int]], samples: list) -> dict:
+    """Clocks read while the GPU executed timed work, for gpu_quiet_run's verification.
+
+    Under `manual` the GPU drops its clock (deep sleep / gfxoff) in the host gaps between
+    repetitions and combinations; quiet_battery02's MB-039.full read 2000-2164 MHz from
+    100 ms hwmon averages while every in-window sample read ~2267 MHz and per-dispatch time
+    stayed within 0.4%. Only samples inside a timed window describe the measured work."""
+    ordered = sorted(windows)
+    inside = []
+    for smp in samples:
+        for t0, t1 in ordered:
+            if t0 <= smp.host_ns <= t1:
+                inside.append(smp)
+                break
+    return {"source": CLOCK_EVIDENCE_SOURCE, "windows": len(ordered),
+            "sclk_mhz": [int(x.gfxclk_mhz) for x in inside], "mclk_mhz": [int(x.uclk_mhz) for x in inside]}
+
+
+def _write_evidence(env: dict, block: int, evidence: dict) -> None:
+    if env.get("TCC_QUIET_RUN_DIR"):
+        util.write_json(Path(env["TCC_QUIET_RUN_DIR"]) / f"step{block:02d}.clock.json", evidence)
+
+
+def _attach_telemetry(rows: list[dict], samples: list) -> list[dict]:
+    for row in rows:
+        tel = gputelemetry.window(samples, *row.pop("_window"))
+        row["telemetry_samples"] = tel["n"]
+        row.update({k: tel.get(k) for k in TELEMETRY_KEYS})
     return rows
 
 
@@ -185,12 +291,30 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     rehearsal.mkdir(parents=True)
     t0 = time.monotonic()
     with run.exploratory_timing(), gputelemetry.Sampler(rehearsal / "telemetry.csv",
-                                                        interval_s=float(bat["telemetry_interval_s"])) as sampler:
+                                                        interval_s=float(bat["telemetry_interval_s"]),
+                                                        buffered=True) as sampler:
         rows = _measure(session, f"{tag}_rh", lad, case, planned, spvs, 0, float(bat["step_budget_s"]), sampler)
+    rows = _attach_telemetry(rows, sampler.samples)
     planned["rehearsal_s"] = round(time.monotonic() - t0, 2)
     util.write_json(rehearsal / "rows.json", {"not_data": "rehearsal for budget only", "rows": rows})
-    if planned["rehearsal_s"] > float(bat["step_budget_s"]):
-        raise run.MechanismsError(f"rehearsal took {planned['rehearsal_s']} s > {bat['step_budget_s']} s; split the unit")
+    # Measured timed work of the rehearsal (rows are the timed repetitions; warmups scale in).
+    # quiet_battery02 used the sizing dispatch instead and put MB-039.low's overhead at 0.2 s
+    # where the real step overhead was ~2 s.
+    rehearsal_timed = sum(r["gpu_ns_per_dispatch"] * r["batch"] for r in rows) / 1e9 \
+        * (planned["warmup"] + planned["repetitions"]) / planned["repetitions"]
+    overhead_s = max(0.0, planned["rehearsal_s"] - rehearsal_timed)
+    ref = reference()
+    sized = size_for_reference(rows, bat, float(ref["sclk_mhz"]))
+    if sized["repetitions"] > int(bat["max_repetitions"]):
+        raise run.MechanismsError(f"needs {sized['repetitions']} repetitions for {bat['min_load_s']} s at the reference")
+    planned.update({"batch": sized["batch"], "per_dispatch_ns": sized["per_dispatch_ns"],
+                    "repetitions": sized["repetitions"], "est_load_s": sized["est_load_s"],
+                    "clock_scale": sized["clock_scale"], "reference_sclk_mhz": ref["sclk_mhz"],
+                    "rehearsal_overhead_s": round(overhead_s, 2),
+                    "est_step_s": round(overhead_s + sized["est_timed_s"], 2)})
+    if planned["est_step_s"] > float(bat["step_budget_s"]):
+        raise run.MechanismsError(f"estimated step {planned['est_step_s']} s at the reference clock > "
+                                  f"{bat['step_budget_s']} s; split the unit")
     return planned
 
 
@@ -199,6 +323,7 @@ def plan(session: Session, label: str, only: list[str] | None = None) -> dict:
     if (out / "plan.json").exists():
         raise run.MechanismsError(f"refusing to overwrite {out / 'plan.json'}")
     spec, bat = explore.definition(), battery()
+    reference()                      # fail before building anything when uncalibrated
     chosen = units(spec, bat)
     if only:
         unknown = sorted(set(only) - {u["id"] for u in chosen})
@@ -242,35 +367,65 @@ def load_plan(label: str) -> dict:
 
 
 def step(session: Session, label: str, unit_id: str) -> dict:
+    """One block of one unit, or of a pack of units (`unit_id` comma-separated).
+
+    A pack shares one quiet run: the units run back to back inside each step, in reverse
+    order (and with reversed combinations) on odd blocks, so each unit keeps its own
+    palindromic A/A. One buffered sampler covers the step; every file is written after the
+    last timed window."""
     env = quiet_env()
     data = load_plan(label)
-    unit = next((u for u in data["units"] if u["id"] == unit_id), None)
-    if unit is None or unit["status"] != "ok":
-        raise run.MechanismsError(f"unit {unit_id} is not an ok unit of plan {label}")
+    ids = [u.strip() for u in unit_id.split(",") if u.strip()]
+    units_by_id = {u["id"]: u for u in data["units"]}
+    bad = [i for i in ids if units_by_id.get(i, {}).get("status") != "ok"]
+    if not ids or bad or len(set(ids)) != len(ids):
+        raise run.MechanismsError(f"units {bad or ids} are not distinct ok units of plan {label}")
     block = int(env["TCC_QUIET_STEP"] or 0)
-    out = root(label) / unit_id / env["TCC_QUIET_RUN"]
-    out.mkdir(parents=True, exist_ok=True)
-    target = out / f"step{block:02d}.json"
-    if target.exists():
-        raise run.MechanismsError(f"refusing to overwrite {target}")
+    targets = {}
+    for uid in ids:
+        out = root(label) / uid / env["TCC_QUIET_RUN"]
+        out.mkdir(parents=True, exist_ok=True)
+        targets[uid] = out / f"step{block:02d}.json"
+        if targets[uid].exists():
+            raise run.MechanismsError(f"refusing to overwrite {targets[uid]}")
     budget = min(float(env["TCC_QUIET_DEADLINE_S"]) - 2.0, float(data["battery"]["step_budget_s"]))
     spec = explore.definition()
-    lad, case = spec["ladders"][unit["ladder"]], spec["cases"][unit["case"]]
     run.build(session)
-    spvs = _spvs(session, lad, unit["values"])
-    prefix = f"q{label}_{unit_id}_{env['TCC_QUIET_RUN']}_s{block}"
+    prepared = []
+    for uid in ids:
+        unit = units_by_id[uid]
+        lad, case = spec["ladders"][unit["ladder"]], spec["cases"][unit["case"]]
+        prepared.append((unit, lad, case, _spvs(session, lad, unit["values"])))
+    order = prepared[::-1] if block % 2 == 1 else prepared
+    run_dir = Path(env["TCC_QUIET_RUN_DIR"]) if env["TCC_QUIET_RUN_DIR"] else targets[ids[0]].parent
     t0 = time.monotonic()
-    with run.exploratory_timing(), gputelemetry.Sampler(out / f"step{block:02d}.telemetry.csv",
-                                                        interval_s=float(data["battery"]["telemetry_interval_s"])) as sampler:
-        rows = _measure(session, prefix, lad, case, unit, spvs, block, budget, sampler)
-    result = {"kind": "mechanisms_quiet_step", "label": label, "unit": unit_id, "block": block, "quiet": env,
-              "elapsed_s": round(time.monotonic() - t0, 3), "plan_sha256": provenance.sha256_file(root(label) / "plan.json"),
-              "rows": rows}
-    util.write_json(target, result)
-    session.record_artifact(target, kind="mechanisms_quiet_step", producer="microbench.mechanisms.quiet")
+    measured: dict[str, tuple[list[dict], float]] = {}
+    with run.exploratory_timing(), gputelemetry.Sampler(run_dir / f"step{block:02d}.gpu_metrics.csv",
+                                                        interval_s=float(data["battery"]["telemetry_interval_s"]),
+                                                        buffered=True) as sampler:
+        for unit, lad, case, spvs in order:
+            u0 = time.monotonic()
+            prefix = f"q{label}_{unit['id']}_{env['TCC_QUIET_RUN']}_s{block}"
+            rows = _measure(session, prefix, lad, case, unit, spvs, block, budget - (u0 - t0), sampler)
+            measured[unit["id"]] = (rows, time.monotonic() - u0)
+    samples = sampler.samples
+    windows = [r["_window"] for rows, _ in measured.values() for r in rows]
+    _write_evidence(env, block, clock_evidence(windows, samples))
+    plan_sha = provenance.sha256_file(root(label) / "plan.json")
+    results = {}
+    for uid in ids:
+        rows, elapsed = measured[uid]
+        result = {"kind": "mechanisms_quiet_step", "label": label, "unit": uid, "block": block, "quiet": env,
+                  "pack": ids, "elapsed_s": round(elapsed, 3), "plan_sha256": plan_sha,
+                  "rows": _attach_telemetry(rows, samples)}
+        util.write_json(targets[uid], result)
+        session.record_artifact(targets[uid], kind="mechanisms_quiet_step", producer="microbench.mechanisms.quiet")
+        results[uid] = result
     if env["TCC_QUIET_RUN_DIR"]:
-        Path(env["TCC_QUIET_RUN_DIR"], f"mechanisms-step{block:02d}.path").write_text(str(target) + "\n")
-    return result
+        Path(env["TCC_QUIET_RUN_DIR"], f"mechanisms-step{block:02d}.path").write_text(
+            "".join(str(targets[u]) + "\n" for u in ids))
+    return {"block": block, "units": ids, "elapsed_s": round(time.monotonic() - t0, 3),
+            "rows": [r for res in results.values() for r in res["rows"]]}
 
 
 def load(session: Session, seconds: float) -> dict:
@@ -287,15 +442,23 @@ def load(session: Session, seconds: float) -> dict:
     base, rss = explore.split_slot(slot)
     end = time.monotonic() + seconds
     calls, tag = 0, f"qload_{env['TCC_QUIET_RUN']}"
-    with run.exploratory_timing():
+    windows: list[tuple[int, int]] = []
+    record = Path(env["TCC_QUIET_RUN_DIR"] or root("load")) / "load.telemetry.csv"
+    with run.exploratory_timing(), gputelemetry.Sampler(record, interval_s=float(battery()["telemetry_interval_s"]),
+                                                        buffered=True) as sampler:
         first = run.dispatch(session, base, f"{tag}_0", spv, int(case["count"]), int(case["iterations"]), mode="time",
                              warmup=1, repetitions=1, batch=1, required_subgroup=rss, **_kwargs(lad, value))
         batch = max(1, min(4096, round(1.5e9 / max(1.0, float(first["reps_ns"][0])))))
         while time.monotonic() < end:
             calls += 1
-            run.dispatch(session, base, f"{tag}_{calls}", spv, int(case["count"]), int(case["iterations"]),
-                         mode="time", warmup=0, repetitions=1, batch=batch, required_subgroup=rss, **_kwargs(lad, value))
-    return {"kind": "mechanisms_quiet_load", "calls": calls, "batch": batch, "seconds": seconds}
+            data = run.dispatch(session, base, f"{tag}_{calls}", spv, int(case["count"]), int(case["iterations"]),
+                                mode="time", warmup=0, repetitions=1, batch=batch, required_subgroup=rss,
+                                **_kwargs(lad, value))
+            windows += [(int(a), int(b)) for a, b in data.get("reps_host_ns") or []]
+    evidence = clock_evidence(windows, sampler.samples)
+    _write_evidence(env, int(env["TCC_QUIET_STEP"] or 0), evidence)
+    return {"kind": "mechanisms_quiet_load", "calls": calls, "batch": batch, "seconds": seconds,
+            "in_window_samples": len(evidence["sclk_mhz"])}
 
 
 # ----------------------------------------------------------------------------- report

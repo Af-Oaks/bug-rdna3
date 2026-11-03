@@ -127,12 +127,19 @@ class Sampler:
     The read rate is bounded by the sysfs read itself (~0.1 ms here); the
     firmware refreshes the table itself only every ~5-7 ms, so consecutive reads
     often repeat a value.
+
+    `buffered=True` keeps every line after the first sample in the child's memory and
+    writes the record once, on exit: no file write happens while the measured work
+    runs (quiet-run battery rule, .rules/GPU_CLOCKS.md). `samples` is then complete
+    only after the `with` block; compute windows after it.
     """
 
-    def __init__(self, record: Path, path: Path | None = None, interval_s: float = 0.002):
+    def __init__(self, record: Path, path: Path | None = None, interval_s: float = 0.002,
+                 buffered: bool = False):
         self.path = path or find_metrics()
         self.record = Path(record)
         self.interval_s = interval_s
+        self.buffered = buffered
         self._samples: list[Sample] = []
         self._offset = 0
         self._child: subprocess.Popen | None = None
@@ -162,7 +169,8 @@ class Sampler:
         self._child = subprocess.Popen(
             [sys.executable, "-I", "-c",
              f"import sys; sys.path.insert(0, {str(src)!r}); from core import gputelemetry; "
-             f"gputelemetry.record({str(self.path)!r}, {str(self.record)!r}, {self.interval_s!r})"])
+             f"gputelemetry.record({str(self.path)!r}, {str(self.record)!r}, {self.interval_s!r}, "
+             f"{self.buffered!r})"])
         deadline = time.monotonic() + 5
         while not self.samples and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -181,24 +189,35 @@ class Sampler:
         _ = self.samples
 
 
-def record(path: str, out: str, interval_s: float) -> None:
-    """Child-process loop: one CSV line per read until SIGTERM."""
+def record(path: str, out: str, interval_s: float, buffered: bool = False) -> None:
+    """Child-process loop: one CSV line per read until SIGTERM. Buffered: the header and
+    first sample are written at once (the parent's start handshake), the rest on exit."""
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     fields = [f.name for f in dataclasses.fields(Sample)]
     errors = 0
+    held: list[str] = []
     with open(out, "w", buffering=1, encoding="utf-8") as f:
         f.write(",".join(fields) + "\n")
-        while not stop:
-            try:
-                s = read_sample(Path(path))
-                f.write(",".join(str(getattr(s, k)) for k in fields) + "\n")
-            except (OSError, TelemetryError) as exc:     # recorded, never silent
-                errors += 1
-                f.write(f"# {exc}\n")
+        first = True
+        try:
+            while not stop:
+                try:
+                    s = read_sample(Path(path))
+                    line = ",".join(str(getattr(s, k)) for k in fields) + "\n"
+                except (OSError, TelemetryError) as exc:     # recorded, never silent
+                    errors += 1
+                    line = f"# {exc}\n"
+                if buffered and not first:
+                    held.append(line)
+                else:
+                    f.write(line)
+                    first = first and line.startswith("#")
                 if errors > 100:
                     return
-            time.sleep(interval_s)
+                time.sleep(interval_s)
+        finally:
+            f.write("".join(held))
 
 
 def window(samples: list[Sample], start_ns: int, end_ns: int) -> dict:

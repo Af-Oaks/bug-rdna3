@@ -1,6 +1,13 @@
 # GPU quiet runs, clock profiles and in-kernel clock counting
 
-Status 2026-11-02: **docs, rules and script written; nothing has run as root yet.**
+Status 2026-11-02: quiet_battery01 (MB-039.full/.low, 10 valid runs each) ran under
+`profile_standard`. Revision the same day, by user decision: the reference profile is now
+`max` (top DPM level 2213/1218 MHz, no boost), `profile_standard` is out of the battery,
+`standard-od` is renamed `max-od`; telemetry is buffered in memory and dirty pages are
+flushed before each step. After quiet_battery02 (same day): the clock is verified from
+in-window evidence written by the step, units are packed per quiet run, and the load floor
+is 2 s. Where this plan still says `standard`, read `max`;
+[.rules/GPU_CLOCKS.md](../../.rules/GPU_CLOCKS.md) is current.
 Rules: [.rules/GPU_CLOCKS.md](../../.rules/GPU_CLOCKS.md). Owner:
 [`scripts/gpu_quiet_run.py`](../../scripts/gpu_quiet_run.py). Skill: `gpu-quiet-run`.
 This plan explains the decisions, the evidence behind each rule and what remains

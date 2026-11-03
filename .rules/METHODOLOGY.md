@@ -53,8 +53,8 @@ are validated; they do not establish a whole-game or backend performance ranking
 ## Timing prerequisites
 
 Clock profiles, in-kernel counting and desktop isolation follow [GPU_CLOCKS](GPU_CLOCKS.md):
-microbenchmark timing runs inside the user-run `scripts/gpu_quiet_run.py`, whose profiles
-start from AMD's `profile_standard`. The older controller `src/core/gpuclock.py` (`tcc bench
+microbenchmark timing runs inside the user-run `scripts/gpu_quiet_run.py`, whose reference
+profile is `max` (top DPM level, no boost; `profile_standard` left the battery 2026-11-02). The older controller `src/core/gpuclock.py` (`tcc bench
 canary`, `tcc gpu clock`) still owns the shared lease and its `profile_peak` pin. Under a quiet
 run (`TCC_QUIET_RUN` set) the script owns the clock and nothing else may pin; a timing
 owner that cannot yet record the quiet-run evidence is not confirmatory. Do not pin by

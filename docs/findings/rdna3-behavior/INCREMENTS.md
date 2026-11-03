@@ -4473,3 +4473,69 @@ Session `20261102-182943_microbench_mb039-clock-qualify` (closed):
 
 
 
+
+## MB-039 quiet_battery01 — first quiet-run timing, profile_standard (2026-11-02)
+
+Battery `quiet_battery01` (session `20261102-202212_microbench_quiet-quiet-battery01`),
+[summary](../../../data/microbench/mechanisms/quiet/quiet_battery01/report/summary.json)
+SHA-256 `f7e7a6100707f845dc28e3a556f9020884e950b570e083da4d69fb76aa128937`. RX 7800 XT (Navi 32, 60 CU / 120 SIMD32), RADV ACO, desktop detached,
+`profile_standard` held (under-load sclk 1533–1535 MHz in `full`, 1543–1544 MHz in
+`low`, mclk 1218), 10 valid runs per unit, two palindromic steps per run. Exploratory:
+the clocked twin's perturbation ratio is not measured.
+
+| case | mode | wave64 µs | wave32 µs | wave64/wave32 | CV |
+|---|---|---|---|---|---|
+| full (960 WG) | SERIAL=0 | 178.638 | 232.634 | 0.768 [0.768, 0.768] | ≤0.06% |
+| full | SERIAL=1 | 181.497 | 222.035 | 0.818 [0.817, 0.818] | ≤0.05% |
+| low (60 WG) | SERIAL=0 | 587.396 | 587.567 | 1.000, within noise | ≤0.10% |
+| low | SERIAL=1 | 675.962 | 676.911 | 0.999, within noise | ≤0.10% |
+
+Both cases dispatch 503,316,480 FMAs. `full` reaches 37–48% of the single-issue FP32
+peak at the held clock (60 CU × 64 lanes × 1534 MHz); serial ≈ independent there (8
+wave64 / 16 wave32 per SIMD hide the dependency). In `low` one loop trip costs ~55
+(independent) / ~64 (serial) cycles per wave for 8 FMAs plus ~4 scalar/branch
+instructions, and serial is only 15% slower: the case is dominated by per-wave issue and
+loop overhead, not by FMA dependency latency, so it does not isolate latency as designed
+(open: unroll or slope design). Wave64 beating wave32 in `full` and matching it in
+`low` with half the waves is consistent with single-pass wave64 FP32 issue; a
+hypothesis for the clocked twin, not a finding. Driver statistics: wave64 12 VGPRs /
+"32 subgroups per SIMD", wave32 24 VGPRs / 16; the case note claiming `full` reaches
+the occupancy limit was wrong for wave64 and is corrected in `ladders.json`.
+
+Process findings, fixed the same day: (1) the plan sized batches at the rehearsal's
+boost clock (~2.57 GHz), so each step ran 10.6 s instead of the planned 3.6 s of load
+(1.7× longer work plus ~4 s of per-combination process overhead); sizing now scales to
+the reference clock. (2) One run (`20261102-202642-q_MB-039_full_09`) was rejected
+by the under-load filter (18 < 20 samples) because fdinfo credits ~170 ms submissions
+unevenly across 100 ms samples; the filter now uses sustained-activity segments
+(replayed: 73 samples, clock ok). It was replaced by a new run; no data was affected.
+(3) `gfx_activity_mean` reads 100% under `profile_standard` and is meaningless here.
+User decision after this battery: `profile_standard` is too low to be useful; the next
+battery uses `max` (top DPM level, 2213/1218 MHz, no boost) and, with OverDrive, +6%.
+
+## MB-039 quiet_battery02 — `max` profile, hwmon verification fails on `full` (2026-11-02)
+
+Battery `quiet_battery02` (session `20261102-211334_microbench_quiet-quiet-battery02`),
+[summary](../../../data/microbench/mechanisms/quiet/quiet_battery02/report/summary.json)
+SHA-256 `cc8562bb522cbb640fb80a900eebf83fda9d81c4b7784f807b604ef442e3afc0`. Profile `max` (`manual`, top DPM level). Calibration
+(`20261102-211334-ref`, hwmon) gave 2267/1218 MHz.
+
+- **MB-039.low: 10/10 valid**, hwmon 2283–2286 MHz. v0 393.9 µs (wave64) vs 393.8 µs
+  (wave32), ratio 1.000 within noise; v1 457.8 vs 458.7 µs, 0.998 [0.997, 0.998]. CV ≤0.09%.
+  In cycles, 900k (v0 at 2285 MHz) vs 906k in quiet_battery01 (at 1543 MHz): 0.7% apart,
+  so `low` scales with sclk.
+- **MB-039.full: 0/3 valid, dropped**: the quiet run's hwmon medians read 1999–2164 MHz
+  (`mismatch` vs 2267), but every in-window gpu_metrics sample read 2265–2269 MHz, power
+  was 77–89 W (cap 228 W), and per-dispatch time stayed at 113.8–114.6 µs. Under `manual`
+  the GPU drops its clock (deep sleep / gfxoff) in the host gaps between repetitions
+  (61,440-element poison and validation) and between combinations; `profile_standard`
+  disables that gating, which is why quiet_battery01 read flat. The timed work ran at the
+  target; the verification signal was wrong. Its cycles per dispatch (258k at 2267 MHz vs
+  274k at 1534 MHz) also show a part of `full` that does not scale with sclk.
+
+Fixed the same day: clock verification and calibration use in-window evidence written by
+the step (`<run_dir>/stepNN.clock.json`), references from hwmon are refused; plan step
+estimates use the rehearsal's measured repetitions (02 underestimated `low` by 35%); a
+step-time model (within ~1% of 02) drives packing several units per quiet run and the ETA;
+the load floor drops to 2 s / 3 repetitions. Full battery: 59 units, 17 packs, 170 quiet
+runs, estimated ~3 h 15 min including calibration and plan (unpacked at the old floor ~5 h).

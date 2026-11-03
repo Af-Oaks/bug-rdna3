@@ -25,7 +25,7 @@
     "full": {
       "count": 61440,
       "iterations": 4096,
-      "purpose": "960 workgroups: every WGP full up to the occupancy limit"
+      "purpose": "960 workgroups of 64 invocations: 8 wave64 or 16 wave32 per SIMD on the 120 SIMD32 of the RX 7800 XT. Wave32 then reaches the 16-wave resident limit; wave64 does not (quiet_battery01, MB-039: driver reports 32 wave64 per SIMD). Read the pipeline statistic 'Subgroups per SIMD' per kernel before calling a case full"
     },
     "stride_low": {
       "count": 4096,

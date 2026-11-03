@@ -2,12 +2,12 @@
 """Quiet, clock-controlled GPU run for TCC microbenchmarks. The USER runs it as root.
 
     python3 -I scripts/gpu_quiet_run.py --self-test                     # no root, no GPU change
-    python3 -I scripts/gpu_quiet_run.py --dry-run --profiles standard -- CMD ...   # read-only plan
+    python3 -I scripts/gpu_quiet_run.py --dry-run --profiles max,max -- CMD ...    # read-only plan
     sudo python3 -I scripts/gpu_quiet_run.py --calibrate --label ref -- CMD ...
-    sudo python3 -I scripts/gpu_quiet_run.py --profiles standard-od,sclk6,mclk6,both6,both6,mclk6,sclk6,standard-od \
+    sudo python3 -I scripts/gpu_quiet_run.py --profiles max,sclk6,mclk6,both6,both6,mclk6,sclk6,max \
          --label NAME -- CMD ...
     sudo python3 -I scripts/gpu_quiet_run.py --restore /run/tcc-gpu-quiet/<run-id>.json
-    sudo python3 -I scripts/gpu_quiet_run.py --set standard|standard-od|sclk6|mclk6|both6|auto [--for S]
+    sudo python3 -I scripts/gpu_quiet_run.py --set max|standard|max-od|sclk6|mclk6|both6|auto [--for S]
         (or scripts/clock/<profile>.sh; exploratory clock setting outside a quiet run, logged)
 
 Rules: .rules/GPU_CLOCKS.md. Design and rationale: docs/plans/GPU_QUIET_RUN_AND_CLOCKS.md.
@@ -22,9 +22,11 @@ root modes; agents may run only --self-test and --dry-run. A root run changes, a
   2. Detaches the desktop from the GPU by switching to text console QUIET_VT (`chvt`).
      logind then deactivates the graphical session and the compositor stops rendering;
      applications keep running. The original console is restored at the end.
-  3. Sets the clock profile through power_dpm_force_performance_level and, for the OD
-     profiles, pp_od_clk_voltage (frequency only: never voltage, power limit or fan),
-     at most MAX_RAISE above the measured profile_standard reference. Restores `auto`.
+  3. Sets the clock profile: `max` = level `manual` with pp_dpm_sclk/pp_dpm_mclk masked to
+     their top DPM level (the stock maximum, no firmware boost above it, no OverDrive); the
+     OD profiles pin min=max through pp_od_clk_voltage (frequency only: never voltage, power
+     limit or fan), at most MAX_RAISE above the reference measured under `max`. Restores the
+     full DPM masks and `auto`.
   4. Runs CMD as the invoking user (never as root), once per profile step, inside a hard
      budget of at most MAX_RUN_S seconds in total.
   5. Arms an independent systemd timer (watchdog) that restores everything at most
@@ -86,8 +88,17 @@ STATE_DIR = Path("/run/tcc-gpu-quiet")
 RUNS_DIR = REPO / "data/gpu_quiet/runs"
 REFERENCE = REPO / "data/gpu_quiet/reference.json"
 LEASE = REPO / "build/research-campaign.gpu.lock"   # core.gpuclock.lease_path()
-PROFILES = ("standard", "standard-od", "sclk6", "mclk6", "both6")
-OD_PROFILES = PROFILES[1:]
+# max: top DPM level of sclk and mclk under level `manual` (stock maximum without the firmware
+#      boost above it; measured 2026-11-02 on the RX 7800 XT: 2213/1218 MHz, while `auto`
+#      boosts to ~2560-2610 MHz under load). The reference profile.
+# standard: profile_standard (UMD pstate, ~1534 MHz here). Kept for --set only; user decision
+#      2026-11-02: too low to be useful, not a quiet-run step.
+# max-od, sclk6, mclk6, both6: OverDrive min=max at the reference / +6% sclk / mclk / both.
+CALIBRATION_PROFILE = "max"
+OD_PROFILES = ("max-od", "sclk6", "mclk6", "both6")
+QUIET_PROFILES = ("max", *OD_PROFILES)
+PROFILES = ("max", "standard", *OD_PROFILES)
+DPM_FILES = ("pp_dpm_sclk", "pp_dpm_mclk")
 
 # Network applications closed before a run (process comm, compared on its first 15 chars).
 CLOSE_APPS = frozenset({
@@ -211,7 +222,7 @@ def od_targets(profile: str, ref: dict, od: dict) -> tuple[int, int]:
     """Frequencies for an OD profile: the reference, or at most MAX_RAISE above it (floored)."""
     s, m = int(ref["sclk_mhz"]), int(ref["mclk_mhz"])
     up = lambda f: math.floor(f * MAX_RAISE)  # noqa: E731
-    sclk, mclk = {"standard-od": (s, m), "sclk6": (up(s), m), "mclk6": (s, up(m)),
+    sclk, mclk = {"max-od": (s, m), "sclk6": (up(s), m), "mclk6": (s, up(m)),
                   "both6": (up(s), up(m))}[profile]
     for name, value, base in (("SCLK", sclk, s), ("MCLK", mclk, m)):
         if value > base * MAX_RAISE:
@@ -227,10 +238,28 @@ def od_targets(profile: str, ref: dict, od: dict) -> tuple[int, int]:
     return sclk, mclk
 
 
+def parse_dpm(text: str) -> list[tuple[int, int]]:
+    """[(index, MHz)] from pp_dpm_*; the deep-sleep line `S:` is not a selectable level."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"\s*(\d+):\s*(\d+)\s*[Mm]hz", line)
+        if m:
+            out.append((int(m.group(1)), int(m.group(2))))
+    if not out:
+        raise QuietError(f"unrecognized DPM table: {text!r}")
+    return out
+
+
 def load_reference() -> dict | None:
     if not REFERENCE.is_file():
         return None
     ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
+    if ref.get("signal") != CLOCK_SIGNAL:
+        raise QuietError(f"reference clock came from {ref.get('signal') or 'hwmon'!r}, not in-window "
+                         "evidence: recalibrate with --calibrate")
+    if ref.get("profile") != CALIBRATION_PROFILE:
+        raise QuietError(f"reference was measured under {ref.get('profile') or ref.get('level')!r}, "
+                         f"not {CALIBRATION_PROFILE!r}: recalibrate with --calibrate")
     if ref.get("kernel") != os.uname().release:
         raise QuietError(f"reference was measured on kernel {ref.get('kernel')}, running "
                          f"{os.uname().release}: recalibrate with --calibrate")
@@ -470,6 +499,41 @@ def under_load(rows: list[dict]) -> dict:
             "mclk_mhz": med("mclk_hz"), "junction_max_c": max(temps) / 1000 if temps else None}
 
 
+# Clock evidence: the step command may write <run_dir>/stepNN.clock.json with the clocks read
+# *inside its timed windows* ({"source", "sclk_mhz": [...], "mclk_mhz": [...]}). Under `manual`
+# the GPU drops its clock (deep sleep / gfxoff) in host gaps between repetitions, so 100 ms hwmon
+# averages read low although the timed work ran at the target (quiet_battery02, MB-039.full:
+# hwmon 2000-2164 MHz, in-window 2265-2269 MHz, per-dispatch time within 0.4%). When present,
+# the evidence decides; hwmon stays recorded as `hwmon`. The reference records its signal and a
+# reference from another signal is refused.
+CLOCK_SIGNAL = "in-window"
+EVIDENCE_MAX = 100_000
+
+
+def read_evidence(path: Path) -> dict | None:
+    """Validated in-window clock evidence, or None when the command wrote none."""
+    if not path.is_file():
+        return None
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        s, m = d["sclk_mhz"], d["mclk_mhz"]
+        if not (isinstance(s, list) and isinstance(m, list) and len(s) == len(m) <= EVIDENCE_MAX
+                and all(isinstance(v, int) and 0 <= v < 100_000 for v in s + m)):
+            raise ValueError("malformed clock lists")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise QuietError(f"unreadable clock evidence {path}: {exc}") from exc
+    return {"samples": len(s), "load_samples": len(s), "source": str(d.get("source", ""))[:200],
+            "sclk_mhz": statistics.median(s) if s else None, "mclk_mhz": statistics.median(m) if m else None,
+            "sclk_min_mhz": min(s) if s else None, "sclk_max_mhz": max(s) if s else None}
+
+
+def step_load(rows: list[dict], evidence: dict | None) -> dict:
+    hw = under_load(rows)
+    if evidence is None:
+        return {**hw, "signal": "hwmon"}
+    return {**evidence, "junction_max_c": hw["junction_max_c"], "signal": CLOCK_SIGNAL, "hwmon": hw}
+
+
 def verify_clock(load: dict, target: tuple[float, float] | None) -> str:
     if target is None:
         return "unverified-no-reference"
@@ -576,9 +640,33 @@ def kill_group(pgid: int | None, log) -> None:
         os.killpg(pgid, signal.SIGKILL)
 
 
+def reset_dpm(dev_dir: Path, log) -> None:
+    """Unmask every DPM level (only writable under `manual`), so no soft limit outlives a profile."""
+    if read(dev_dir / LEVEL) != "manual":
+        return
+    for name in DPM_FILES:
+        f = dev_dir / name
+        if f.is_file():
+            top = max(i for i, _ in parse_dpm(read(f)))
+            write(f, " ".join(str(i) for i in range(top + 1)), log)
+
+
 def apply_profile(dev: Device, profile: str, target: tuple[int, int] | None, log,
                   od_dirty: bool) -> list[str]:
-    """Write one profile (or `auto`). OD limits are reset before a non-OD level so profiles never stack."""
+    """Write one profile (or `auto`). OD limits and DPM masks are reset before another level so
+    profiles never stack."""
+    reset_dpm(dev.dir, log)
+    if profile == "max":
+        if od_dirty and dev.od.is_file():
+            write(dev.od, "r", log)
+            write(dev.od, "c", log)
+        write(dev.level, "manual", log)
+        applied = ["manual"]
+        for name in DPM_FILES:
+            idx, mhz = max(parse_dpm(read(dev.dir / name)))
+            write(dev.dir / name, str(idx), log)
+            applied.append(f"{name}={idx}({mhz}MHz)")
+        return applied
     if profile in OD_PROFILES:
         sclk, mclk = target
         write(dev.level, "manual", log)
@@ -641,7 +729,7 @@ def set_profile(args) -> int:
               + (f", or the auto-revert in {int(args.for_seconds)} s." if args.for_seconds else ".")
               + "\nTimings taken under --set are exploratory only (.rules/GPU_CLOCKS.md); a quiet run "
                 "refuses to start until the level is back to auto.")
-    expected = {"auto": "auto", "standard": "profile_standard"}.get(profile, "manual")
+    expected = {"auto": "auto", "standard": "profile_standard"}.get(profile, "manual")  # max, OD: manual
     if after != expected:
         print(f"level reads {after!r}, expected {expected!r}", file=sys.stderr)
         return 1
@@ -677,6 +765,10 @@ def restore(state_path: Path, reason: str) -> dict:
                     write(dev_dir / OD_FILE, value, log)
                 except OSError as exc:
                     errors.append(f"od {value}: {exc}")
+        try:
+            reset_dpm(dev_dir, log)
+        except (OSError, QuietError) as exc:
+            errors.append(f"dpm unmask: {exc}")
         try:
             write(dev_dir / LEVEL, "auto", log)
         except OSError as exc:
@@ -955,6 +1047,9 @@ def run(args) -> int:
                 state["od_touched"] = True
                 save_state(state_path, state)
             step.applied = apply_profile(dev, profile, target, log, od_was_touched)
+            # Flush dirty pages now, before the settle, so kernel writeback of earlier output
+            # (the previous step's files, the runner's) does not land inside timed work.
+            os.sync()
             time.sleep(SETTLE_S)
             step.idle = idle_check(dev)
             if not step.idle["ok"]:
@@ -1007,7 +1102,7 @@ def run(args) -> int:
                     f.write(",".join("" if r[k] is None else str(r[k]) for k in
                                      ("t", "sclk_hz", "mclk_hz", "busy", "busy_sysfs", "mem_busy", "junction_mc",
                                       "power_uw")) + "\n")
-            step.load = under_load(rows)
+            step.load = step_load(rows, read_evidence(run_dir / f"step{i:02d}.clock.json"))
             step.clock = verify_clock(step.load, target)
             step.vt_ok = active_vt() == QUIET_VT
             log(f"step {i} {profile}: exit={step.exit_code} {step.duration_s}s clock={step.clock} "
@@ -1023,7 +1118,7 @@ def run(args) -> int:
         log(f"ABORT {aborted}")
     finally:
         restored = restore(state_path, "aborted" if aborted else "completed")
-    valid = aborted is None and all(s.clock == "ok" or (s.profile == "standard" and args.calibrate)
+    valid = aborted is None and all(s.clock == "ok" or (s.profile == CALIBRATION_PROFILE and args.calibrate)
                                     for s in steps)
     result = {"run_id": run_id, "label": args.label, "created": now_iso(), "command": args.command,
               "profiles": args.profiles, "budget_s": budget, "watchdog_s": watchdog_s,
@@ -1032,13 +1127,18 @@ def run(args) -> int:
               "valid": valid}
     if args.calibrate and aborted is None and steps:
         load = steps[0].load or {}
-        if load.get("load_samples", 0) < MIN_LOAD_SAMPLES:
+        if load.get("signal") != CLOCK_SIGNAL:
+            result["calibration"] = "refused: the load wrote no in-window clock evidence"
+            result["valid"] = False
+        elif load.get("load_samples", 0) < MIN_LOAD_SAMPLES:
             result["calibration"] = f"refused: {load.get('load_samples')} load samples < {MIN_LOAD_SAMPLES}"
             result["valid"] = False
         else:
             ref = {"sclk_mhz": round(load["sclk_mhz"]), "mclk_mhz": round(load["mclk_mhz"]),
-                   "load_samples": load["load_samples"], "run_id": run_id, "created": now_iso(),
-                   "kernel": os.uname().release, "level": "profile_standard",
+                   "load_samples": load["load_samples"], "signal": load.get("signal"),
+                   "run_id": run_id, "created": now_iso(),
+                   "kernel": os.uname().release, "profile": CALIBRATION_PROFILE, "level": "manual",
+                   "requested": steps[0].applied,
                    "device_id": dev.device_id}
             REFERENCE.parent.mkdir(parents=True, exist_ok=True)
             tmp = REFERENCE.with_suffix(".tmp")
@@ -1072,7 +1172,12 @@ def self_test() -> int:
     check(od["SCLK"] == {0: 500, 1: 2565} and od["MCLK"] == {0: 97, 1: 1249}, "OD index lines")
     check(od["RANGE"] == {"SCLK": (500, 3000), "MCLK": (97, 1500)}, "OD_RANGE")
     ref = {"sclk_mhz": 2000, "mclk_mhz": 1218}
-    check(od_targets("standard-od", ref, od) == (2000, 1218), "control equals reference")
+    check(od_targets("max-od", ref, od) == (2000, 1218), "control equals reference")
+    dpm = parse_dpm("S: 40Mhz *\n1: 500Mhz \n2: 2213Mhz \n")
+    check(dpm == [(1, 500), (2, 2213)] and max(dpm) == (2, 2213), "DPM table: deep sleep skipped, top level")
+    check(max(parse_dpm("0: 96Mhz *\n1: 456Mhz\n2: 772Mhz\n3: 1218Mhz\n")) == (3, 1218), "mclk top level")
+    check(set(QUIET_PROFILES).isdisjoint({"standard"}) and CALIBRATION_PROFILE in QUIET_PROFILES,
+          "profile_standard is not a quiet-run step")
     check(od_targets("sclk6", ref, od) == (2120, 1218), "sclk +6% floored")
     check(od_targets("mclk6", ref, od) == (2000, 1291), "mclk +6% floored")
     check(od_targets("both6", ref, od) == (2120, 1291), "both +6%")
@@ -1158,6 +1263,20 @@ def self_test() -> int:
     check("run 4/10" in scr and "in 10m00s" in scr and "75%" in scr and "MB-039.full" in scr,
           "progress screen: step, run and battery bars with ETA")
     check(bar(2.0).count("#") == BAR_WIDTH and bar(-1).count("#") == 0, "bar clamps")
+    with tempfile.TemporaryDirectory() as tmp:
+        ev = Path(tmp) / "step00.clock.json"
+        check(read_evidence(ev) is None, "no evidence file: hwmon fallback")
+        ev.write_text(json.dumps({"source": "t", "sclk_mhz": [2267] * 30 + [2265] * 10, "mclk_mhz": [1218] * 40}))
+        sl = step_load([{"busy": 0.0, "sclk_hz": 2.0e9, "mclk_hz": 1.218e9, "junction_mc": 61000}] * 5,
+                       read_evidence(ev))
+        check(sl["signal"] == CLOCK_SIGNAL and sl["load_samples"] == 40 and
+              verify_clock(sl, (2267, 1218)) == "ok", "in-window evidence decides the clock check")
+        ev.write_text(json.dumps({"sclk_mhz": [2267, "x"], "mclk_mhz": [1218, 1218]}))
+        try:
+            read_evidence(ev)
+            check(False, "malformed evidence refused")
+        except QuietError:
+            check(True, "")
     check(MAX_RUN_S <= 120 and WATCHDOG_GRACE_S <= 30, "budget constants within the user rule")
     print(f"self-test: {checks} checks passed")
     return 0
@@ -1171,14 +1290,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     mode.add_argument("--self-test", action="store_true")
     ap.add_argument("--dry-run", action="store_true",
                     help="read-only preflight and plan of the run or calibration; no root, no change")
-    mode.add_argument("--calibrate", action="store_true", help="measure the profile_standard reference")
+    mode.add_argument("--calibrate", action="store_true", help="measure the reference under the max profile")
     mode.add_argument("--restore", type=Path, metavar="STATE", help="restore a run (watchdog uses this)")
     mode.add_argument("--set", choices=(*PROFILES, "auto"),
                       help="apply one clock profile and leave it (exploratory; scripts/clock/*.sh)")
     ap.add_argument("--for", dest="for_seconds", type=int, metavar="SECONDS",
                     help="with --set: arm a systemd timer that reverts to auto after SECONDS")
-    ap.add_argument("--profiles", default="standard",
-                    help=f"comma-separated steps, in order, from {','.join(PROFILES)}")
+    ap.add_argument("--profiles", default="max,max",
+                    help=f"comma-separated steps, in order, from {','.join(QUIET_PROFILES)}")
     ap.add_argument("--label", default="quiet")
     ap.add_argument("--max-seconds", type=float, default=MAX_RUN_S)
     ap.add_argument("--keep-client", action="append", default=[], metavar="COMM")
@@ -1191,8 +1310,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         args.command = args.command[1:]
     args.profiles = [p.strip() for p in args.profiles.split(",") if p.strip()]
     if args.calibrate:
-        args.profiles = ["standard"]
-    bad = [p for p in args.profiles if p not in PROFILES]
+        args.profiles = [CALIBRATION_PROFILE]
+    bad = [p for p in args.profiles if p not in QUIET_PROFILES]
     if bad:
         ap.error(f"unknown profiles {bad}")
     if not 0 < args.max_seconds <= MAX_RUN_S:

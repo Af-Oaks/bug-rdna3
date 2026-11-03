@@ -15,7 +15,7 @@
 #   2. Installs /etc/sudoers.d/tcc-gpu-clock (checked with visudo) allowing the invoking
 #      user to run, without a password, ONLY these six exact commands:
 #         /usr/bin/python3 -I /usr/local/libexec/tcc-gpu/gpu_quiet_run.py --set <profile>
-#      for profile in standard, standard-od, sclk6, mclk6, both6, auto.
+#      for profile in max, standard, max-od, sclk6, mclk6, both6, auto.
 #      Anything else (quiet runs, --for, --restore, other arguments) still asks for a password.
 #
 # What that permits: any process running as you (including an agent) can switch the GPU
@@ -28,7 +28,7 @@ SRC="$REPO/scripts/gpu_quiet_run.py"
 DEST_DIR=/usr/local/libexec/tcc-gpu
 DEST="$DEST_DIR/gpu_quiet_run.py"
 SUDOERS=/etc/sudoers.d/tcc-gpu-clock
-PROFILES=(standard standard-od sclk6 mclk6 both6 auto)
+PROFILES=(max standard max-od sclk6 mclk6 both6 auto)
 
 mode=apply
 case "${1:-}" in
@@ -96,4 +96,4 @@ mv -f "$stmp" "$SUDOERS"
 echo
 echo "installed. Copy SHA-256: $(sha256sum "$DEST" | cut -c1-64)"
 echo "Check as $user, without a password:  sudo -n /usr/bin/python3 -I $DEST --set auto"
-echo "Then: scripts/clock/standard.sh … scripts/clock/auto.sh"
+echo "Then: scripts/clock/max.sh … scripts/clock/auto.sh"

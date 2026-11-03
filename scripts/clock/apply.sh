@@ -7,7 +7,7 @@
 # (passwordless for exactly `--set <profile>`, so an agent can call it with `sudo -n`).
 # Otherwise it runs the repository copy through sudo, which asks the user for a password.
 set -euo pipefail
-profile="${1:?usage: apply.sh <standard|standard-od|sclk6|mclk6|both6|auto> [--for S] [--dry-run]}"
+profile="${1:?usage: apply.sh <max|standard|max-od|sclk6|mclk6|both6|auto> [--for S] [--dry-run]}"
 shift
 helper=/usr/local/libexec/tcc-gpu/gpu_quiet_run.py
 repo_copy="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/gpu_quiet_run.py"

@@ -211,7 +211,9 @@ rather than disambiguated.
 The unprivileged counterpart of `gpuclock.py`, added at the user's direction so
 timing could start before the root grant exists. `Sampler` reads amdgpu's
 `gpu_metrics` (v1.3, SMU 13) in a background thread, about 400 reads/s here.
-`window(samples, start, end)` summarizes one CLOCK_MONOTONIC window: mean, min and
+`Sampler(..., buffered=True)` (2026-11-02) keeps all but the first sample in the child's
+memory and writes the record on exit, so no file write happens during timed work; samples
+are complete only after the `with` block. `window(samples, start, end)` summarizes one CLOCK_MONOTONIC window: mean, min and
 max clock and its coefficient of variation, the clock-time integral (`cycles_est`),
 graphics and memory-controller activity, power, hotspot and the raw throttle bits.
 

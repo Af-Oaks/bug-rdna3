@@ -1,4 +1,5 @@
 # ONGOING — one-screen research state
+**2026-11-02 quiet battery:** `quiet_battery01` (MB-039, `profile_standard` 1534 MHz) and `quiet_battery02` (`max`) ran; [increments](docs/findings/rdna3-behavior/INCREMENTS.md#mb-039-quiet_battery02--max-profile-hwmon-verification-fails-on-full-2026-11-02). 02: `low` 10/10 valid and sclk-scaling; `full` failed only because hwmon averages include clock drops in host gaps under `manual` (in-window clocks 2265–2269 MHz). User decisions: `profile_standard` out, reference `max` + +6% OD variants (OverDrive off: user's reboot decision), no writes during timed work, no work without insight. Fixed: in-window clock evidence, packing, step-time model/ETA, 2 s load floor, buffered telemetry, sync before steps. Next (user): `./scripts/run_quiet_battery.sh --dry-run`, then `./scripts/run_quiet_battery.sh` (label `quiet_full01`, 59 units, ~3 h 15 min, recalibrates first).
 **2026-11-02 clock twin:** MB-039's CPU-tested stamp analyzer, clocked/empty
 variants and untimed runner passed 16 ACO/LLVM cases; AMD ISA §3.2.2 states EXEC
 does not mask scalar ops, and `mb039exit01_s1_c5_p3` (`dc=46`, `dr=0`, 4-tick
