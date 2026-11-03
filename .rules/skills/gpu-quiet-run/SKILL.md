@@ -19,7 +19,13 @@ reference state, targets, budget, watchdog time and every blocker. Exit 0 means 
 An unprivileged dry-run cannot see root-owned GPU clients; the root run classifies them
 (root `systemd`/`systemd-logind`/display manager are kept) and refuses on any other.
 
-Root modes are the user's action. Hand the user the exact command; never run or wrap sudo:
+Battery runs by an agent (user permission 2026-11-02): only after the user installed
+`sudo bash scripts/install_gpu_clock_helper.sh --allow-quiet-runs` and while the pinned copy
+matches the repository script, an agent may run `./scripts/run_quiet_battery.sh [--units ...]`
+(batches of 3–5 units; never install, refresh or revoke the helper itself). After any change
+to `scripts/gpu_quiet_run.py`, the user re-runs that install command before the next batch.
+
+Otherwise root modes are the user's action. Hand the user the exact command; never run or wrap sudo:
 - `sudo python3 -I scripts/gpu_quiet_run.py --calibrate --label ref -- CMD` (first, and
   after any kernel/firmware/driver change)
 - `sudo python3 -I scripts/gpu_quiet_run.py --profiles <rotation> --label NAME -- CMD`

@@ -1180,6 +1180,14 @@ def self_test() -> int:
           "profile_standard is not a quiet-run step")
     check(od_targets("both6", ref, od) == (2120, 1291), "both +6% floored")
     check(OD_PROFILES == ("both6",) and QUIET_PROFILES == ("max", "both6"), "only max and both6")
+    try:
+        with contextlib.redirect_stderr(open(os.devnull, "w")):
+            parse_args(["--restore", "/tmp/evil.json"])
+        check(False, "--restore outside the state dir is refused")
+    except SystemExit as exc:
+        check(exc.code == 2, "--restore outside the state dir is refused")
+    check(parse_args(["--restore", str(STATE_DIR / "x.json")]).restore == STATE_DIR / "x.json",
+          "--restore inside the state dir parses")
     for p in OD_PROFILES:
         s, m = od_targets(p, ref, od)
         check(s <= 2000 * MAX_RAISE and m <= 1218 * MAX_RAISE, f"{p} never above +6%")
@@ -1321,6 +1329,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         ap.error("give the benchmark command after --")
     if args.set and args.command:
         ap.error("--set takes no command")
+    if args.restore and (args.restore.parent != STATE_DIR or args.restore.suffix != ".json"):
+        # Passwordless quiet runs (install_gpu_clock_helper.sh --allow-quiet-runs) must not let
+        # a user-written file drive root writes: only this script's own root-only state.
+        ap.error(f"--restore takes a state file in {STATE_DIR}")
     return args
 
 

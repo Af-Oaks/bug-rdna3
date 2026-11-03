@@ -80,3 +80,14 @@ def test_step_error_reads_the_runner_line(tmp_path, monkeypatch):
     err = rqb.step_error("p04_r02")
     assert err.startswith("error: MB-033-large.low") and rqb.OVERRUN_MARK in err
     assert rqb.step_error("p09_r01") is None
+
+
+def test_pinned_copy_counts_only_when_identical_but_for_its_repo_line(tmp_path):
+    repo = tmp_path / "gpu_quiet_run.py"
+    repo.write_text('import os\nREPO = SELF.parent.parent  # TCC-REPO-LINE: pinned\nX = 1\n')
+    pinned = tmp_path / "pinned.py"
+    pinned.write_text('import os\nREPO = Path("/home/u/repo")  # pinned by install_gpu_clock_helper.sh\nX = 1\n')
+    assert rqb._same_as_repo(pinned, repo)
+    pinned.write_text('import os\nREPO = Path("/home/u/repo")  # pinned\nX = 2\n')     # stale copy
+    assert not rqb._same_as_repo(pinned, repo)
+    assert not rqb._same_as_repo(tmp_path / "missing.py", repo)

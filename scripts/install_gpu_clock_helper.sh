@@ -4,6 +4,7 @@
 #   sudo bash scripts/install_gpu_clock_helper.sh            # install or refresh
 #   sudo bash scripts/install_gpu_clock_helper.sh --dry-run  # print, change nothing
 #   sudo bash scripts/install_gpu_clock_helper.sh --revoke   # remove both files
+#   sudo bash scripts/install_gpu_clock_helper.sh --allow-quiet-runs  # install + quiet runs (below)
 #
 # READ THIS BEFORE RUNNING IT. It is the user's action; no agent, plan or skill runs it.
 # It changes exactly two things:
@@ -18,6 +19,16 @@
 #      for profile in max, standard, both6, auto.
 #      Anything else (quiet runs, --for, --restore, other arguments) still asks for a password.
 #
+#   With --allow-quiet-runs (user decision 2026-11-02: the agent runs the battery in batches),
+#   the rule also allows, without a password, quiet runs of the pinned copy:
+#         /usr/bin/python3 -I $DEST --profiles *    (a quiet run; profiles checked by the script)
+#         /usr/bin/python3 -I $DEST --calibrate *   (the 10 s reference load)
+#         /usr/bin/python3 -I $DEST --dry-run *     (read-only preflight)
+#      The benchmark command after `--` still runs as you; as root the script only closes
+#      listed network apps (never games), detaches the console, writes clock limits within
+#      its profiles and restores everything (watchdog). --restore accepts only state files
+#      in the root-only /run/tcc-gpu-quiet. Remove it all with --revoke.
+#
 # What that permits: any process running as you (including an agent) can switch the GPU
 # between these clock profiles. --set refuses during an active quiet run, never exceeds
 # +6% over the measured reference, and writes only frequency limits and the DPM level.
@@ -31,11 +42,13 @@ SUDOERS=/etc/sudoers.d/tcc-gpu-clock
 PROFILES=(max standard both6 auto)
 
 mode=apply
+quiet_runs=0
 case "${1:-}" in
     --dry-run) mode=dry-run ;;
     --revoke)  mode=revoke ;;
+    --allow-quiet-runs) mode=apply; quiet_runs=1 ;;
     "")        mode=apply ;;
-    *) echo "usage: $0 [--dry-run|--revoke]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--dry-run|--revoke|--allow-quiet-runs]" >&2; exit 2 ;;
 esac
 
 user="${SUDO_USER:-}"
@@ -52,6 +65,11 @@ for p in "${PROFILES[@]}"; do
     rule+="/usr/bin/python3 -I $DEST --set $p"
     first=0
 done
+if [ "$quiet_runs" -eq 1 ]; then
+    for m in --profiles --calibrate --dry-run; do
+        rule+=", /usr/bin/python3 -I $DEST $m *"
+    done
+fi
 
 echo "source:  $SRC ($(sha256sum "$SRC" | cut -c1-16)…)"
 echo "copy to: $DEST (root:root 0755, repository path pinned to $REPO)"
@@ -97,3 +115,6 @@ echo
 echo "installed. Copy SHA-256: $(sha256sum "$DEST" | cut -c1-64)"
 echo "Check as $user, without a password:  sudo -n /usr/bin/python3 -I $DEST --set auto"
 echo "Then: scripts/clock/max.sh … scripts/clock/auto.sh"
+if [ "$quiet_runs" -eq 1 ]; then
+    echo "Quiet runs: ./scripts/run_quiet_battery.sh now uses $DEST without a password."
+fi

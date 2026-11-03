@@ -11,5 +11,11 @@ if [[ $EUID -eq 0 ]]; then
     echo "run_quiet_battery.sh: run it as your user, not with sudo; it asks for sudo itself" >&2
     exit 2
 fi
-sudo -v   # ask for the password once, before any console switch
+PINNED=/usr/local/libexec/tcc-gpu/gpu_quiet_run.py
+if sudo -n -l /usr/bin/python3 -I "$PINNED" --profiles x >/dev/null 2>&1; then
+    :   # install_gpu_clock_helper.sh --allow-quiet-runs: the pinned copy needs no password
+        # (the orchestrator still falls back to the password when that copy is stale)
+else
+    sudo -v   # ask for the password once, before any console switch
+fi
 exec "$REPO_DIR/build/venv/bin/python" "$REPO_DIR/scripts/run_quiet_battery.py" "$@"

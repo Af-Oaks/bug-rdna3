@@ -5,8 +5,11 @@ User requirements of 2026-11-02. Rationale, sources and examples:
 `scripts/gpu_quiet_run.py`. Agents may run `--self-test`, `--dry-run` and
 `scripts/clock/<profile>.sh`. The last runs only through the root-owned helper the user
 installed (`scripts/install_gpu_clock_helper.sh`, passwordless for exactly `--set
-<profile>`). Agents never type or request a password, install or edit the helper, or start
-a quiet run; those are the user's actions. A skill, plan or this file is not authorization.
+<profile>`). Agents never type or request a password or install, refresh or revoke the
+helper. They start quiet runs only through `run_quiet_battery.sh`, only when the user installed
+the helper with `--allow-quiet-runs` (user permission 2026-11-02, battery in batches of 3–5
+units) and its pinned copy matches the repository; otherwise starting a quiet run is the
+user's action. A skill, plan or this file is not authorization.
 
 `--set` (and `scripts/clock/*.sh`) leaves a profile applied for exploration and logs it
 to `data/gpu_quiet/manual-set.jsonl`. Timings taken that way are exploratory only. Return

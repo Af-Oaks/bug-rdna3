@@ -57,8 +57,36 @@ def _get_python() -> str:
     return str(venv_python) if venv_python.is_file() else sys.executable
 
 
-def _sudo_cmd() -> list[str]:
-    return [] if os.geteuid() == 0 else ["sudo"]
+PINNED_QUIET_RUN = Path("/usr/local/libexec/tcc-gpu/gpu_quiet_run.py")   # install_gpu_clock_helper.sh
+PIN_LINE = "# TCC-REPO-LINE"
+
+
+def _same_as_repo(pinned: Path, repo_copy: Path) -> bool:
+    """The root-owned copy differs from the repository script only in its pinned REPO line."""
+    try:
+        a = pinned.read_text(encoding="utf-8").splitlines()
+        b = repo_copy.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    return len(a) == len(b) and all(x == y or (y.startswith("REPO = ") and PIN_LINE in y and x.startswith("REPO = "))
+                                    for x, y in zip(a, b, strict=True))
+
+
+def quiet_run_argv(python_bin: str, mode: str = "--profiles") -> list[str]:
+    """How to start gpu_quiet_run.py as root.
+
+    With `install_gpu_clock_helper.sh --allow-quiet-runs` (user decision 2026-11-02), the
+    root-owned pinned copy runs without a password, also from an agent without a terminal; it
+    is used only while it matches the repository script. Otherwise sudo asks for the password
+    (the wrapper's `sudo -v`)."""
+    if os.geteuid() == 0:
+        return [python_bin, "-I", str(QUIET_RUN_SCRIPT)]
+    pinned = ["/usr/bin/python3", "-I", str(PINNED_QUIET_RUN)]
+    if PINNED_QUIET_RUN.is_file() and _same_as_repo(PINNED_QUIET_RUN, QUIET_RUN_SCRIPT):
+        probe = subprocess.run(["sudo", "-n", "-l", *pinned, mode, "x"], capture_output=True)
+        if probe.returncode == 0:
+            return ["sudo", "-n", *pinned]
+    return ["sudo", python_bin, "-I", str(QUIET_RUN_SCRIPT)]
 
 
 def run_cmd(argv: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -287,7 +315,7 @@ def calibrate(session: Session, python_bin: str, keep: list[str]) -> bool:
                 "--session", session.session_id, "--mode", "quiet-load", "--seconds", "10"]
     prog = json.dumps({"title": f"calibration: 10 s saturating load under {quiet.REFERENCE_PROFILE}",
                        "expected_step_s": 12.0})
-    argv = [*_sudo_cmd(), python_bin, "-I", str(QUIET_RUN_SCRIPT),
+    argv = [*quiet_run_argv(python_bin, "--calibrate"),
             "--calibrate", "--label", "ref", "--yes", "--progress", prog, *keep_args(keep), "--", *load_cmd]
     res = run_cmd(argv, check=False)
     if res.returncode != 0 or not check_calibration()[0]:
@@ -323,7 +351,7 @@ def dry_run(args, spec: dict, bat: dict, python_bin: str, units_filter: list[str
             units = [u for u in units if u["id"] in units_filter]
     print("\n=== DRY-RUN PREFLIGHT ===")
     # Under sudo so root-owned GPU clients are classified, as in the real run.
-    res = subprocess.run([*_sudo_cmd(), python_bin, "-I", str(QUIET_RUN_SCRIPT), "--dry-run",
+    res = subprocess.run([*quiet_run_argv(python_bin, "--dry-run"), "--dry-run",
                           "--profiles", ",".join(bat["rotation"]), *keep_args(args.keep_client), "--", "true"],
                          cwd=REPO, capture_output=True, text=True)
     blockers = []
@@ -387,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     python_bin = _get_python()
+    quiet_root = quiet_run_argv(python_bin)
     units_filter = [u.strip() for u in args.units.split(",")] if args.units else None
     args.label = args.label or f"{DEFAULT_LABEL}_{args.profile}"
     spec, bat = explore.definition(), quiet.battery()
@@ -462,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
             expected = (prog.est_run(live) - prog.overhead()) / blocks + quiet.STEP_FIXED_S
             step_cmd = [python_bin, "-m", "cli", "microbench", "mechanisms", "--session", session.session_id,
                         "--mode", "quiet-step", "--label", args.label, "--unit", ",".join(ids)]
-            argv = [*_sudo_cmd(), python_bin, "-I", str(QUIET_RUN_SCRIPT), "--profiles", ",".join(bat["rotation"]),
+            argv = [*quiet_root, "--profiles", ",".join(bat["rotation"]),
                     "--label", run_label, "--yes", "--progress", prog.json(title, expected),
                     *keep_args(args.keep_client), "--", *step_cmd]
             t0 = time.monotonic()
