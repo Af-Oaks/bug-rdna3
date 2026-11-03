@@ -4654,3 +4654,24 @@ Readings (median time ratios, run-resampled 95% CIs within ±0.3% unless noted):
   every stride (0.58× at stride 2, 0.91–0.95× at 1/16/32/64); time vs stride 1 rises to
   5.0–5.1× at stride 16 and falls back to 4.0–4.4× at 32/64 (non-monotonic; channel or
   cache-set mapping is a candidate explanation, not tested).
+
+## qf01_b02 — corpus-derived ladders in the quiet battery (`max`, 2026-11-03)
+
+Units MB-048.full, MB-048.low, MB-048c.full, MB-049.full, MB-039u.low in one pack: **50/50
+unit-runs valid on the first attempt**, 7m33s (plan estimate 9m10s). CV 0.03–1.6%, A/A
+0.9999–1.0008. Clock-held exploratory.
+- **MB-048 scalar-load density.** Full occupancy: time vs 1 load per pass rises to 3.29×
+  (wave32) and 2.54× (wave64) at 16 loads; **wave64 is 0.82× → 0.63× of wave32** as loads
+  grow. Low occupancy: 2.44× at 16 loads, wave size neutral (≤0.6%). Candidate mechanism
+  (not tested): scalar loads are per wave, so wave32 issues twice as many for the same
+  work once the SIMDs are full. Corpus link: the worst-uplift titles are scalar-load heavy;
+  RADV's wave32 preference (which enables VOPD) would cost most exactly there.
+- **MB-048c (loads hoisted by hand) vs MB-048**, full: 166 vs 476 µs (wave32) and 164 vs
+  300 µs (wave64) at 16 loads, 104 vs 145 µs (wave32) at 1. MB-048c still rises 1.60× from
+  1 to 16 because the 16 extra additions remain.
+- **MB-049 live accumulators**, full: LIVE 8→64 is 0.86–0.95× of LIVE 8 although occupancy
+  falls 32→10 subgroups per SIMD (more independent chains offset fewer waves; ILP and
+  register demand change together here, so occupancy alone is read from MB-013b, not this
+  ladder); **LIVE 128 (VGPR spill to scratch) is 14.8–15.2×**. Wave size within ±4%.
+- **MB-039u.low**: serial 1.89–1.90× independent (MB-039.low: 1.17×): the loop-amortized
+  design measures the chain. Wave-size neutral.
