@@ -81,6 +81,11 @@ User requirement 2026-11-02: while timed work runs, nothing else writes, parses 
 - Reports, summaries and CSVs are built only after the battery (or a unit's 10 runs), never
   between steps. Sampling is as slow as its purpose allows (gpu_metrics 20 Hz, hwmon 10 Hz).
 - New perturbation sources found in a run are fixed in the owner and named here.
+  quiet_core01_max found two: the session registry was rewritten and validated after every
+  runner dispatch (steps grew 0.2 s per run; `Session.deferred_saves()` now saves once per
+  step and per planned unit), and the runner read its uncached output mapping element by
+  element (700 ms host gap per `vram` repetition, in which the clock fell to deep sleep; it
+  now copies the buffer once and checks host memory).
 
 ## Work that yields insight, not volume
 
@@ -91,10 +96,13 @@ source shows the length is needed.
   work per step, ≥3 repetitions); the statistics need 10 runs. More needs a written reason.
 - Pack units into one quiet run when their steps fit (≤80% of the step limit, run ≤84 s);
   each unit keeps its own palindromic A/A. Report time estimates before a battery
-  (`run_quiet_battery.sh --dry-run`).
+  (`run_quiet_battery.sh --dry-run`). A pack that overruns its step budget is split, not
+  retried unchanged; the ETA learns only from passing runs.
 - Size batches at the reference clock, not the rehearsal's boost clock.
 - A case whose time is dominated by something other than its question (for example loop
-  overhead in a latency case) is redesigned or dropped, not repeated longer.
+  overhead in a latency case) is flagged in its report and queued for redesign, not lengthened.
+  The battery still runs every eligible unit with its full ladder (user decision 2026-11-02:
+  no consolidated subset; a full battery must fit 4 h).
 - Prefer slope designs (two loop lengths) over long single lengths when launch/drain cost
   could be confused with the effect.
 

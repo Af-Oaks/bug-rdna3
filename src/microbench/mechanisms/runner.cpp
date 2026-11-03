@@ -608,6 +608,7 @@ int run(int argc, char **argv) {
     }
     auto in = static_cast<Vec *>(v.mapped[0]); auto out = static_cast<Vec *>(v.mapped[1]);
     for (uint32_t i = 0; i < count; i++) in[i] = input(i);
+    std::vector<Vec> checked_out(count);
     std::vector<std::array<uint32_t, 4>> expected_words;
     if (output_oracle != "float") {
         expected_words.reserve(count);
@@ -774,10 +775,16 @@ int run(int argc, char **argv) {
                 std::memcpy(&out[count - 1][0], &word, sizeof(word));
             }
         }
+        // One bulk copy out of the mapped buffer, then check cached host memory. The
+        // mapping is uncached (write-combined BAR for `vram`, GTT for `host`), and
+        // element-wise reads cost 700 ms (vram) / 56 ms (host) per readback of
+        // 61,440 elements (quiet_core01_max): host gaps between timed repetitions in
+        // which the GPU dropped into deep sleep. Outside the timestamps either way.
+        std::memcpy(checked_out.data(), out, size_t(count) * sizeof(Vec));
         uint32_t wrong = 0;
         for (uint32_t i = 0; i < count; i++) {
-            bool matches = output_oracle == "float" ? equal(out[i], expected(i, iterations))
-                : std::memcmp(out[i].data(), expected_words[i].data(), sizeof(Vec)) == 0;
+            bool matches = output_oracle == "float" ? equal(checked_out[i], expected(i, iterations))
+                : std::memcmp(checked_out[i].data(), expected_words[i].data(), sizeof(Vec)) == 0;
             if (!matches) wrong++;
         }
         mismatches.push_back(wrong);

@@ -63,14 +63,17 @@ def reference_ok() -> bool:
     return True
 
 
-# Step-time model fitted on quiet_battery02 (`max`, MB-039: 4 combinations; measured steps
-# full 8.4-8.6 s, low 6.0-6.6 s; runs = 2 steps + ~8 s of quiet-run overhead). Overhead per
-# step = STEP_FIXED_S + per combination (process, Vulkan device, pipeline: COMBO_FIXED_S, plus
-# host poison/readback/validation per repetition: HOST_S_PER_ELEMENT x count). Estimates only:
-# a real plan replaces them with its rehearsal; the orchestrator then learns actual/estimate.
+# Step-time model, refitted on quiet_core01_max (`max`; plan rehearsals of 22 units, steps of
+# 5 packs). Overhead per step = STEP_FIXED_S + per combination COMBO_FIXED_S (runner process,
+# Vulkan device, pipeline, recorded provenance: 0.34 s/combination in the first rehearsals, while
+# the session was small) + per repetition HOST_S_PER_ELEMENT x count (poison, bulk readback,
+# exact check). The runner's bulk readback replaced element-wise reads of uncached memory
+# (56 ms per readback for `host`, 700 ms for `vram` at 61,440 elements); 4e-7 s/element is an
+# upper bound until a plan measures it. Estimates only: a plan replaces them with its rehearsal,
+# and the orchestrator then learns actual/estimate from passing runs.
 STEP_FIXED_S = 1.5
-COMBO_FIXED_S = 0.19
-HOST_S_PER_ELEMENT = 8.7e-7
+COMBO_FIXED_S = 0.35
+HOST_S_PER_ELEMENT = 4e-7
 RUN_OVERHEAD_S = 8.0
 
 
@@ -373,7 +376,8 @@ def plan(session: Session, label: str, only: list[str] | None = None) -> dict:
     planned = []
     for unit in chosen:
         try:
-            planned.append(_plan_unit(session, label, spec, bat, unit))
+            with session.deferred_saves():
+                planned.append(_plan_unit(session, label, spec, bat, unit))
         except (run.MechanismsError, analyze.MechAnalysisError) as exc:
             planned.append({**unit, "status": "refused", "reason": str(exc)})
         print(f"plan {unit['id']}: {planned[-1]['status']} "
@@ -401,7 +405,12 @@ def step(session: Session, label: str, unit_id: str) -> dict:
     A pack shares one quiet run: the units run back to back inside each step, in reverse
     order (and with reversed combinations) on odd blocks, so each unit keeps its own
     palindromic A/A. One buffered sampler covers the step; every file is written after the
-    last timed window."""
+    last timed window, and the session manifest is saved once, at the end."""
+    with session.deferred_saves():
+        return _step(session, label, unit_id)
+
+
+def _step(session: Session, label: str, unit_id: str) -> dict:
     env = quiet_env()
     data = load_plan(label)
     ids = [u.strip() for u in unit_id.split(",") if u.strip()]

@@ -8,13 +8,15 @@ flushed before each step. After quiet_battery02 (same day): the clock is verifie
 in-window evidence written by the step, units are packed per quiet run, and the load floor
 is 2 s. Later the same day (user decision): only `max` and `both6` (OverDrive, sclk and mclk
 +6% together) remain, run as separate batteries by the user; `max-od`, `sclk6` and `mclk6` are
-removed, so the per-clock attribution below is historical. The battery is the consolidated
-22-unit selection in `battery.json`. Where this plan still says `standard`, read `max`;
+removed, so the per-clock attribution below is historical. After quiet_core01_max (user
+decision): the battery is every eligible unit with its full ladder (59 units, ≤4 h), not the
+consolidated 22-unit selection. Where this plan still says `standard`, read `max`;
 [.rules/GPU_CLOCKS.md](../../.rules/GPU_CLOCKS.md) is current.
 Rules: [.rules/GPU_CLOCKS.md](../../.rules/GPU_CLOCKS.md). Owner:
 [`scripts/gpu_quiet_run.py`](../../scripts/gpu_quiet_run.py). Skill: `gpu-quiet-run`.
 This plan explains the decisions, the evidence behind each rule and what remains
-unverified. No microbenchmark source was changed by this work.
+unverified. No timed shader or timed region was changed by this work; after quiet_core01_max
+the runner's host-side readback check copies the output once (shorter host gaps only).
 
 ## 1. User decisions recorded here (2026-11-02)
 

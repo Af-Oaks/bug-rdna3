@@ -173,11 +173,14 @@ here grows a domain concept, it moves to the package that owns that concept.
 
 ## Known problems, costs, and things I would flag
 
-1. **`session.save()` still rewrites both files in full on every call**, and
+1. **`session.save()` rewrites both files in full on every call**, and
    `record_step` / `record_artifact` / `add_note` / `use_profile` / `record_tool`
-   all call it. The schema parsing is now cached, so the remaining cost is the
-   JSON write — invisible at tens of artifacts, worth batching the day a loop
-   records thousands.
+   all call it. A loop that records thousands wraps itself in
+   `session.deferred_saves()` (2026-11-02): saves inside the block only mark the
+   session dirty, and the outermost exit saves once, also on error
+   (`tests/test_session_deferred.py`). quiet_core01_max showed why: 6,949
+   artifacts, 0.29 s per save, ~7 saves per runner dispatch, so its quiet steps
+   grew 0.2 s per run. Code outside such a block still pays the full write.
 2. **`data_dir` has two owners.** `session.py` uses `paths.data_dir()` (hardcoded
    `repo_root()/data`); `collect.py` and `corpus.py` use `cfg.paths.data_dir`
    from TOML. Point the TOML elsewhere and sessions and the foz archive land in

@@ -4560,3 +4560,37 @@ Mechanisms are not merged into one kernel: a mixed kernel cannot attribute its t
 mechanism (the isolation argument of van Stigt et al. 2022, §4), so units are combined at the
 run level instead: five packs of 3–6 units share each quiet run, every unit with its own
 palindromic A/A. Estimate: 50 quiet runs, ~45 min plus ~4 min calibration and plan.
+
+## quiet_core01_max: step overruns, host gaps and the full battery restored (2026-11-02)
+
+Run by the user (`./scripts/run_quiet_battery.sh`, label `quiet_core01_max`, session
+`20261102-214651_microbench_quiet-quiet-core01-max`). Calibration: `max`, 2268/1218 MHz from
+124 in-window samples. Five units reached 10/10 valid runs (MB-013c.full, MB-025c.low,
+MB-017b.full, MB-025.low, MB-027.full); MB-017.low and both MB-033 `.low` units reached 2/10;
+packs 1, 2, 4 and 7 were dropped after three failures each; the battery ended after 43m 46s.
+Not analysed as data here: the selection is superseded (below).
+- **Every failure was the runner's own step-budget guard** (`error: <unit> block 0: <combo>
+  would overrun the N s step budget` in `stepNN-max.out.log`), not a clock mismatch: packs
+  planned at ≤28.8 s of step ran past 31 s before their last units. The orchestrator printed
+  only "step 0 command exited 1" and retried the same pack three times.
+- **Cause 1, session saves.** Every `record_step`/`record_artifact` rewrote and validated the
+  whole session registry: 6,949 artifacts (3.1 MB), 0.29 s per save, ~7 saves per runner
+  dispatch. Steps grew ~0.2 s per run (MB-013c pack 25.1 → 27.5 s; MB-017b pack 29.3 →
+  31.5 s), and the plan's rehearsals, run while the session was still small, underestimated
+  the overhead of later steps.
+- **Cause 2, uncached readback.** The runner checked each repetition's output element by
+  element straight from the mapped buffer. Median host gap between timed repetitions in the
+  rehearsals: 700 ms for `vram` units at 61,440 elements (MB-013c/017b/027), 56 ms for `host`
+  full units, 45 ms for `vram` low units, 3.6 ms for `host` low units. MB-013c spent 21 s of
+  its 23 s step outside timed work, and the clock fell to deep sleep in those gaps.
+- **Fixes:** `Session.deferred_saves()` (one save per step and per planned unit);
+  per-process cache of the 123 MB driver-library hash (65 ms per dispatch); the runner copies
+  the output mapping once and checks host memory (outside the timestamps; timed region
+  unchanged, new build identity); the orchestrator shows the runner's error line, splits an
+  overrunning pack instead of retrying it, and learns the ETA from passing runs only (failed
+  attempts had pulled the old factor to x0.63); step model refitted (`COMBO_FIXED_S` 0.35 s,
+  `HOST_S_PER_ELEMENT` 4e-7 s upper bound, plan 2.0 s per combination).
+- **User decision:** restore every removed unit; the full battery must fit 4 h. Battery
+  `quiet_full01_max`: all 59 eligible (ladder, case) units with full ladders, 574
+  (value, slot) combinations, 17 packs, model estimate ~2h50m of quiet runs + ~23 min plan
+  ≈ 3h14m. The plan's rehearsals replace the model before the first run.

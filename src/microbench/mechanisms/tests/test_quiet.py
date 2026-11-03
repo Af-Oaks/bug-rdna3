@@ -86,16 +86,17 @@ def test_clock_evidence_keeps_only_in_window_samples():
     assert ev["sclk_mhz"] == [2267, 2266, 2268] and ev["mclk_mhz"] == [1218] * 3 and ev["windows"] == 2
 
 
-def test_consolidated_selection_is_explicit_and_valid():
+def test_battery_runs_every_eligible_unit_with_full_ladders():
+    """User decision 2026-11-02 (after quiet_core01_max): no consolidated subset; every eligible
+    (ladder, case) with every value and slot. An explicit `units` list still validates."""
     spec, bat = explore.definition(), quiet.battery()
+    assert "units" not in bat
     units = quiet.units(spec, bat)
     ids = [u["id"] for u in units]
-    assert len(ids) == len(bat["units"]) and len(ids) < 30
-    assert "MB-039.low" not in ids and "MB-013a.full" not in ids and "MB-020.full" not in ids
-    for u in units:
-        lad = spec["ladders"][u["ladder"]]
-        assert lad["reference"] in u["slots"] and set(u["values"]) <= set(lad["values"])
-        assert u["why"]
+    assert len(ids) == len(set(ids)) == 59
+    assert {"MB-039.low", "MB-013a.full", "MB-020.full", "MB-033-medium.low"} <= set(ids)
+    assert not any(i.startswith(("MB-034", "MB-038", "MB-015b")) for i in ids)
+    assert all("values" not in u and "slots" not in u for u in units)   # the plan takes the ladder's
     broken = {**bat, "units": [{"unit": "MB-039.full", "values": [0, 1], "slots": ["stock"]}]}
     with pytest.raises(run.MechanismsError, match="reference slot"):
         quiet.units(spec, broken)

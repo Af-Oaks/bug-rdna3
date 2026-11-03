@@ -13,7 +13,7 @@ Executes the quiet-run battery of microbenchmarks (10 valid runs per unit):
 
 Usage:
     ./scripts/run_quiet_battery.sh --dry-run                      # packs, estimate, preflight
-    ./scripts/run_quiet_battery.sh                                # consolidated battery at `max`
+    ./scripts/run_quiet_battery.sh                                # full battery at `max`
     ./scripts/run_quiet_battery.sh --profile both6                # the same at OverDrive +6% (another day)
     ./scripts/run_quiet_battery.sh --units MB-039.full,MB-039.low --label NAME
 Run it as your user; only the gpu_quiet_run.py calls use sudo.
@@ -43,10 +43,11 @@ RUN_LIMIT_S = 84.0        # 30% margin under gpu_quiet_run's 120 s (battery() en
 PACK_MARGIN = 0.8         # packs fill at most 80% of the step limit: estimates can be 20% low
 CALIBRATION_S = 25.0      # quiet run around the 10 s calibration load
 PLAN_FIXED_S = 10.0       # build, negative controls (measured: quiet_battery02 plan phase)
-PLAN_PER_COMBO_S = 1.1    # static compile + exact validation per (value, slot)
+PLAN_PER_COMBO_S = 2.0    # static compile, sizing, exact validation per (value, slot): 2.33 s in quiet_core01_max
+                          # (107 combinations, with the since-fixed per-save session cost)
 BAR_WIDTH = 30
 PROFILES = ("max", "both6")      # user decision 2026-11-02: one battery per profile, run by the user
-DEFAULT_LABEL = "quiet_core01"    # consolidated selection; the profile is appended: quiet_core01_max
+DEFAULT_LABEL = "quiet_full01"    # every eligible unit; the profile is appended: quiet_full01_max
 DEFAULT_RUNS = 10
 
 
@@ -83,11 +84,17 @@ def combos(spec: dict, unit: dict) -> int:
 
 
 def est_step(spec: dict, bat: dict, unit: dict) -> float:
-    """A planned unit's own estimate (rehearsal overhead + timed work at the reference clock),
-    else the fitted model (quiet.estimate_step_s)."""
+    """A unit's share of a step: a planned unit's own estimate (rehearsal overhead + timed work
+    at the reference clock), else the fitted model (quiet.estimate_step_s) without the per-step
+    fixed cost, which a pack pays once (pack_step_s)."""
     if unit.get("est_step_s"):
         return float(unit["est_step_s"])
-    return quiet.estimate_step_s(bat, combos(spec, unit), int(spec["cases"][unit["case"]]["count"]))
+    return quiet.estimate_step_s(bat, combos(spec, unit), int(spec["cases"][unit["case"]]["count"])) \
+        - quiet.STEP_FIXED_S
+
+
+def pack_step_s(steps: dict[str, float], ids: list[str]) -> float:
+    return quiet.STEP_FIXED_S + sum(steps[i] for i in ids) if ids else 0.0
 
 
 def pack_limit_s(bat: dict) -> float:
@@ -100,12 +107,23 @@ def make_packs(units: list[dict], steps: dict[str, float], limit_s: float) -> li
     packs: list[list[dict]] = []
     for u in units:
         for pk in packs:
-            if sum(steps[x["id"]] for x in pk) + steps[u["id"]] <= limit_s:
+            if pack_step_s(steps, [x["id"] for x in pk] + [u["id"]]) <= limit_s:
                 pk.append(u)
                 break
         else:
             packs.append([u])
     return packs
+
+
+def split_pack(pack: list[dict], steps: dict[str, float]) -> tuple[list[dict], list[dict]]:
+    """Two contiguous halves of a pack, as even as the estimated steps allow."""
+    total = sum(steps[u["id"]] for u in pack)
+    best, acc, cut = None, 0.0, 1
+    for k in range(1, len(pack)):
+        acc += steps[pack[k - 1]["id"]]
+        if best is None or abs(acc - total / 2) < best:
+            best, cut = abs(acc - total / 2), k
+    return pack[:cut], pack[cut:]
 
 
 def estimate_plan_s(spec: dict, bat: dict, units: list[dict]) -> float:
@@ -115,35 +133,54 @@ def estimate_plan_s(spec: dict, bat: dict, units: list[dict]) -> float:
 class Progress:
     """Battery progress and ETA, computed on the CPU between runs (display only).
 
-    Remaining time = for each pack, the runs it still needs x its estimated run time (steps of
-    the units still needing runs + quiet-run overhead), scaled by the learned factor
-    actual/estimated over the attempts so far (failed attempts included: they cost the same)."""
+    A run's estimate = blocks x (STEP_FIXED_S + its live units' step shares) + run overhead.
+    Passing runs teach it: each unit's measured step time (its quiet step files) replaces its
+    estimate, units not yet run scale by measured/estimated over the units that have, and the
+    run overhead becomes the measured remainder. Failed runs teach nothing: quiet_core01_max's
+    aborted runs (44 s against a 70 s estimate) pulled the old global factor to x0.63."""
 
     def __init__(self, packs: list[list[dict]], need: dict[str, int], steps: dict[str, float], bat: dict):
         self.packs, self.need, self.steps, self.bat = packs, dict(need), steps, bat
+        self.blocks = len(bat["rotation"])
         self.total = sum(need.values())
         self.done = 0
-        self.actual = self.estimated = 0.0
+        self.measured: dict[str, list[float]] = {}
+        self.overheads: list[float] = []
         self.t0 = time.monotonic()
 
     def factor(self) -> float:
-        return min(3.0, max(0.5, self.actual / self.estimated)) if self.estimated else 1.0
+        est = sum(self.steps[u] for u in self.measured)
+        got = sum(sum(v) / len(v) for v in self.measured.values())
+        return min(3.0, max(0.33, got / est)) if est else 1.0
+
+    def unit_step(self, uid: str) -> float:
+        got = self.measured.get(uid)
+        return sum(got) / len(got) if got else self.steps[uid] * self.factor()
+
+    def overhead(self) -> float:
+        if self.overheads:
+            return sum(self.overheads) / len(self.overheads)
+        return self.blocks * quiet.STEP_FIXED_S + quiet.RUN_OVERHEAD_S
 
     def est_run(self, pack: list[dict]) -> float:
-        live = [u for u in pack if self.need[u["id"]] > 0]
-        return quiet.estimate_run_s(self.bat, sum(self.steps[u["id"]] for u in live)) if live else 0.0
+        live = [u["id"] for u in pack if self.need[u["id"]] > 0]
+        return self.blocks * sum(self.unit_step(i) for i in live) + self.overhead() if live else 0.0
 
     def remaining_s(self) -> float:
         left = 0.0
         for pk in self.packs:
-            runs = max((self.need[u["id"]] for u in pk), default=0)
-            # each later run carries only the units still short; approximate with the current set
-            left += runs * self.est_run(pk)
-        return left * self.factor()
+            # later runs carry only the units still short; approximate with the current set
+            left += max((self.need[u["id"]] for u in pk), default=0) * self.est_run(pk)
+        return left
 
-    def record(self, pack: list[dict], seconds: float, gained: dict[str, int]) -> None:
-        self.estimated += self.est_run(pack)
-        self.actual += seconds
+    def record(self, pack: list[dict], seconds: float, gained: dict[str, int],
+               unit_steps: dict[str, list[float]] | None = None) -> None:
+        """A finished attempt. `unit_steps` (per unit, the elapsed time of each of its steps)
+        is given for passing runs only."""
+        if unit_steps:
+            for uid, blocks in unit_steps.items():
+                self.measured.setdefault(uid, []).append(sum(blocks) / len(blocks))
+            self.overheads.append(max(0.0, seconds - sum(sum(b) for b in unit_steps.values())))
         for uid, n in gained.items():
             self.need[uid] = max(0, self.need[uid] - n)
             self.done += n
@@ -158,7 +195,7 @@ class Progress:
         end = time.strftime("%H:%M", time.localtime(time.time() + left))
         return (f"battery {bar(self.done / self.total if self.total else 1.0)}  {self.done}/{self.total} unit-runs"
                 f"  elapsed {format_duration(time.monotonic() - self.t0)}  ETA {end} (in {format_duration(left)})"
-                f"  [x{self.factor():.2f} vs estimate]")
+                f"  [steps x{self.factor():.2f} vs plan, {len(self.measured)} units measured]")
 
     def json(self, title: str, expected_step_s: float | None) -> str:
         return json.dumps({"title": title, "done": self.done, "total": self.total,
@@ -191,6 +228,37 @@ def failure_reason(result: dict | None, returncode: int) -> str:
                          f"sclk={load.get('sclk_mhz')} vs {s.get('target_mhz')} ({load.get('signal')}, "
                          f"n={load.get('load_samples')}) exit={s.get('exit_code')}")
     return "; ".join(parts) or f"valid={result.get('valid')}"
+
+
+OVERRUN_MARK = "would overrun"
+
+
+def step_error(run_label: str) -> str | None:
+    """The runner's own error line from the newest quiet run with this label, if a step failed."""
+    found = sorted(QUIET_RUNS_DIR.glob(f"*-{run_label}"), key=lambda q: q.stat().st_mtime)
+    if not found:
+        return None
+    for log in sorted(found[-1].glob("step*.out.log")):
+        try:
+            lines = [ln.strip() for ln in log.read_text(encoding="utf-8", errors="replace").splitlines()]
+        except OSError:
+            continue
+        errors = [ln for ln in lines if ln.startswith("error:") or "Error" in ln]
+        if errors:
+            return errors[-1]
+    return None
+
+
+def unit_step_times(label: str, run_id: str, ids: list[str]) -> dict[str, list[float]]:
+    """Per unit, the measured elapsed time of each of its steps in one quiet run."""
+    out: dict[str, list[float]] = {}
+    for uid in ids:
+        for path in sorted((quiet.root(label) / uid / run_id).glob("step*.json")):
+            try:
+                out.setdefault(uid, []).append(float(json.loads(path.read_text(encoding="utf-8"))["elapsed_s"]))
+            except (OSError, ValueError, KeyError):
+                pass
+    return out
 
 
 def check_calibration(dry_run: bool = False) -> tuple[bool, dict | None]:
@@ -272,20 +340,20 @@ def dry_run(args, spec: dict, bat: dict, python_bin: str, units_filter: list[str
     print(f"{'pack':<5} {'units':<56} {'step s':>7} {'run s':>6} {'runs':>5}")
     total = 0.0
     for i, pk in enumerate(packs, 1):
-        st = sum(steps[u["id"]] for u in pk)
+        st = pack_step_s(steps, [u["id"] for u in pk])
         rn = quiet.estimate_run_s(bat, st)
         runs = max(need[u["id"]] for u in pk)
         total += runs * rn
         names = ",".join(u["id"] for u in pk)
         print(f"{i:<5} {names[:56]:<56} {st:>7.1f} {rn:>6.1f} {runs:>5}")
     extra = (0.0 if has_cal else CALIBRATION_S) + (0.0 if planned else estimate_plan_s(spec, bat, units))
-    unpacked = sum(need[u["id"]] * quiet.estimate_run_s(bat, steps[u["id"]]) for u in units)
+    unpacked = sum(need[u["id"]] * quiet.estimate_run_s(bat, pack_step_s(steps, [u["id"]])) for u in units)
     print(f"\nQuiet runs: {sum(max(need[u['id']] for u in pk) for pk in packs)} "
           f"(unpacked would be {sum(need.values())})")
     print(f"Estimated quiet-run time: {format_duration(total)} (unpacked: {format_duration(unpacked)})")
     print(f"Calibration + plan phase: {format_duration(extra)}; total ≈ {format_duration(total + extra)}")
-    print("Estimates come from the step model fitted on quiet_battery02; the ETA learns the real ratio "
-          "after the first run.\nDry-run complete. Run without --dry-run to start.")
+    print("Estimates come from the plan's rehearsals (else the step model refitted on quiet_core01_max); "
+          "the ETA replaces them with measured step times as runs pass.\nDry-run complete. Run without --dry-run to start.")
     return 0
 
 
@@ -369,7 +437,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nStarting battery: {len(units)} unit(s) in {len(packs)} pack(s), {args.runs} valid runs each.")
     print(prog.line())
 
-    for p_idx, pack in enumerate(packs, 1):
+    p_idx = 0
+    while p_idx < len(packs):
+        pack = packs[p_idx]
+        p_idx += 1
         failures = 0
         while True:
             live = [u for u in pack if prog.need[u["id"]] > 0]
@@ -384,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
             for u in live:
                 print(f"     {u['id']:<22} {bar(before[u['id']] / args.runs)}  {before[u['id']]}/{args.runs} valid")
             print(f"  {prog.line()}")
-            expected = sum(steps[i] for i in ids) * prog.factor()
+            expected = (prog.est_run(live) - prog.overhead()) / blocks + quiet.STEP_FIXED_S
             step_cmd = [python_bin, "-m", "cli", "microbench", "mechanisms", "--session", session.session_id,
                         "--mode", "quiet-step", "--label", args.label, "--unit", ",".join(ids)]
             argv = [*_sudo_cmd(), python_bin, "-I", str(QUIET_RUN_SCRIPT), "--profiles", ",".join(bat["rotation"]),
@@ -394,19 +465,31 @@ def main(argv: list[str] | None = None) -> int:
             proc = run_cmd(argv, check=False)
             dt = time.monotonic() - t0
             gained = {u["id"]: len(quiet.collect(args.label, u, blocks=blocks)[0]) - before[u["id"]] for u in live}
-            prog.record(live, dt, gained)
+            result = newest_result(run_label)
             if any(gained.values()):
                 failures = 0
+                run_id = (result or {}).get("run_id", "")
+                prog.record(live, dt, gained, unit_step_times(args.label, run_id, ids) if run_id else None)
                 print(f"  [PASS] {title} in {dt:.1f}s")
-            else:
-                failures += 1
-                print(f"  [FAIL] {failure_reason(newest_result(run_label), proc.returncode)} "
-                      f"(attempt {failures}/{args.max_retries})")
-                if failures >= args.max_retries:
-                    print(f"  [DROP] pack {p_idx} failed {failures} consecutive runs; its units stay incomplete.")
-                    prog.drop(live)
-                    break
-                time.sleep(3)
+                continue
+            prog.record(live, dt, gained)
+            err = step_error(run_label)
+            reason = failure_reason(result, proc.returncode) + (f" -- {err}" if err else "")
+            if err and OVERRUN_MARK in err and len(live) > 1:
+                # Deterministic: the same pack overruns again. Split it instead of retrying.
+                first, second = split_pack(live, steps)
+                packs[p_idx - 1:p_idx] = [first, second]
+                pack = first
+                print(f"  [SPLIT] {reason}\n          continuing as packs of "
+                      f"{len(first)} + {len(second)} unit(s)")
+                continue
+            failures += 1
+            print(f"  [FAIL] {reason} (attempt {failures}/{args.max_retries})")
+            if failures >= args.max_retries:
+                print(f"  [DROP] pack {p_idx} failed {failures} consecutive runs; its units stay incomplete.")
+                prog.drop(live)
+                break
+            time.sleep(3)
 
     print(f"\n{prog.line()}")
     print(f"\n[REPORT] Compiling battery summary for '{args.label}'...")

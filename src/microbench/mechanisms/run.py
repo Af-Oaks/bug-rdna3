@@ -154,6 +154,19 @@ def variant_spv(session: Session, kernel: str, defines: dict[str, int], target_e
     return spv
 
 
+_HASHES: dict[tuple, str] = {}
+
+
+def _sha256_stat_cached(path: Path) -> str:
+    """sha256 of a file, cached per process on (path, inode, size, mtime): the 123 MB
+    driver library cost 65 ms per dispatch, inside quiet steps."""
+    st = path.stat()
+    key = (str(path.resolve()), st.st_ino, st.st_size, st.st_mtime_ns)
+    if key not in _HASHES:
+        _HASHES[key] = provenance.sha256_file(path)
+    return _HASHES[key]
+
+
 def _driver_identity(env: dict[str, str]) -> dict[str, str]:
     files: dict[str, str] = {}
     for entry in filter(None, env.get("VK_ICD_FILENAMES", "").split(":")):
@@ -164,7 +177,7 @@ def _driver_identity(env: dict[str, str]) -> dict[str, str]:
         library = Path(json.loads(icd.read_text(encoding="utf-8"))["ICD"]["library_path"])
         if not library.is_absolute():
             library = icd.parent / library
-        files[str(library)] = provenance.sha256_file(library)
+        files[str(library)] = _sha256_stat_cached(library)
     if not files:
         raise MechanismsError("mechanisms requires an explicitly identifiable ICD")
     return files

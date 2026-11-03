@@ -8,8 +8,10 @@ Both are validated against src/core/schemas/*.schema.json on every save().
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -80,6 +82,8 @@ class Session:
     steps: list[dict[str, Any]] = field(default_factory=list)
     notes: list[dict[str, Any]] = field(default_factory=list)
     artifacts: list[dict[str, Any]] = field(default_factory=list)
+    _deferred: int = field(default=0, init=False, repr=False, compare=False)
+    _dirty: bool = field(default=False, init=False, repr=False, compare=False)
 
     # -- paths --------------------------------------------------------
     @property
@@ -198,6 +202,9 @@ class Session:
         }
 
     def save(self) -> None:
+        if self._deferred:
+            self._dirty = True
+            return
         manifest = self.to_manifest()
         jsonschema.validate(manifest, _load_schema("session_manifest.schema.json"))
         util.write_json(self.manifest_path, manifest)
@@ -205,6 +212,23 @@ class Session:
         registry = self.to_registry()
         jsonschema.validate(registry, _load_schema("artifact_registry.schema.json"))
         util.write_json(self.registry_path, registry)
+
+    @contextlib.contextmanager
+    def deferred_saves(self) -> Iterator[Session]:
+        """Hold every save() until the block exits, then save once (also on error).
+
+        Each save rewrites and validates both files, O(artifacts): quiet_core01_max
+        reached 6,949 artifacts (0.29 s per save, ~7 saves per runner dispatch), so its
+        quiet steps grew 0.2 s per run and outran their plan. Timed loops record inside
+        this block."""
+        self._deferred += 1
+        try:
+            yield self
+        finally:
+            self._deferred -= 1
+            if not self._deferred and self._dirty:
+                self._dirty = False
+                self.save()
 
     # -- mutation ----------------------------------------------------------
     def record_step(self, name: str, argv: list[str], returncode: int | None, **extra: Any) -> None:
