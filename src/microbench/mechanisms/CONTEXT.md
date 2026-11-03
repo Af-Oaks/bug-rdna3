@@ -147,7 +147,9 @@ subgroups per SIMD); it raised the eligible battery from 73 to 75 units. MB-037u
 (`kernel_fp16_chains_unrolled.comp`, 2026-11-03) amortizes MB-037's loop with exact
 `+= step; -= step` pairs on top of the 4 net adds per pass (frozen gate: 120 scalar FP16
 add/sub per pass), and MB-036u (`kernel_fp32_chains_unrolled.comp`) does the same for
-MB-036 with 32 vec2 adds per pass (gate: 64 FP32 adds); the eligible battery is now 79 units.
+MB-036 with 32 vec2 adds per pass (gate: 64 FP32 adds); MB-052 (2026-11-03) reuses MB-028's checked kernel with paired power-of-two/odd lane
+strides (16/17 ... 128/129) to separate set/channel alignment from line count; the
+eligible battery is now 81 units.
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a

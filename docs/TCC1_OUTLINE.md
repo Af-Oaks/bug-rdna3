@@ -57,13 +57,15 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   oracles; quiet runs with the desktop detached, clocks held at `max` (top DPM level) and
   verified from in-window gpu_metrics samples, 10 valid runs per unit with a palindromic A/A.
   [GPU_CLOCKS](../.rules/GPU_CLOCKS.md), [quiet-run plan](plans/GPU_QUIET_RUN_AND_CLOCKS.md).
-- **Battery validity** (`pilot`, `open`): b01–b17 produced exploratory readings for all 79 eligible units, 50/50
+- **Battery validity** (`pilot`, `open`): b01–b18 produced exploratory readings for all 81 eligible units, 50/50
   or 20/20 valid runs each and retained-run integrity audits passing. b03 needed a
   third label (`qf01_b03_retry02`): the first lost console isolation and the second
   was refused while a desktop editor held the GPU; the client list was never
   relaxed. A per-value A/A correction reclassifies one b02 reading as within noise.
   The runner reports plan refusals as incomplete and runs a root-visible preflight
-  before rehearsals. Four cells remain unresolved under the noise gates (MB-030, MB-027.low). Four
+  before rehearsals. Four cells remain unresolved under the noise gates (MB-030, MB-027.low); their noise sources
+  are diagnosed (one clock-not-held, two bistable workloads, one block shift), and a per-cell
+  clock audit now complements the step-level clock gate. Four
   ladders were found to time something else than their question (MB-036, MB-037, MB-039
   loop-bound; MB-020 compiles identically) and got loop-amortized replacements or a null record. Each batch's
   static claims come from untimed audits whose code hashes match the timed plan.
@@ -110,8 +112,9 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   results too: three memory qualifiers compile to identical stores (MB-020). ACO's
   scheduler undoes a hand-filled TransUse gap (MB-024b); descriptor-heap footprint, not
   code, sets MB-025's cost (2.3–2.4× at 65,536, low occupancy; pipelining recovers
-  ≤22%). Memory-pattern ladders show reproducible but unexplained reversals (MB-030,
-  MB-032 64 KiB, MB-033 1 MiB), recorded as observations with static code checks. Changed work
+  ≤22%). Memory-pattern ladders show reproducible reversals (MB-030, MB-032 64 KiB, MB-033
+  1 MiB); MB-052 shows that power-of-two lane spacing alone costs up to 2.2× at full
+  occupancy (odd neighbour 0.45–0.83×), so aligned addresses explain the stride peaks. Changed work
   and resource demand limit causal attribution; clocked-twin qualification and
   replication remain open. [b07](findings/rdna3-behavior/INCREMENTS.md#qf01_b07--lane-mask-remedies-and-transuse-placement-max-2026-11-03),
   [b03](findings/rdna3-behavior/INCREMENTS.md#qf01_b03_retry02--b03-completed-max-2026-11-03),
@@ -148,6 +151,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
+- 2026-11-03: noise sources of the unresolved cells; per-cell clock audit; MB-052 alignment result (b18).
 - 2026-11-03: b13–b17 recorded; battery complete (79 units); MB-049v VOPD result; figure candidate.
 - 2026-11-03: b08–b12 recorded (MB-036u/MB-037u added, memory-pattern reversals).
 - 2026-11-03: b05–b07 recorded (instruction cache, lane-mask remedies, MB-020 null).

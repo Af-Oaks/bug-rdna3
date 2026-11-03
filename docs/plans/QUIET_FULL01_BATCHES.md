@@ -43,6 +43,7 @@ Analyses: `docs/findings/rdna3-behavior/INCREMENTS.md` (`qf01_bNN` sections).
 | b15 | MB-051.full, MB-051.low, MB-050.full, MB-050.low | 40/40 valid (frozen protocol), integrity checked; wave-size gap only at MB-050 LOADS 8 full (0.91), absent in MB-051 |
 | b16 | MB-049v.low, MB-049v.full, MB-036u.low | 30/30 valid, integrity checked; novopd reproduces the whole wave64 gap at low occupancy (VOPD); MB-036u.low 1.97–2.49× |
 | b17 | MB-036u.full, MB-037u.fp16_full, MB-037u.fp16_low | 30/30 valid, integrity checked; chains hidden at full (1.03–1.04×), FP16 exposed at low (1.49–1.70×, short dispatch) |
+| b18 | MB-052.stride_full, MB-052.stride_low | 40/40 valid, integrity and per-cell clocks checked; odd lane spacing 0.45–0.83× power-of-two at full occupancy (alignment) |
 
 ## Frozen b15 comparison
 
@@ -60,12 +61,17 @@ so this is not an isolated scalar-load cost. The static whole-listing density
 analogy is descriptive, not a game-workload or dynamic-instruction match. Clocked
 twins remain unqualified, so this batch is exploratory.
 
-## Status after b17 (2026-11-03)
+## Status after b18 (2026-11-03)
 
-All 79 eligible units have 10 valid `max` runs (b01–b17; b03 as `qf01_b03_retry02`).
-Unresolved cells under the frozen noise gates: MB-030.full RANGE 0, MB-030.low RANGE 8
-wave32, MB-027.low STRIDE 8 and 64. Open follow-ups, none designed yet:
-- a dedicated address-pattern ladder for MB-030/MB-032 64 KiB/MB-033 1 MiB reversals;
+All 81 eligible units have 10 valid `max` runs (b01–b18; b03 as `qf01_b03_retry02`).
+Unresolved cells, noise sources diagnosed ([record](../findings/rdna3-behavior/INCREMENTS.md#qf01-unresolved-cells--noise-sources-and-a-per-cell-clock-audit-2026-11-03)):
+MB-030.full RANGE 0 (clock not held), MB-030.low RANGE 8 wave32 and MB-027.low STRIDE 64
+(bistable workload), MB-027.low STRIDE 8 (block-order shift, source unknown). MB-052 (b18)
+shows power-of-two lane alignment drives the full-occupancy stride costs. Open follow-ups:
+- separate which structure the aligned addresses conflict in (L0/L1 sets, L2 channels,
+  DRAM banks), e.g. spacings that are odd multiples of 64/128/256 B;
+- per-cell clock: 43 full-occupancy cells read low in 26–48% of sampled repetitions
+  (`scripts/audit_qf01_cell_clocks.py`); check whether that is telemetry lag;
 - a two-wave wave64 LDS control (needs `LOCAL_SIZE` != 64 in the runner) for MB-015;
 - a policy-changing store for MB-020 (qualifiers emit identical code);
 - the wave64 lane-mask cost that survives removal of all depctr waits (MB-023b);

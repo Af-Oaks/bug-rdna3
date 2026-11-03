@@ -5537,3 +5537,90 @@ chains are exposed only at low occupancy (1.5–2.5×) and hidden at full
 
 Gates: identity, coverage (30/30), execution and clock PASS; interpretation
 exploratory.
+
+## qf01 unresolved cells — noise sources and a per-cell clock audit (2026-11-03)
+
+GPU_CLOCKS keeps a case `unresolved` until its noise source is found; a rerun to
+obtain a pass is not allowed. The four cells were diagnosed from their retained
+per-repetition rows (time, in-window telemetry), without new measurements:
+- **MB-030.low RANGE 8 (wave32) and MB-027.low STRIDE 64 (both slots): the
+  workload is bistable at a held clock.** Repetitions jump between a ceiling of
+  36.6–36.7 ms and 28.7–34 ms inside one block, with the late-window clock at
+  2,288–2,302 MHz, activity 89–100% and 59–63 °C; in MB-030 the wave64 slot of
+  the same blocks stays within 0.05% (18.23–18.31 ms). The ceiling equals the
+  volatile MB-031 level (36.6–37.1 ms), i.e. the slow state behaves like every
+  read missing. The noise is in the case, not the instrument. Both remain
+  unresolved as point estimates and are reported as ranges; both have a 1 KiB
+  power-of-two lane spacing (MB-030: `gid·64` uvec4; MB-027: STRIDE 64), which is
+  what MB-052 tests.
+- **MB-027.low STRIDE 8 (wave32): a block-order shift.** Block 1 is 0.3–3.8%
+  slower than block 0 in 9 of 10 runs at a held clock (2,243–2,274 MHz); this cell
+  runs at the battery's highest power (128–139 W). Source not identified; it
+  stays unresolved.
+- **MB-030.full RANGE 0 (wave64): the clock was not held for this cell.** Median
+  late-window clock 2,141 MHz (floor 2,222.6 = 0.98 × 2,268), minimum 1,837 MHz,
+  GPU activity 60%, per-repetition CV 3.34%. RANGE 0 issues one probe read per
+  pass to a line every 16,384th invocation shares; the shader engine idles and
+  firmware lowers gfxclk although the step passed `clock: ok`. Unresolved; a
+  rerun would reproduce it.
+
+**Per-cell clock audit** (`scripts/audit_qf01_cell_clocks.py`, new; manifest
+`data/microbench/mechanisms/quiet/audits/cell_clocks_20261103.json`, 1,597 hashed
+inputs, all 635 cells of b01–b17): a cell is flagged when its median late-window
+clock is below the 2% floor or more than 25% of its sampled repetitions are.
+**4 cells** have a median below the floor: MB-030.full RANGE 0 wave64 (2,141),
+MB-031.full RANGE 8 wave64 (2,146), MB-030.full RANGE 2 wave32 (2,219.5) and
+MB-036u.full SERIAL 0 wave64 (2,222, at the floor). Their absolute times and their
+ratios against held-clock cells are clock-unverified. **43 further cells**, all
+full-occupancy cases (21 units), keep a held median (2,219–2,292 MHz) but 26–48%
+of their sampled repetitions read 2,110–2,220 MHz. Because the firmware table lags
+5–7 ms and 20–45% of their repetitions have no late sample at all, this may be
+partly a sampling artifact; it is recorded as a limitation of full-case absolute
+times (slot ratios within the same blocks share it) and the step-level `clock: ok`
+gate is not changed by this audit. Single low repetitions elsewhere are counted,
+not flagged.
+
+**MB-052 (new ladder, static audit passed):** MB-028's unchanged checked kernel at
+STRIDE 16/17, 32/33, 64/65, 128/129 (256 B to 2 KiB lane spacing, power of two vs
++16 B), stride_full and stride_low, stock and stock-wave32. An odd stride is a
+bijection modulo the power-of-two count, so each pair touches the same lines with
+one line per lane; only set/channel alignment differs. Static audit
+`static_MB-052_20261103` (session `20261103-120542_microbench_mb052-static-audit`):
+exact outputs; every pair from 32/33 up has the same structure (130/120
+instructions, one clause, 4 loads), STRIDE 16 two instructions fewer (shift).
+Timed as qf01_b18.
+
+## qf01_b18 — MB-052: power-of-two lane spacing is the full-occupancy memory cost (`max`, 2026-11-03)
+
+Units MB-052.stride_full, MB-052.stride_low: **40/40 unit-runs valid on the first
+attempt**, every step `clock: ok`; retained-run audit passes
+(`qf01_b18/report_integrity01/`); the per-cell clock audit flags **0 of 32** cells;
+timed hashes equal the static audit's (16/16 per unit). CV 0.01–0.29%; every
+per-value A/A inside [0.98, 1.02]. Ratios below are odd/power-of-two time, the
+median of per-run paired ratios with a 2,000-resample whole-run bootstrap (seed 42).
+| case, slot | 17/16 (256 B) | 33/32 (512 B) | 65/64 (1 KiB) | 129/128 (2 KiB) |
+|---|---|---|---|---|
+| full, wave32 | **0.542** [0.541, 0.544] | **0.674** [0.673, 0.674] | **0.778** [0.777, 0.779] | **0.828** [0.826, 0.830] |
+| full, wave64 | **0.454** [0.453, 0.454] | **0.666** [0.665, 0.667] | **0.759** [0.758, 0.759] | **0.722** [0.722, 0.724] |
+| low, wave32 | 1.023 [1.023, 1.023] | 1.002 | 0.876 [0.875, 0.876] | 1.256 [1.254, 1.257] |
+| low, wave64 | 0.861 [0.861, 0.862] | 0.864 [0.863, 0.865] | 0.807 [0.805, 0.807] | 1.202 [1.200, 1.203] |
+- **At full occupancy, adding 16 B to a power-of-two lane spacing removes 17–55%
+  of the time** at the same footprint, line count and instruction structure. The
+  MB-028/029 "stride-16 peak" (b01/b13) disappears: STRIDE 17 is the fastest
+  value (2.35–3.03 ms vs 5.17–5.58 ms at 16). So the full-occupancy stride shape
+  is set/channel **alignment**, not the number of lines a wave touches. Which
+  structure conflicts (L0/L1 sets, L2 channels, DRAM banks) is not separated here.
+- At low occupancy the alignment effect is smaller and wave-size dependent
+  (wave64 0.81–0.86× up to 1 KiB; wave32 ≈1.0 at 256/512 B, 0.88 at 1 KiB), and at
+  2 KiB the odd spacing is **slower** (1.20–1.26×); candidate (not tested): with
+  few waves, a 2 KiB+16 B spacing spreads a wave over more DRAM pages or rows.
+- **Implication for the unresolved and reversed cases:** MB-030 (lanes 1 KiB
+  apart), MB-027 STRIDE 64 (1 KiB) and the MB-028/029 peaks all use power-of-two
+  lane spacings, which this ladder shows cost up to 2.2× at full occupancy by
+  alignment alone. Their reversals and bistability are consistent with conflict
+  behaviour of aligned addresses; they remain unresolved as point estimates, and
+  any future ladder with lane-indexed addresses should avoid power-of-two
+  spacings unless alignment is the variable.
+
+Gates: identity, coverage (40/40), execution, clock (step and per cell) PASS;
+interpretation exploratory (single battery, no clocked twin).
