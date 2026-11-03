@@ -10,7 +10,11 @@
 // Binding 2 is the zero probe (16 << probe_log2 bytes, small: scalar-cache resident). Each
 // pass adds input.zw eight times and LOADS probe words read at a dynamically uniform index:
 //   MODE 0: the index varies per pass (loads stay in the loop: s_buffer_load + lgkm waits)
-//   MODE 1: the index is fixed for the dispatch (loop-invariant; LICM may hoist: control)
+//   MODE 1: the index is fixed for the dispatch. RADV does not hoist it (static audit
+//           2026-11-02: the same 19 scalar loads in the loop at LOADS 16), so this separates
+//           the per-pass index arithmetic, not the loads
+//   MODE 2: the remedy by hand: the LOADS words are loaded once before the loop and the
+//           same additions reuse them every pass (no scalar load in the loop)
 // Every probe word is +0.0, so the output is the closed form for any LOADS.
 #version 450
 #if !defined(LOADS) || !defined(MODE)
@@ -26,7 +30,11 @@ layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
 #else
 #define IDX(pass, j) (((pass) * 40503u + (j) * 977u + pc.iterations) & 255u)
 #endif
+#if MODE == 2
+#define L1(j) sum += pre[j];
+#else
 #define L1(j) sum += probe.data[IDX(pass, j)].xy;
+#endif
 #define L2(j) L1(j) L1((j) + 1u)
 #define L4(j) L2(j) L2((j) + 2u)
 #define L8(j) L4(j) L4((j) + 4u)
@@ -51,6 +59,10 @@ void main() {
     if (gid >= pc.count) return;
     vec4 input_value = src.data[gid];
     precise vec2 sum = input_value.xy;
+#if MODE == 2
+    vec2 pre[LOADS];
+    for (uint j = 0u; j < uint(LOADS); ++j) pre[j] = probe.data[IDX(0u, j)].xy;
+#endif
     for (uint i = 0; i < pc.iterations; i += 8u) {
         uint pass = i >> 3;
         LOADS_BODY

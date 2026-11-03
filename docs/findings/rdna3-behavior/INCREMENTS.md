@@ -4612,5 +4612,16 @@ one best title against three worst; a contrast to probe, not a law.
   Cyberpunk 0.1%. Read VGPRs, subgroups per SIMD, spilled VGPRs and scratch per value.
 - Middle titles (Control 0.965, Metro Exodus 0.99 of the source average) sit between the two
   ends on these features; the ladders' intermediate values cover that range.
-Open: device static audit (scalar vs vector loads in MB-048; where MB-049 starts to spill),
-then a quiet battery batch.
+**Static audit on the device (2026-11-02, untimed, session
+`20261102-232518_microbench_static-corpus-ladders`; exact outputs validated, negative controls
+caught):**
+- MB-048: LOADS 1/2/4/8/16 emit 1/2/4/8/16 `s_buffer_load_b64` in the loop body (16 counted in
+  block BB4 at LOADS 16, wave32), 4 static waits at every value, VGPRs 12 (w64) / 24 (w32).
+- MB-048b was set up wrong as a hoisting control: RADV keeps the dispatch-fixed loads in the
+  loop (the same 19 scalar loads as MB-048 at LOADS 16). It is kept as an index-arithmetic
+  control, and **MB-048c** (MODE 2: the words loaded once before the loop, the same additions
+  reused) is the hoisting remedy: all 16 loads in the pre-loop block, none in the loop.
+- MB-049: VGPRs 24/48/72/144/256 for LIVE 8/16/32/64/128; wave64 occupancy 32/32/20/10/4
+  subgroups per SIMD (wave32 16/16/16/10/5); at LIVE 128 the register file is full and static
+  waits jump from 4 to 266 (scratch spill traffic).
+Next: a quiet battery batch with these units.
