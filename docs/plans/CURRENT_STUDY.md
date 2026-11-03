@@ -1,9 +1,14 @@
+> Scoped plan reference. Execute only the next increment selected in [currentResearch](../currentResearch.md); [the September 8 review](../findings/review-2026-09-08/FINDINGS.md) overrides earlier readiness/completion claims.
+
 # Plan C — current wave-policy and VOPD study
 
+Preserved technical packet. For the parallel campaign, launch
+[P1](parallel/CURRENT_RESEARCH.md); its scope and campaign contract govern dispatch.
+
 Status: ready to delegate **C1 only** within I-001. C2–C4 are conditional future
-increments. Read the [dispatch contract](../AGENT_RESEARCH_PLANS.md) and include
+increments. Read the [dispatch contract](../../.rules/COLLABORATION.md) and include
 it with each assignment. Every assignment writes the
-[findings report](../AGENT_FINDINGS_TEMPLATE.md).
+[findings report](../../.rules/REPORTING.md).
 
 ## Goal and acceptance
 
@@ -186,7 +191,7 @@ or skill creation. Document required-but-unbuilt tools if a prerequisite fails.
 case/oracle/instrument gates pass. Consult C3's actual CLI; the legacy harness
 invocation alone does not implement this protocol.
 **Relevant code:** validated compute path, `src/analysis/`, experiment definition
-and session/result owners; [METHODOLOGY](../METHODOLOGY.md) and [METRICS](../METRICS.md).
+and session/result owners; [METHODOLOGY](../../.rules/METHODOLOGY.md) and [METRICS](../../.rules/METRICS.md).
 
 1. FREEZE the primary t(B)/t(C) endpoint and secondary t(B)/t(A), two useful-work
    budgets, case/control geometry, warmup, repetitions, output tolerances,

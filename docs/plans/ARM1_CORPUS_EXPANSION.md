@@ -1,9 +1,14 @@
+> Scoped plan reference. Execute only the next increment selected in [currentResearch](../currentResearch.md); [the September 8 review](../findings/review-2026-09-08/FINDINGS.md) overrides earlier readiness/completion claims.
+
 # Plan P — ARM1 production-corpus expansion
 
+Preserved follow-up packet, not a parallel launch target. The independent
+backlog plans are [A1-11](parallel/DELAY_HINTS.md) and [A1-14](parallel/LLVM_COVERAGE.md).
+
 Status: **DEFERRED**. Proposed second packet under the provisional scope in the
-[dispatch guide](../AGENT_RESEARCH_PLANS.md). No new route is selected by this
+[dispatch guide](../../.rules/COLLABORATION.md). No new route is selected by this
 document. Use that guide's common contract and
-[findings template](../AGENT_FINDINGS_TEMPLATE.md) for every assignment.
+[findings template](../../.rules/REPORTING.md) for every assignment.
 
 ## Goal and activation
 

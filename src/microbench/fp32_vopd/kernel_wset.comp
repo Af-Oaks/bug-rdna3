@@ -1,0 +1,38 @@
+// fp32_vopd working-set sweep (exploratory; `tcc microbench fp32-vopd --mode cache-sweep`).
+//
+// Why: on gfx1101 no cache-hit counter of the pinned or patched RADV passes a
+// known-answer test (MB-007), so cache behavior is read from time instead. Each
+// iteration loads one vec4 from a zero-filled probe buffer of 16 << WSET_LOG2
+// bytes, at a pseudo-random element inside that working set. The next address
+// adds the bits of the value just loaded (always 0), so each load waits for the
+// previous one: with one wave per SIMD the time per iteration is the load
+// latency of whichever level holds the working set (L0, GL1, L2, MALL, VRAM),
+// and with many waves it is that level's throughput for this access pattern.
+//
+// The arithmetic is kernel.comp's plus the loaded +0.0, which is exact, so the
+// unchanged oracle still checks every output. A probe that was not zero-filled
+// makes the outputs wrong and fails the run instead of skewing it.
+#version 450
+#ifndef WSET_LOG2
+#error "WSET_LOG2 (log2 of the working set in vec4 elements) must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly buffer Probe { vec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint MASK = (1u << WSET_LOG2) - 1u;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint state = gid * 2654435761u + 1u;
+    for (uint i = 0; i < pc.iterations; ++i) {
+        state = state * 1664525u + 1013904223u;
+        vec4 p = probe.data[(state >> 7) & MASK];
+        state += floatBitsToUint(p.w);
+        sum = sum + input_value.zw + p.xy;
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

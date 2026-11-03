@@ -41,3 +41,11 @@ cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"
 id = "workshop_fps_benchmark"
 kind = "benchmark"
 protocol_doc = "docs/scenes/cs2_workshop_fps_benchmark.md"
+
+[capture]
+# 2026-10-25: VAC. Capture only offline: -insecure starts CS2 without VAC (local
+# server with bots / an offline map). Never record on a VAC-secured server.
+policy = "offline"
+anticheat = "VAC"
+args = ["-insecure"]
+note = "launched with -insecure: play a local map with bots, never join a VAC server"

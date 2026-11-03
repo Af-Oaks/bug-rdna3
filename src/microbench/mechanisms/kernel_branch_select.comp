@@ -1,0 +1,63 @@
+// MB-047: source branch vs select with an independently checked predicate.
+#version 450
+#if !defined(MODE) || (MODE != 0 && MODE != 1)
+#error "MODE must be 0 (branch) or 1 (select)"
+#endif
+#if !defined(PATTERN) || PATTERN < 0 || PATTERN > 2
+#error "PATTERN must be 0, 1 or 2"
+#endif
+#ifndef FAULT
+#define FAULT 0
+#endif
+#if FAULT != 0 && FAULT != 1
+#error "FAULT must be 0 or 1"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define A sum = fma(sum, one, input_value.zw);
+#define B sum = fma(sum, one_b, input_value.zw);
+#define C sum = fma(sum, selected, input_value.zw);
+#define A4 A A A A
+#define B4 B B B B
+#define C4 C C C C
+
+bool predicate(uint lid) {
+#if PATTERN == 0
+    return lid > 64u;
+#elif PATTERN == 1
+    return (lid & 1u) != 0u;
+#else
+    return lid >= 32u;
+#endif
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    uint lid = gl_LocalInvocationID.x;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    precise float marker = 0.0;
+    uint opaque = pc.iterations >> 31;
+    vec2 one = vec2(uintBitsToFloat(0x3f800000u + opaque));
+    vec2 one_b = vec2(uintBitsToFloat(0x3f800000u + (pc.count >> 31)));
+    for (uint i = 0u; i < pc.iterations; i += 16u) {
+        bool side = predicate(lid ^ (i & opaque));
+#if FAULT == 1
+        side = !side;
+#endif
+#if MODE == 0
+        if (side) { B4 B4 B4 B4 marker += 1.0; }
+        else { A4 A4 A4 A4 }
+#else
+        vec2 selected = side ? one_b : one;
+        marker += side ? 1.0 : 0.0;
+        C4 C4 C4 C4
+#endif
+    }
+    float expected_marker = predicate(lid) ? float(pc.iterations >> 4) : 0.0;
+    sum += vec2(marker - expected_marker);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

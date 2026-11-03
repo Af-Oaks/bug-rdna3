@@ -1,0 +1,37 @@
+From: Agent P3 <antigravity@deepmind.internal>
+Date: Mon, 7 Sep 2026 23:40:00 -0300
+Subject: [PATCH] fix(analysis/stats): prevent numeric coercion of pipeline hash identifiers
+
+In `src/analysis/stats.py`, `_coerce(raw_value)` was applied uniformly to all
+columns in `load_stats_csv`. When a 16-character hexadecimal hash contains
+only decimal digits and the character 'e' (e.g. `83430875235e9742`), `int()`
+raises `ValueError` but `float()` interprets it as scientific notation.
+For exponents > 308, IEEE 754 float conversion overflows to `float('inf')`.
+When written out to `stats.<label>.csv`, this permanently clobbered the
+pipeline hash key to literal `"inf"` (as observed in `stats.solcesto.stock.csv`
+lines 202-203).
+
+Fix this by skipping numeric coercion for `pipeline_hash` and
+`driver_pipeline_hash`, preserving them as exact string identifiers.
+---
+ src/analysis/stats.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/analysis/stats.py b/src/analysis/stats.py
+index 45a0b98..601b392 100644
+--- a/src/analysis/stats.py
++++ b/src/analysis/stats.py
+@@ -150,7 +150,10 @@ def load_stats_csv(csv_path: Path, driver: str,
+             # rather than raising -- and the trailing columns are the ACO
+             # counters (VALU/VOPD/Inverse Throughput) this thesis reads.
+             for col_name, field, raw_value in zip(header, fields, raw_row, strict=True):
+-                value = _coerce(raw_value)
++                if field in ("pipeline_hash", "driver_pipeline_hash"):
++                    value = str(raw_value).strip()
++                else:
++                    value = _coerce(raw_value)
+                 if field:
+                     row[field] = value
+                 else:
+-- 
+2.43.0

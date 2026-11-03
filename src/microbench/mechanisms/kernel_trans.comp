@@ -1,0 +1,49 @@
+// MB-016 transcendental dependency chains and the waits around them.
+//
+// Why: 3% of the replayed AC6 instructions are transcendental, in pipelines that
+// take half of the frame's commands, and ACO emits no TRANS_DEP delay hint at all
+// (MODEL BH-005). MB-009 timed transcendental throughput; this times the
+// dependency. exp2(t * zero) is exactly 1.0 and depends on the previous t.
+//   MODE 0: one chain, each exp2 consumed by the next (latency-bound)
+//   MODE 1: four independent chains interleaved (latency hidden by ILP)
+//   MODE 2: one chain whose result an FP32 op consumes at once (VALU_TRANS_USE)
+// Each step adds zw exactly once (zw * 1.0).
+#version 450
+#ifndef MODE
+#error "MODE must be 0, 1 or 2"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if MODE == 0
+#define STEP t0 = exp2(t0 * zero); sum = fma(input_value.zw, vec2(t0), sum);
+#define STEPS STEP STEP STEP STEP STEP STEP STEP STEP
+#elif MODE == 1
+#define STEPS t0 = exp2(t0 * zero); t1 = exp2(t1 * zero); t2 = exp2(t2 * zero); t3 = exp2(t3 * zero); \
+    sum = fma(input_value.zw, vec2(t0), sum); sum = fma(input_value.zw, vec2(t1), sum); \
+    sum = fma(input_value.zw, vec2(t2), sum); sum = fma(input_value.zw, vec2(t3), sum); \
+    t0 = exp2(t0 * zero); t1 = exp2(t1 * zero); t2 = exp2(t2 * zero); t3 = exp2(t3 * zero); \
+    sum = fma(input_value.zw, vec2(t0), sum); sum = fma(input_value.zw, vec2(t1), sum); \
+    sum = fma(input_value.zw, vec2(t2), sum); sum = fma(input_value.zw, vec2(t3), sum);
+#elif MODE == 2
+#define STEP t0 = exp2(t0 * zero) * one; sum = fma(input_value.zw, vec2(t0), sum);
+#define STEPS STEP STEP STEP STEP STEP STEP STEP STEP
+#else
+#error "MODE must be 0, 1 or 2"
+#endif
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint opaque = pc.iterations >> 31;
+    float zero = uintBitsToFloat(opaque);
+    float one = uintBitsToFloat(0x3f800000u + opaque);
+    precise float t0 = one, t1 = one, t2 = one, t3 = one;
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        STEPS
+    }
+    sum = sum + vec2((t1 + t2 + t3) * zero);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

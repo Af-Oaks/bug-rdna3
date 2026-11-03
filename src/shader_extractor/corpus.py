@@ -18,7 +18,8 @@ Verified against real data:
 The catch, and the reason this module is more than a shell script
 -----------------------------------------------------------------
 Merging destroys the distinction the evidence chain rests on: `run_recorded`
-(steamapprun_* -- pipelines THIS machine compiled) versus `steam_precache`
+(steamapp_pipeline_cache.foz and raw steamapprun_pipeline_cache.<hex>.<n>.foz
+recordings -- pipelines THIS machine compiled; see collect.classify) versus `steam_precache`
 (possibly downloaded from Steam's community cache). After the merge there is no
 file boundary left to tell them apart.
 
@@ -199,6 +200,34 @@ def build(slug: str, root: Path | None = None, foz_root: Path | None = None,
         counts=index["counts"],
         best_single={"graphics": best},
     )
+
+
+def reindex(slug: str, root: Path | None = None, foz_root: Path | None = None) -> dict:
+    """Recompute the provenance index of a built corpus without re-merging it.
+
+    The merged database does not depend on provenance, only the index does, so a
+    change to `collect.classify` needs this, not a 30 GB rebuild. Refuses when the
+    archived sources no longer match the ones the corpus was built from.
+    Returns {tag: (old run_recorded count, new)}.
+    """
+    out_index = corpus_index(slug, root)
+    payload = load_index(slug, root)
+    if payload is None:
+        raise CorpusError(f"{slug}: no corpus index at {out_index}; build it first")
+    sources = _source_files(slug, foz_root)
+    built_from = {s["name"]: s["size"] for s in payload.get("sources", [])}
+    now = {p.name: p.stat().st_size for p in sources}
+    if built_from != now:
+        raise CorpusError(f"{slug}: archived sources changed since the corpus was built; "
+                          "rebuild it instead of reindexing")
+    old = {name: c.get("run_recorded", 0) for name, c in payload.get("counts", {}).items()}
+    index = build_index(sources)
+    payload.update(index)
+    for entry in payload.get("sources", []):
+        entry["kind"] = collect.classify(Path(entry["name"]))
+    payload["reindexed_at"] = datetime.now(UTC).replace(microsecond=0).isoformat()
+    util.write_json(out_index, payload)
+    return {name: (old.get(name, 0), c["run_recorded"]) for name, c in index["counts"].items()}
 
 
 def load_index(slug: str, root: Path | None = None) -> dict | None:

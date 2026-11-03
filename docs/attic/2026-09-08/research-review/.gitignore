@@ -1,0 +1,82 @@
+#AI
+.claude/*
+# ...but the project's own skills are hand-written procedure, not agent scratch.
+# They encode the capture and experiment protocols and must survive a clean
+# checkout. (Added 2026-09-02; same class of loss as bin/tcc-launch.sh.)
+!.claude/skills/
+# ...but not the ai-memory skills: those are installed and refreshed by an
+# external MCP server, so tracking them would produce churn nobody authored.
+.claude/skills/ai-memory-*/
+.agents
+.ruff_cache/
+.venv
+.vscode
+.github/
+docs/preprojeto/
+docs/faculdade/
+Apresentacao*
+Apresentacao.drawio.backup2-1105
+Apresentacao.drawio
+_attic/
+# Big local data: sessions, foz caches, archives, shaderlab outputs
+data/*
+# ...but results ARE the evidence of record and must be versioned. Re-running an
+# experiment writes a new run_id; nothing is ever overwritten. See
+# docs/RESEARCH_CONTINUATION.md R7. (Added 2026-09-02.)
+!data/results/
+!data/ledger/
+
+# Prebuilt binaries (RGA tarball, GravityMark, etc.)
+tools/
+
+# Vendored source clones (mesa, Fossilize)
+lib/
+
+# Build outputs and isolated installs (mesa, fossilize, venv)
+build/
+bin/*
+# ...except the Steam %command% wrapper, which is 115 lines of hand-written,
+# acceptance-tested source implementing half the armed-profile contract -- the
+# half that runs inside pressure-vessel. It was one `rm` from gone.
+# (Added 2026-09-02.)
+!bin/tcc-launch.sh
+
+# Reference PDFs
+pdf_context/
+
+# Armed-profile state lives in ~/.tcc, but ignore any local copy
+.tcc/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+
+# Compiled/intermediate artifacts
+*.spv
+*.asm
+*.o
+shaderlab/harness/tcc-shaderbench
+
+# Stray Fossilize databases outside data/ (scratch conversions, decompression tests)
+/*.foz
+
+# Downloaded archives
+*.tar.xz
+*.tar.gz
+*.zip
+
+# Editor/OS noise
+.DS_Store
+*.swp
+*~
+
+# LaTeX build products inside the docs attic. The .tex and .pdf of each
+# preserved PRE_PROJETO revision are versioned; the intermediates are not.
+docs/attic/**/*.aux
+docs/attic/**/*.log
+docs/attic/**/*.fls
+docs/attic/**/*.fdb_latexmk
+docs/attic/**/*.synctex.gz

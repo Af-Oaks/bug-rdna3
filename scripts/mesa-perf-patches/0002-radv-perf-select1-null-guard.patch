@@ -1,0 +1,12 @@
+--- a/src/amd/vulkan/radv_perfcounter.c	2026-10-25 02:22:10.902774915 -0300
++++ b/src/amd/vulkan/radv_perfcounter.c	2026-10-25 02:22:10.912214839 -0300
+@@ -493,7 +493,8 @@
+                                      G_REG_SEL(selectors[idx]) | regs->select_or);
+    }
+ 
+-   for (idx = 0; idx < regs->num_spm_modules; idx++) {
++   /* GFX11 SQ and SQ_WGP declare SPM modules without select1 registers. */
++   for (idx = 0; regs->select1 && idx < regs->num_spm_modules; idx++) {
+       radeon_set_uconfig_reg_seq(regs->select1[idx], 1);
+       radeon_emit(0);
+    }

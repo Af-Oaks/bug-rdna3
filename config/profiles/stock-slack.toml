@@ -1,0 +1,27 @@
+# A (RADV's default wave policy) compiled by the aco-slack RADV variant (Track A remedy, A5).
+#
+# Added 2026-10-26 for the corpus census of the MB-021 remedy. Same build and patch as
+# stock-wave32-slack (scripts/aco-patches/slack/0001, built by
+# scripts/build_mesa_aco_variant.sh slack): when the chosen wave count would leave fewer
+# than 16 VGPRs spare, ACO gives up one wave. The patch is wave-size independent, so the
+# default (mostly wave64) policy is where a shipped change would act.
+
+[profile]
+name = "stock-slack"
+driver = "stock"
+radv_debug = []
+radv_perftest = []
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+VK_ICD_FILENAMES = "/home/methos/Documents/faculdade/TCC_bug_amd/build/install_aco_slack/share/vulkan/icd.d/radeon_icd.x86_64.json"
+
+[bite]
+baseline = "stock"
+metric = "vgprs"
+change = "differs"
+min_fraction = 0.005
+note = "As stock-wave32-slack: only stages within 16 VGPRs of an allocation step move. 0.5% set 2026-10-26 before any corpus data."

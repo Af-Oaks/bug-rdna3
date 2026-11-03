@@ -1,0 +1,33 @@
+diff --git a/cli/fossilize_replay_linux.hpp b/cli/fossilize_replay_linux.hpp
+index 6fb4c22..fa1209a 100644
+--- a/cli/fossilize_replay_linux.hpp
++++ b/cli/fossilize_replay_linux.hpp
+@@ -121,6 +121,8 @@ struct ProcessProgress
+ 	int compute_progress = -1;
+ 	int graphics_progress = -1;
+ 	int raytracing_progress = -1;
++	// TCC patch 0007: restarts granted to a child that died without reporting progress.
++	unsigned no_progress_restarts = 0u;
+ 
+ 	bool process_once();
+ 	bool process_shutdown(int wstatus);
+@@ -382,6 +384,19 @@ bool ProcessProgress::process_shutdown(int wstatus)
+ 	// We do not know what to do from here, so we just terminate.
+ 	if (graphics_progress < 0 || compute_progress < 0 || raytracing_progress < 0)
+ 	{
++		// TCC patch 0007: a timeout handled on a thread that was not compiling a pipeline
++		// reports no progress, and upstream then abandons the child's whole remaining range
++		// (up to 1/N of the database). Retry the same range a bounded number of times: a
++		// transient death recovers, a deterministic one still gives up after the retries.
++		if (no_progress_restarts < 2u)
++		{
++			no_progress_restarts++;
++			LOGE("Child process %d terminated before we could receive progress. "
++			     "Retrying the same range (attempt %u of 2).\n", wait_pid, no_progress_restarts);
++			if (Global::control_block)
++				Global::control_block->dirty_process_deaths.fetch_add(1, std::memory_order_relaxed);
++			return true;
++		}
+ 		LOGE("Child process %d terminated before we could receive progress. Cannot continue.\n",
+ 		     wait_pid);
+ 		if (Global::control_block)

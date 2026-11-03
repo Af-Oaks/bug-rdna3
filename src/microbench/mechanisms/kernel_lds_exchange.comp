@@ -1,0 +1,36 @@
+// MB-045: synchronized cross-lane exchange and address-sensitive output.
+#version 450
+#if !defined(STRIDE) || STRIDE < 1 || STRIDE > 64
+#error "STRIDE must be in [1,64]"
+#endif
+#ifndef FAULT
+#define FAULT 0
+#endif
+#if FAULT != 0 && FAULT != 1
+#error "FAULT must be 0 or 1"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+shared uint slots[4096];
+
+#define STEP { \
+    slots[lid * STRIDE] = lid + 1u; \
+    barrier(); \
+    uint value = slots[((lid + 1u + FAULT) & 63u) * STRIDE]; \
+    sum = sum + input_value.zw + vec2(float(value) - float(expected)); \
+    barrier(); \
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+    uint expected = ((lid + 1u) & 63u) + 1u;
+    vec4 input_value = gid < pc.count ? src.data[gid] : vec4(0.0);
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+        STEP STEP STEP STEP
+    }
+    if (gid < pc.count) dst.data[gid] = vec4(sum, input_value.zw);
+}

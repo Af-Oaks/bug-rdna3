@@ -1,0 +1,52 @@
+// fp32_vopd unroll ladder (exploratory; `explore.py --unroll U`).
+//
+// kernel.comp with its loop body written out UNROLL times. The additions, their
+// order and their operands are the same, so every output is still the oracle's
+// closed form for `iterations`; only the loop control per addition shrinks by a
+// factor of UNROLL. Run x1 (2026-10-25) showed kernel.comp's loop is 6
+// instructions with 1 VALU, so its timing measures loop control; this ladder
+// moves the bottleneck toward the VALU, where wave32+VOPD and wave64 differ.
+//
+// The body is expanded by the preprocessor, not left to the compiler's loop
+// unroller, so the shape does not depend on a driver heuristic. UNROLL must
+// divide `iterations` (explore.py refuses otherwise). kernel.comp, the frozen
+// specimen, is not built from this file and is unchanged by it.
+#version 450
+#ifndef UNROLL
+#error "UNROLL must be defined (1, 2, 4, 8, 16 or 32)"
+#endif
+#define A1 sum = sum + input_value.zw;
+#define A2 A1 A1
+#define A4 A2 A2
+#define A8 A4 A4
+#define A16 A8 A8
+#define A32 A16 A16
+#if UNROLL == 1
+#define BODY A1
+#elif UNROLL == 2
+#define BODY A2
+#elif UNROLL == 4
+#define BODY A4
+#elif UNROLL == 8
+#define BODY A8
+#elif UNROLL == 16
+#define BODY A16
+#elif UNROLL == 32
+#define BODY A32
+#else
+#error "UNROLL must be 1, 2, 4, 8, 16 or 32"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0; i < pc.iterations; i += UNROLL) {
+        BODY
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

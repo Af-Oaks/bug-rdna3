@@ -1,0 +1,413 @@
+"""Quiet-run battery for this owner's ladders (.rules/GPU_CLOCKS.md, battery.json).
+
+Four entry points, all owner-local:
+
+- `plan` (no root, outside a quiet run): build, compile, signature/work-loop gates,
+  negative controls, exact validation, batch sizing and one *rehearsal* of every unit's
+  step, timed with the exploratory entry point. Freezes batches, repetitions and the
+  reported code digest per combination in `plan.json`. Rehearsal times are not data;
+  they prove the step fits the quiet-run budget before any root run is proposed.
+- `step` (only inside `scripts/gpu_quiet_run.py`): one block of one unit: every
+  (value, compiler slot) timed with the frozen batch; step 1 runs them in reverse
+  order. Outputs are checked exactly by the runner on every readback; the reported
+  code digest must equal the plan's. A step that would overrun its budget fails.
+- `load` (only inside a quiet run): a saturating load for `--calibrate`.
+- `report`: joins steps with the quiet run's own `result.json`; uses only
+  `valid: true` runs, lists the others, and gives n/median/mean/SD/CV/MAD/min/max and
+  run-resampled paired ratios with the within-run A/A noise floor.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import os
+import re
+import statistics
+import time
+from pathlib import Path
+
+from core import gpuenv, gputelemetry, paths, provenance, util
+from core.session import Session
+
+from . import analyze, explore, run
+
+HERE = Path(__file__).resolve().parent
+BATTERY = HERE / "battery.json"
+QUIET_ENV = ("TCC_QUIET_RUN", "TCC_QUIET_RUN_DIR", "TCC_QUIET_STEP", "TCC_CLOCK_PROFILE",
+             "TCC_QUIET_DEADLINE_S", "TCC_CLOCK_TARGET_MHZ")
+LOAD_LADDER = ("MB-013b", "full", "stock-wave32")
+
+
+def battery() -> dict:
+    bat = json.loads(BATTERY.read_text(encoding="utf-8"))
+    if int(bat["runs_per_unit"]) < 10:
+        raise run.MechanismsError("GPU_CLOCKS requires >= 10 runs per unit")
+    if len(bat["rotation"]) < 2:
+        raise run.MechanismsError("the rotation needs >= 2 steps for the within-run A/A")
+    if not 0 < float(bat["step_budget_s"]) * len(bat["rotation"]) + 3 * len(bat["rotation"]) <= 84:
+        raise run.MechanismsError("rotation does not fit 84 s (30% margin under 120 s)")
+    return bat
+
+
+def units(spec: dict, bat: dict) -> list[dict]:
+    out = []
+    for mb, lad in spec["ladders"].items():
+        if lad.get("execution_blocked_values"):
+            continue
+        if lad.get("timing_blocked") and mb not in bat["timing_block_overrides"]:
+            continue
+        for case in lad["cases"]:
+            out.append({"id": f"{mb}.{case}", "ladder": mb, "case": case})
+    return out
+
+
+def root(label: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", label or ""):
+        raise run.MechanismsError("a simple battery label is required")
+    return run.artifacts_root() / "quiet" / label
+
+
+def _slot_label(slot: str) -> str:
+    return slot.replace("#", "-").replace("@", "-w")
+
+
+def _identity() -> dict:
+    return {"battery_sha256": provenance.sha256_file(BATTERY),
+            "ladders_sha256": provenance.sha256_file(HERE / "ladders.json"),
+            "quiet_sha256": provenance.sha256_file(Path(__file__)),
+            "sources": run.source_identity()}
+
+
+def _kwargs(lad: dict, value: int) -> dict:
+    memory, probe = explore._probe(lad)
+    return {"memory": memory, "probe_bytes": probe, "heap": explore._heap(lad, value),
+            "probe_pattern": lad.get("probe_pattern", "zero"), "output_oracle": explore._output_oracle(lad, value),
+            "full_subgroups": lad.get("full_subgroups", False)}
+
+
+def _digest(data: dict) -> str:
+    asm = analyze.final_assembly(data, lambda p: Path(p).read_text(encoding="utf-8", errors="replace"))
+    return explore.code_digest(asm)
+
+
+def quiet_env() -> dict:
+    env = {k: os.environ.get(k) for k in QUIET_ENV}
+    if not env["TCC_QUIET_RUN"] or not env["TCC_QUIET_DEADLINE_S"]:
+        raise run.MechanismsError("this mode runs only as a step of scripts/gpu_quiet_run.py (TCC_QUIET_RUN unset)")
+    return env
+
+
+def _combos(unit: dict, reverse: bool) -> list[tuple[int, str]]:
+    combos = [(int(v), s) for v in unit["values"] for s in unit["slots"]]
+    return combos[::-1] if reverse else combos
+
+
+def _measure(session: Session, prefix: str, lad: dict, case: dict, unit: dict, spvs: dict, block: int,
+             budget_s: float, sampler: gputelemetry.Sampler) -> list[dict]:
+    """Time every combination once with the frozen batch; fail rather than truncate."""
+    start = time.monotonic()
+    rows: list[dict] = []
+    for value, slot in _combos(unit, reverse=block % 2 == 1):
+        key = f"{value}|{slot}"
+        expected = unit["batch"][key] * unit["per_dispatch_ns"][key] * (unit["warmup"] + unit["repetitions"]) / 1e9
+        if time.monotonic() - start + expected > budget_s:
+            raise run.MechanismsError(f"{unit['id']} block {block}: {key} would overrun the {budget_s:.0f} s step budget")
+        base, rss = explore.split_slot(slot)
+        data = run.dispatch(session, base, f"{prefix}_v{value}_{_slot_label(slot)}", spvs[value],
+                            int(case["count"]), int(case["iterations"]), mode="time", warmup=unit["warmup"],
+                            repetitions=unit["repetitions"], batch=unit["batch"][key], required_subgroup=rss,
+                            **_kwargs(lad, value))
+        code = _digest(data)
+        if code != unit["code_sha256"][key]:
+            raise run.MechanismsError(f"{unit['id']} {key}: reported code {code[:12]} differs from plan "
+                                      f"{unit['code_sha256'][key][:12]}")
+        windows = data.get("reps_host_ns") or []
+        if len(windows) != len(data["reps_ns"]):
+            raise run.MechanismsError(f"{unit['id']} {key}: host windows missing")
+        for r, (ns, (t0, t1)) in enumerate(zip(data["reps_ns"], windows, strict=True)):
+            tel = gputelemetry.window(sampler.samples, int(t0), int(t1))
+            rows.append({"block": block, "value": value, "slot": slot, "rep": r, "batch": unit["batch"][key],
+                         "gpu_ns_per_dispatch": float(ns) / unit["batch"][key],
+                         "subgroup_size": data["subgroup_size"], "code_sha256": code,
+                         "run_directory": data["run_directory"], "telemetry_samples": tel["n"],
+                         **{k: tel.get(k) for k in ("steady_mhz", "effective_mhz", "clock_cv", "gfx_activity_mean",
+                                                    "umc_activity_mean", "power_mean_w", "hotspot_max_c")}})
+    return rows
+
+
+def _spvs(session: Session, lad: dict, values: list[int]) -> dict[int, Path]:
+    return {v: run.variant_spv(session, lad["kernel"], explore._defines(lad, v), lad.get("target_env")) for v in values}
+
+
+def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) -> dict:
+    lad = spec["ladders"][unit["ladder"]]
+    case = spec["cases"][unit["case"]]
+    tag = f"q{label}_{unit['id']}"
+    values, slots = [int(v) for v in lad["values"]], list(lad["profiles"])
+    spvs = _spvs(session, lad, values)
+    static = [explore._static(session, tag, lad, v, s, spvs[v]) for v in values for s in slots]
+    floor = int(lad.get("min_signature", 1))
+    lost = [(s["value"], s["profile"]) for s in static if s["signature"] < floor]
+    if lost:
+        raise run.MechanismsError(f"signature below {floor} in {lost}")
+    if "work_loop_gate" in lad:
+        failed = [(s["value"], s["profile"]) for s in static if not (s.get("work_loop") or {}).get("passed")]
+        if failed:
+            raise run.MechanismsError(f"work-loop gate failed in {failed}")
+    for v in values:
+        for s in slots:
+            explore._validate(session, f"{tag}_{unit['case']}", lad, v, s, spvs[v], case)
+    per, batch = {}, {}
+    with run.exploratory_timing():
+        for v in values:
+            for s in slots:
+                base, rss = explore.split_slot(s)
+                data = run.dispatch(session, base, f"{tag}_size_v{v}_{_slot_label(s)}", spvs[v], int(case["count"]),
+                                    int(case["iterations"]), mode="time", warmup=1, repetitions=2, batch=1,
+                                    required_subgroup=rss, **_kwargs(lad, v))
+                ns = statistics.median(data["reps_ns"])
+                if ns > float(bat["max_dispatch_ns"]):
+                    raise run.MechanismsError(f"v{v} {s}: one dispatch takes {ns / 1e6:.0f} ms")
+                per[f"{v}|{s}"] = ns
+                batch[f"{v}|{s}"] = max(1, min(4096, round(float(bat["target_rep_ns"]) / ns)))
+    one_rep_s = sum(batch[k] * per[k] for k in per) / 1e9
+    reps = max(int(bat["repetitions"]), math.ceil(float(bat["min_load_s"]) / one_rep_s) - int(bat["warmup"]))
+    if reps > int(bat["max_repetitions"]):
+        raise run.MechanismsError(f"needs {reps} repetitions for {bat['min_load_s']} s of load")
+    planned = {**unit, "status": "ok", "values": values, "slots": slots, "reference": lad["reference"],
+               "warmup": int(bat["warmup"]), "repetitions": reps, "batch": batch, "per_dispatch_ns": per,
+               "code_sha256": {f"{s['value']}|{s['profile']}": s["code_sha256"] for s in static},
+               "subgroup_size": {f"{s['value']}|{s['profile']}": s["subgroup_size"] for s in static},
+               "est_load_s": one_rep_s * reps}
+    rehearsal = root(label) / "rehearsal" / unit["id"]
+    rehearsal.mkdir(parents=True)
+    t0 = time.monotonic()
+    with run.exploratory_timing(), gputelemetry.Sampler(rehearsal / "telemetry.csv",
+                                                        interval_s=float(bat["telemetry_interval_s"])) as sampler:
+        rows = _measure(session, f"{tag}_rh", lad, case, planned, spvs, 0, float(bat["step_budget_s"]), sampler)
+    planned["rehearsal_s"] = round(time.monotonic() - t0, 2)
+    util.write_json(rehearsal / "rows.json", {"not_data": "rehearsal for budget only", "rows": rows})
+    if planned["rehearsal_s"] > float(bat["step_budget_s"]):
+        raise run.MechanismsError(f"rehearsal took {planned['rehearsal_s']} s > {bat['step_budget_s']} s; split the unit")
+    return planned
+
+
+def plan(session: Session, label: str, only: list[str] | None = None) -> dict:
+    out = root(label)
+    if (out / "plan.json").exists():
+        raise run.MechanismsError(f"refusing to overwrite {out / 'plan.json'}")
+    spec, bat = explore.definition(), battery()
+    chosen = units(spec, bat)
+    if only:
+        unknown = sorted(set(only) - {u["id"] for u in chosen})
+        if unknown:
+            raise run.MechanismsError(f"unknown or excluded units {unknown}")
+        chosen = [u for u in chosen if u["id"] in only]
+    report = gpuenv.preflight()
+    blocking = [g for g in report.failed if g.id in set(spec["required_gates"])]
+    if blocking:
+        raise run.MechanismsError("plan rehearsal needs " + ", ".join(f"{g.id} ({g.detail})" for g in blocking))
+    out.mkdir(parents=True, exist_ok=True)
+    run.build(session)
+    control_spv = run.variant_spv(session, "kernel_occupancy.comp", {"BOUND": 0, "LDS_BYTES": 0})
+    for ref in sorted({spec["ladders"][u["ladder"]]["reference"] for u in chosen}):
+        for control in ("zero-work", "partial-write", "corrupt-output"):
+            explore._validate(session, f"q{label}_ctl", {"step": 8, "memory": "host"}, 0, ref, control_spv,
+                              spec["cases"]["low"], control)
+    planned = []
+    for unit in chosen:
+        try:
+            planned.append(_plan_unit(session, label, spec, bat, unit))
+        except (run.MechanismsError, analyze.MechAnalysisError) as exc:
+            planned.append({**unit, "status": "refused", "reason": str(exc)})
+        print(f"plan {unit['id']}: {planned[-1]['status']} "
+              f"{planned[-1].get('rehearsal_s', planned[-1].get('reason', ''))}", flush=True)
+    result = {"kind": "mechanisms_quiet_plan", "label": label, "session": session.session_id,
+              "identity": _identity(), "battery": bat, "units": planned}
+    util.write_json(out / "plan.json", result)
+    session.record_artifact(out / "plan.json", kind="mechanisms_quiet_plan", producer="microbench.mechanisms.quiet")
+    return result
+
+
+def load_plan(label: str) -> dict:
+    path = root(label) / "plan.json"
+    if not path.is_file():
+        raise run.MechanismsError(f"no plan at {path}; run --mode quiet-plan first")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data["identity"] != _identity():
+        raise run.MechanismsError("sources, ladders, battery or quiet.py changed since the plan; make a new plan")
+    return data
+
+
+def step(session: Session, label: str, unit_id: str) -> dict:
+    env = quiet_env()
+    data = load_plan(label)
+    unit = next((u for u in data["units"] if u["id"] == unit_id), None)
+    if unit is None or unit["status"] != "ok":
+        raise run.MechanismsError(f"unit {unit_id} is not an ok unit of plan {label}")
+    block = int(env["TCC_QUIET_STEP"] or 0)
+    out = root(label) / unit_id / env["TCC_QUIET_RUN"]
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / f"step{block:02d}.json"
+    if target.exists():
+        raise run.MechanismsError(f"refusing to overwrite {target}")
+    budget = min(float(env["TCC_QUIET_DEADLINE_S"]) - 2.0, float(data["battery"]["step_budget_s"]))
+    spec = explore.definition()
+    lad, case = spec["ladders"][unit["ladder"]], spec["cases"][unit["case"]]
+    run.build(session)
+    spvs = _spvs(session, lad, unit["values"])
+    prefix = f"q{label}_{unit_id}_{env['TCC_QUIET_RUN']}_s{block}"
+    t0 = time.monotonic()
+    with run.exploratory_timing(), gputelemetry.Sampler(out / f"step{block:02d}.telemetry.csv",
+                                                        interval_s=float(data["battery"]["telemetry_interval_s"])) as sampler:
+        rows = _measure(session, prefix, lad, case, unit, spvs, block, budget, sampler)
+    result = {"kind": "mechanisms_quiet_step", "label": label, "unit": unit_id, "block": block, "quiet": env,
+              "elapsed_s": round(time.monotonic() - t0, 3), "plan_sha256": provenance.sha256_file(root(label) / "plan.json"),
+              "rows": rows}
+    util.write_json(target, result)
+    session.record_artifact(target, kind="mechanisms_quiet_step", producer="microbench.mechanisms.quiet")
+    if env["TCC_QUIET_RUN_DIR"]:
+        Path(env["TCC_QUIET_RUN_DIR"], f"mechanisms-step{block:02d}.path").write_text(str(target) + "\n")
+    return result
+
+
+def load(session: Session, seconds: float) -> dict:
+    """Saturating load for `gpu_quiet_run.py --calibrate`; nothing it times is data."""
+    env = quiet_env()
+    if not 5 <= seconds <= min(60.0, float(env["TCC_QUIET_DEADLINE_S"]) - 5):
+        raise run.MechanismsError("load seconds must be in [5, min(60, deadline - 5)]")
+    spec = explore.definition()
+    mb, case_name, slot = LOAD_LADDER
+    lad, case = spec["ladders"][mb], spec["cases"][case_name]
+    value = int(lad["values"][0])
+    run.build(session)
+    spv = _spvs(session, lad, [value])[value]
+    base, rss = explore.split_slot(slot)
+    end = time.monotonic() + seconds
+    calls, tag = 0, f"qload_{env['TCC_QUIET_RUN']}"
+    with run.exploratory_timing():
+        first = run.dispatch(session, base, f"{tag}_0", spv, int(case["count"]), int(case["iterations"]), mode="time",
+                             warmup=1, repetitions=1, batch=1, required_subgroup=rss, **_kwargs(lad, value))
+        batch = max(1, min(4096, round(1.5e9 / max(1.0, float(first["reps_ns"][0])))))
+        while time.monotonic() < end:
+            calls += 1
+            run.dispatch(session, base, f"{tag}_{calls}", spv, int(case["count"]), int(case["iterations"]),
+                         mode="time", warmup=0, repetitions=1, batch=batch, required_subgroup=rss, **_kwargs(lad, value))
+    return {"kind": "mechanisms_quiet_load", "calls": calls, "batch": batch, "seconds": seconds}
+
+
+# ----------------------------------------------------------------------------- report
+
+def _describe(values: list[float]) -> dict:
+    med = statistics.median(values)
+    mean = statistics.fmean(values)
+    sd = statistics.stdev(values) if len(values) > 1 else 0.0
+    return {"n": len(values), "median": med, "mean": mean, "sd": sd, "cv_pct": 100 * sd / mean if mean else None,
+            "mad": statistics.median(abs(v - med) for v in values), "min": min(values), "max": max(values)}
+
+
+def _ratio(ratios: list[float], margin: list[float]) -> dict | None:
+    if len(ratios) < 2:
+        return None
+    s = analyze.paired_block_stats(ratios, tuple(margin))
+    return {"median": s["median_ratio"], "ci": [s["ci_95_lower"], s["ci_95_upper"]], "runs": s["blocks"],
+            "verdict": s["verdict"]}
+
+
+def collect(label: str, unit: dict, blocks: int) -> tuple[dict, list[dict]]:
+    """Per valid run: {run_id: {block: {(value, slot): median ns}}}; plus the invalid runs."""
+    runs_dir = paths.data_dir() / "gpu_quiet" / "runs"
+    good, bad = {}, []
+    base = root(label) / unit["id"]
+    for run_dir in sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []:
+        record = runs_dir / run_dir.name / "result.json"
+        quiet = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else None
+        steps = sorted(run_dir.glob("step*.json"))
+        reason = ("quiet-run result.json missing" if quiet is None else
+                  f"valid={quiet.get('valid')} aborted={quiet.get('aborted')}" if quiet.get("valid") is not True else
+                  f"{len(steps)} of {blocks} step files" if len(steps) != blocks else None)
+        if reason:
+            bad.append({"run_id": run_dir.name, "reason": reason})
+            continue
+        per_block: dict[int, dict] = {}
+        for path in steps:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            cells: dict[tuple[int, str], list[float]] = {}
+            for r in data["rows"]:
+                cells.setdefault((r["value"], r["slot"]), []).append(r["gpu_ns_per_dispatch"])
+            per_block[data["block"]] = {k: statistics.median(v) for k, v in cells.items()}
+        good[run_dir.name] = {"blocks": per_block,
+                              "clock": [(s.get("profile"), s.get("clock"), (s.get("load") or {}).get("sclk_mhz"))
+                                        for s in quiet["steps"]]}
+    return good, bad
+
+
+def report(label: str) -> dict:
+    data = json.loads((root(label) / "plan.json").read_text(encoding="utf-8"))
+    bat = data["battery"]
+    blocks, need = len(bat["rotation"]), int(bat["runs_per_unit"])
+    out_rows, units_out = [], []
+    for unit in (u for u in data["units"] if u["status"] == "ok"):
+        good, bad = collect(label, unit, blocks)
+        ref = unit["reference"]
+        first = unit["values"][0]
+        aa = [r["blocks"][1][(v, ref)] / r["blocks"][0][(v, ref)] for r in good.values() for v in unit["values"]]
+        aa_stat = _ratio(aa, bat["margin"])
+        aa_half = (aa_stat["ci"][1] - aa_stat["ci"][0]) / 2 if aa_stat else None
+        for v in unit["values"]:
+            ref_runs = [statistics.fmean(r["blocks"][b][(v, ref)] for b in range(blocks)) for r in good.values()]
+            ref_cv = _describe(ref_runs)["cv_pct"] if len(ref_runs) > 1 else None
+            for s in unit["slots"]:
+                key = f"{v}|{s}"
+                per_run = [statistics.fmean(r["blocks"][b][(v, s)] for b in range(blocks)) for r in good.values()]
+                if not per_run:
+                    continue
+                vs_ref = _ratio([statistics.fmean(r["blocks"][b][(v, s)] / r["blocks"][b][(v, ref)]
+                                                  for b in range(blocks)) for r in good.values()], bat["margin"]) \
+                    if s != ref else None
+                vs_first = _ratio([statistics.fmean(r["blocks"][b][(v, s)] / r["blocks"][b][(first, s)]
+                                                    for b in range(blocks)) for r in good.values()], bat["margin"]) \
+                    if v != first else None
+                null = (unit["code_sha256"][key], unit["subgroup_size"][key]) == \
+                    (unit["code_sha256"][f"{v}|{ref}"], unit["subgroup_size"][f"{v}|{ref}"])
+                if len(per_run) < need:
+                    reading = f"incomplete ({len(per_run)}/{need} valid runs)"
+                elif ref_cv is not None and ref_cv > 2.0:
+                    reading = f"unresolved (reference CV {ref_cv:.2f}% > 2%)"
+                elif s == ref:
+                    reading = "reference"
+                elif null:
+                    reading = "null control (reported code identical to reference)"
+                elif vs_ref and aa_half is not None and abs(vs_ref["median"] - 1) < 2 * aa_half:
+                    reading = "within noise (< 2x A/A half-width)"
+                elif vs_ref:
+                    reading = "faster than reference" if vs_ref["ci"][1] < 1 else \
+                        "slower than reference" if vs_ref["ci"][0] > 1 else "interval includes 1"
+                else:
+                    reading = "no ratio"
+                stats_us = {k: (x / 1e3 if isinstance(x, float) and k not in ("n", "cv_pct") else x)
+                            for k, x in _describe(per_run).items()}
+                out_rows.append({"unit": unit["id"], "ladder": unit["ladder"], "case": unit["case"], "value": v,
+                                 "slot": s, "wave": unit["subgroup_size"][key], "us_per_dispatch": stats_us,
+                                 "ratio_vs_reference": vs_ref, "ratio_vs_first_value": vs_first,
+                                 "aa_within_run": aa_stat, "reading": reading})
+        units_out.append({"unit": unit["id"], "valid_runs": len(good), "required_runs": need,
+                          "invalid_runs": bad, "clock": {k: r["clock"] for k, r in good.items()}})
+    result = {"kind": "mechanisms_quiet_report", "label": label, "claim_level": bat["claim_level"],
+              "units": units_out, "rows": out_rows}
+    out = root(label) / "report"
+    out.mkdir(exist_ok=True)
+    util.write_json(out / "summary.json", result)
+    with (out / "summary.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["unit", "value", "slot", "wave", "n", "median_us", "cv_pct", "min_us", "max_us",
+                    "ratio_vs_ref", "ci_lo", "ci_hi", "reading"])
+        for r in out_rows:
+            st, vr = r["us_per_dispatch"], r["ratio_vs_reference"] or {}
+            w.writerow([r["unit"], r["value"], r["slot"], r["wave"], st["n"], f"{st['median']:.3f}",
+                        f"{st['cv_pct']:.2f}" if st["cv_pct"] is not None else "", f"{st['min']:.3f}",
+                        f"{st['max']:.3f}", f"{vr['median']:.4f}" if vr else "",
+                        f"{vr['ci'][0]:.4f}" if vr else "", f"{vr['ci'][1]:.4f}" if vr else "", r["reading"]])
+    return result

@@ -1,0 +1,64 @@
+diff -ru a/framework/encode/capture_manager.cpp b/framework/encode/capture_manager.cpp
+--- a/framework/encode/capture_manager.cpp	2026-10-25 12:12:28.126659384 -0300
++++ b/framework/encode/capture_manager.cpp	2026-10-25 12:12:28.137031564 -0300
+@@ -27,6 +27,9 @@
+ #include PROJECT_VERSION_HEADER_FILE
+ 
+ #include "encode/capture_manager.h"
++
++#include <cstdlib>
++#include <unistd.h>
+ #include "encode/api_capture_manager.h"
+ 
+ #include "encode/parameter_buffer.h"
+@@ -831,6 +834,28 @@
+     return hotkey_pressed;
+ }
+ 
++// tcc patch (2026-10-25): GFXRECON_CAPTURE_TRIGGER_FILE names a file whose
++// appearance starts a trigger capture, like the hotkey. It is deleted when seen,
++// so one creation is one capture, and the boundary index is logged so the
++// capture can be linked to other tools' frame numbers. A desktop shortcut can
++// create it; the hotkey cannot be pressed through one, because the compositor
++// consumes the chord before the game's window sees it.
++bool CommonCaptureManager::TriggerFileSeen(uint32_t current_boundary_count)
++{
++    static const char* path = getenv("GFXRECON_CAPTURE_TRIGGER_FILE");
++    if (path == nullptr || path[0] == '\0' || access(path, F_OK) != 0)
++    {
++        return false;
++    }
++    if (unlink(path) != 0)
++    {
++        GFXRECON_LOG_WARNING("Capture trigger file %s exists but cannot be removed; ignored", path);
++        return false;
++    }
++    GFXRECON_LOG_INFO("Capture trigger file seen at boundary %u", current_boundary_count);
++    return true;
++}
++
+ bool CommonCaptureManager::RuntimeTriggerEnabled()
+ {
+     CaptureSettings settings;
+@@ -1008,7 +1033,8 @@
+             }
+         }
+     }
+-    else if (IsTrimHotkeyPressed() || RuntimeTriggerEnabled() || ExternalTriggerEnabled())
++    else if (IsTrimHotkeyPressed() || RuntimeTriggerEnabled() || ExternalTriggerEnabled() ||
++             TriggerFileSeen(current_boundary_count))
+     {
+         bool success =
+             CreateCaptureFile(api_family, util::filepath::InsertFilenamePostfix(base_filename_, "_trim_trigger"));
+diff -ru a/framework/encode/capture_manager.h b/framework/encode/capture_manager.h
+--- a/framework/encode/capture_manager.h	2026-10-25 12:12:28.126742682 -0300
++++ b/framework/encode/capture_manager.h	2026-10-25 12:12:28.137125583 -0300
+@@ -275,6 +275,8 @@
+ 
+     bool ExternalTriggerEnabled();
+ 
++    bool TriggerFileSeen(uint32_t current_boundary_count);
++
+     bool ExternalTriggerDisabled();
+ 
+     void WriteDisplayMessageCmd(format::ApiFamilyId api_family, const char* message);

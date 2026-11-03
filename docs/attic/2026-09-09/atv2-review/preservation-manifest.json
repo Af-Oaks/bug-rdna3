@@ -1,0 +1,33 @@
+{
+  "date": "2026-09-09",
+  "files": [
+    {
+      "original_path": "docs/faculdade/atv2/ATV2_v3.tex",
+      "archived_path": "docs/attic/2026-09-09/atv2-review/ATV2_v3.tex",
+      "sha256": "1d70b5865295f6ac1818f0864222ee624e855b4b642b256c1bcfe7f2f240f030",
+      "bytes": 20606,
+      "reason": "Preserve inputs before the user-requested ATV2 v3 accuracy and concision review; revised homework will be v4."
+    },
+    {
+      "original_path": "docs/faculdade/atv2/ATV2_v3.pdf",
+      "archived_path": "docs/attic/2026-09-09/atv2-review/ATV2_v3.pdf",
+      "sha256": "2c6fc29e712e72bac2ce0349a6e53a8a3ed64e5680e9a0f23a09f7d126732c66",
+      "bytes": 233103,
+      "reason": "Preserve inputs before the user-requested ATV2 v3 accuracy and concision review; revised homework will be v4."
+    },
+    {
+      "original_path": "docs/faculdade/atv2/ATV2_v3.validation.json",
+      "archived_path": "docs/attic/2026-09-09/atv2-review/ATV2_v3.validation.json",
+      "sha256": "23a166eed7716426a53a9a4a396416d459aa9ed7d9ab115c90c8caddacccafa2",
+      "bytes": 714,
+      "reason": "Preserve inputs before the user-requested ATV2 v3 accuracy and concision review; revised homework will be v4."
+    },
+    {
+      "original_path": "ONGOING.md",
+      "archived_path": "docs/attic/2026-09-09/atv2-review/ONGOING.md",
+      "sha256": "0bbb8ab6df4371fd268794c49f58f9d1cdb5ee5f362d172916fb0bb07d13670e",
+      "bytes": 4145,
+      "reason": "Preserve inputs before the user-requested ATV2 v3 accuracy and concision review; revised homework will be v4."
+    }
+  ]
+}

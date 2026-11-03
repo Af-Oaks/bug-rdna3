@@ -1,0 +1,32 @@
+# B plus ACO_DEBUG=nosched-ilp: the post-RA ILP scheduler switched off.
+#
+# Added 2026-10-05 for the Track A compiler-ablation ladder. Built on
+# stock-wave32 (B), not on stock, so wave size is held at 32 and VOPD exists:
+# the older stock-nosched-ilp sits on wave64 and mixes this intervention with
+# the wave-policy one. Isolates `schedule_ilp` (aco_interface.cpp:161), which
+# reorders final instructions for latency hiding -- the pass whose decisions the
+# s_delay_alu hints then describe. Compile-time only: it changes emitted code
+# and ACO's cost model, and says nothing about GPU time.
+
+[profile]
+name = "stock-wave32-noilp"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+ACO_DEBUG = "nosched-ilp"
+
+# Positive control: the knob engages. The floor was fixed before any
+# measurement and proves engagement, not an effect size. schedule_ilp works in a
+# small window, so many stages are expected to be untouched.
+[bite]
+baseline = "stock-wave32"
+metric = "inverse_throughput"
+change = "differs"
+min_fraction = 0.25
+note = "ACO_DEBUG=nosched-ilp gates schedule_ilp (aco_ir.cpp:36, aco_interface.cpp:161). Floor fixed 2026-10-05 before measurement."

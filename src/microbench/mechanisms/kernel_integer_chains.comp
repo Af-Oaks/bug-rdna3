@@ -1,0 +1,68 @@
+// MB-034: matched uint affine-update counts with a closed-form state check.
+#version 450
+#ifndef SERIAL
+#error "SERIAL must be defined"
+#endif
+#ifndef FAULT
+#error "FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint A = 1664525u;
+const uint C = 1013904223u;
+
+uint work_step(uint x) {
+#if FAULT
+    return 1664527u * x + C;
+#else
+    return A * x + C;
+#endif
+}
+
+// Compose affine transforms by exponentiation; all arithmetic wraps mod 2^32.
+uint reference(uint seed, uint n) {
+    uint mul = 1u, add = 0u, factor = A, increment = C;
+    while (n != 0u) {
+        if ((n & 1u) != 0u) {
+            add = factor * add + increment;
+            mul = factor * mul;
+        }
+        increment = factor * increment + increment;
+        factor *= factor;
+        n >>= 1u;
+    }
+    return mul * seed + add;
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint seed = gid * 5u + 1u;
+    uint a = seed, b = seed + 17u, c = seed + 37u, d = seed + 71u;
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+#if SERIAL
+        a = work_step(a); a = work_step(a); a = work_step(a); a = work_step(a);
+#else
+        a = work_step(a); b = work_step(b); c = work_step(c); d = work_step(d);
+#endif
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+    }
+#if SERIAL
+    uint mismatch = uint(a != reference(seed, pc.iterations));
+#else
+    uint n = pc.iterations / 4u;
+    uint mismatch = uint(a != reference(seed, n));
+    mismatch |= uint(b != reference(seed + 17u, n));
+    mismatch |= uint(c != reference(seed + 37u, n));
+    mismatch |= uint(d != reference(seed + 71u, n));
+#endif
+    sum.x += float(mismatch);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

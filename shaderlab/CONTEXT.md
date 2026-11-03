@@ -114,14 +114,14 @@ never be quoted as "this shader costs X ns".
    and the coverage numbers should be read with that in mind.
 4. **The arena is host-visible**, chosen so the pointer pattern can be written
    from the CPU. Device-local memory would be faster to access from a shader, so
-   absolute timings carry an unmeasured penalty here. It cancels in an A/B and
-   is one more reason absolute numbers are not quotable.
+   absolute timings carry an unmeasured penalty here. It is shared between arms but cancellation is not established; an intervention can interact with memory placement.
 5. **`spirv_local_size()` parses SPIR-V by hand** rather than using SPIRV-Cross,
    because three integers did not justify the dependency. It handles
    `OpExecutionMode`/`OpExecutionModeId` `LocalSize` and nothing else — a shader
    using `LocalSizeId` with specialisation constants falls back to 1×1×1 and
    gets an inflated group count.
-6. **No authored microbenchmarks yet.** `experiments/` is empty. Real shaders
-   show correlation; a hand-written shader isolating one variable would show
-   causality, and would also serve as the fast correctness canary after a
-   compiler change.
+6. **`canary_runner.cpp` is qualified for outputs, not for time (BK-002, 2026-09-08).** It checks every `VkResult`, selects `1002:747e` and requires RADV, bounds each fence wait at 5 s (exiting 4 without destroying in-flight resources on timeout), uses host-coherent memory behind explicit host/shader barriers, poisons the output with NaN before every dispatch, validates every readback bit-exactly against an integer closed form, records executable statistics and IR through `VK_KHR_pipeline_executable_properties`, and refuses malformed SPIR-V, existing outputs and out-of-bound work before touching Vulkan. `--self-test` exercises the oracle on the CPU. Timestamp validity bits and period are recorded and only used in `--mode time`.
+7. **Clock control is still required for timing, and is currently refused.** `core/gpuclock.py` holds the lease, pins, verifies and restores; the sysfs control file is not writable for this user, so gate 4 is recorded unmet and no timed dispatch exists. Balanced order does not replace it.
+8. **The canary is a separate, source-addressed build.** `build.sh` builds only `tcc-shaderbench`; the canary is built by `tcc bench canary --mode build` into `build/canary/<source hash>/` with the compiler, glslang, `spirv-val` and self-test steps recorded, so `shaderlab/harness/tcc-canary` and `canary_fp32.spv` in this directory are historical artifacts, not the qualified binary.
+
+The historical canary binary/source/SPIR-V were archived with hashes. [Corrected P1 findings](../docs/findings/current-research/FINDINGS.md) withdraw the previous validated-regression claim; the [BK-002/BK-003 records](../docs/findings/rdna3-behavior/INCREMENTS.md) hold the qualification evidence.

@@ -7,7 +7,8 @@ kind = "steam"
 appid = 359550
 runtime = "proton"
 engine = "AnvilNext"
-api = "unknown"  # TODO verify
+api = "mixed"  # user (2026-10-06): DX12 on Proton. Evidence: 156/200 modules from DXC ("Google spiregg", the HLSL->SPIR-V compiler native-Vulkan titles cs2 and sottr also use), 42/200 vkd3d-proton; no vkd3d-proton.cache. Most plausibly the game's own Vulkan renderer plus a D3D12 minority.
+# api evidence source: SPIR-V generator sample of ~200 modules from the merged corpus (tcc corpus api-detect --sample 200) plus a search for vkd3d-proton.cache in the install, 2026-10-06.
 # cohort NOT yet measured -- set only after a real gen-over-gen A/B.
 cohort = "unclassified"
 
@@ -25,3 +26,9 @@ collected and replayed. No capture protocol has been defined for this title.
 # Matches both layouts (flat fozpipelinesv6/*.foz and the nested
 # steamapprun_pipeline_cache.<hex>/ directories). Files only.
 cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"
+
+[capture]
+# 2026-10-25: BattlEye, online.
+policy = "excluded"
+anticheat = "BattlEye"
+note = "BattlEye title; injecting a layer risks the account"

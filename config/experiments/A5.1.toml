@@ -1,0 +1,81 @@
+# A5.1 -- corpus census of the two Track A compiler remedies (line A5): register slack and
+# speculative loop-invariant hoisting.
+#
+# Written 2026-10-26, before any corpus data. Static and clock-free: pipelines are
+# compiled through RADV; nothing is executed on the GPU. MB-021 showed that ACO's
+# register budget leaves the allocator no slack at every allocation step, and that
+# giving up one wave when fewer than 16 VGPRs would be spare (patch
+# scripts/aco-patches/slack/0001) recovers 1.86-1.88x of latency-exposed time on the
+# squeezed kernels and 3-7% at full occupancy. The pattern_attack scalar kernels showed a
+# second weakness: nir_opt_licm never hoists from the body of a top-tested loop, so an
+# invariant descriptor load runs on every pass (patch scripts/aco-patches/licm/0001; the
+# licm arms were added the same night, still before any corpus data). This census asks how
+# much real game code each remedy touches, and what it costs there.
+
+[experiment]
+id = "A5.1"
+title = "Register-slack and speculative-LICM remedies across the worst titles and the control (static)"
+hypothesis = """
+Some real stages compile with their register demand within 16 VGPRs of the budget of
+their wave count, as MB-021's squeezed kernels did. In those stages the slack patch
+lowers the wave cap by one step, raises the VGPR allocation, and lowers ACO's
+latency estimate; every other stage compiles to identical code. The squeezed share
+is larger in the worst-uplift titles (eldenring, armoredcore6) than in the control
+(cyberpunk2077), because their stages carry more register pressure. Separately, loop
+bodies with invariant descriptor loads exist in game code, and the licm arms lower ACO's
+latency estimate there without changing instruction counts (the loads move, they are not
+removed).
+"""
+arms = ["stock", "stock-slack", "stock-licm", "stock-rotate", "stock-wave32", "stock-wave32-slack",
+        "stock-wave32-licm", "stock-wave32-rotate"]
+control = "stock"
+# Worst-uplift primary (eldenring), the title with timed real-mix evidence
+# (armoredcore6), and the best-uplift control (cyberpunk2077), per
+# docs/plans/REPLAY_MICROBENCH_GOAL.md.
+games = ["eldenring", "armoredcore6", "cyberpunk2077"]
+metrics = ["subgroup_size", "vopd", "valu", "salu", "instructions", "vgprs",
+           "spilled_vgprs", "scratch", "max_waves", "code_size", "latency",
+           "inverse_throughput", "copies"]
+join_key = ["pipeline_hash", "stage"]
+min_join_rate = 0.95
+null_arm = true
+notes = """
+Read in pairs, never all against the control:
+  remedy under the default policy   stock        vs stock-slack
+  remedy under forced wave32        stock-wave32 vs stock-wave32-slack
+  licm under the default policy     stock        vs stock-licm
+  licm under forced wave32          stock-wave32 vs stock-wave32-licm
+  rotate under the default policy   stock        vs stock-rotate
+  rotate under forced wave32        stock-wave32 vs stock-wave32-rotate
+The rotate arms were added 2026-10-27, still before any A5.1 data (a3-descriptor-r2 showed
+source-rotated loops 4-6% faster; patch scripts/aco-patches/rotate/0001). For them, also
+report the code-size growth from the duplicated loop header.
+For each pair and title: the fraction of stages whose code changed (expected small),
+and over changed stages only the paired deltas in VGPRs, physical-wave capacity,
+spills, instructions and ACO's latency and inverse-throughput model, with raw
+denominators. Unchanged stages must be byte-identical in every metric (the remedy's
+null control, as in MB-021).
+
+latency and inverse_throughput are ACO models, never time. The capacity loss is
+real only where occupancy binds; that is decided by timing (Track B replays), not
+here. max_waves is wave32-equivalent capacity; divide by subgroup_size/32.
+
+Result use follows src/experiment/review.py, as in A1.2.
+"""
+
+[acceptance]
+primary_metric = "latency"
+criteria = """
+Per title and pair: changed-stage fraction; on changed stages, the distribution of
+capacity change (expected exactly one wave step down) and of ACO latency change;
+on unchanged stages, zero delta in every metric. A title where no stage changes is
+a valid finding: the remedy does not touch its code.
+"""
+falsified_if = """
+If changed stages do not lose exactly one capacity step, the patch does something
+other than MB-021 showed. If ACO's latency estimate does not fall on most changed
+stages, the squeeze MB-021 found in synthetic kernels is not present in game code,
+and the remedy's corpus value is capacity loss only. If the changed fraction is no
+larger in eldenring/armoredcore6 than in cyberpunk2077, register squeeze is not a
+worst-title pattern.
+"""

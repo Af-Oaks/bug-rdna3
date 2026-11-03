@@ -22,19 +22,119 @@ one command, written to a store that is versioned.
 
 ## The second reason, which matters more
 
-The corpus is 18 games, the stats table has ~19 numeric columns, and there are
+The corpus is 22 games, the stats table has ~19 numeric columns, and there are
 half a dozen profiles. That is several thousand possible comparisons. **Picking
 which one to report after seeing the data is how a careful person produces a
 false finding**, and no amount of care prevents it, because the selection
 happens in the moment of noticing.
 
 So an experiment file states its hypothesis, its primary metric and its
-acceptance criteria *before* the run, and `is_committed()` checks the definition
-was committed to git when the run started. It is not enforced — a run with an
-uncommitted definition proceeds and is stamped `exploratory` in its manifest, so
-the honest label travels with the data instead of depending on memory.
+acceptance criteria *before* the run, and the manifest records **exactly which
+definition and profiles** the run used: `registry.definition_identity()` stores
+the sha256 of the definition and of every arm's profile, the repository HEAD, and
+which of those files were uncommitted.
 
-## The three files
+**Changed 2026-10-05, at the user's direction.** Until then `is_committed()`
+checked git status and stamped any run with an uncommitted definition
+`exploratory: not reportable`. The audit found it both too strict (it withheld
+valid data purely for git state) and too weak (it stored one boolean about one
+file at one moment, never which content produced the result, so edited profiles
+passed). Old manifests keep their `exploratory`/`definition_committed` fields;
+they are never rewritten.
+
+The replacement separates *recording* from *using*:
+
+- **Every run is a result.**
+- **`review.py`** decides use. Cross-checks are appended to the run's
+  `review.jsonl` as positive or negative feedback, and the status is derived:
+  `rejected` if any bite/null/join/sweep gate failed or any negative feedback
+  stands; `accepted` if at least one positive and nothing rejecting; otherwise
+  `recorded`. Gate failures cannot be overridden by feedback, because a null from
+  an inert knob means nothing however it is argued. A negative can be withdrawn
+  only by a later entry that names it and says why.
+
+**Pipeline coverage is a gate (2026-10-06).** Each `(game, arm)` outcome records
+`payload_pipelines`, `replayed_pipelines` and `pipeline_coverage`, measured against the
+title's replayable pipelines. Below the definition's `min_pipeline_coverage` (default
+0.90, the user's bar) the run is rejected by `review.py`, whatever feedback says. The
+join gate could never catch this: when the replayer drops a pipeline it drops it from
+every arm, so the arms keep agreeing while the sample vanishes. A1.1 and A1.2 passed a
+100% join with several titles under 5% coverage.
+
+**The gate divides by device-eligible pipelines (2026-10-07).** Raw coverage (over every
+payload pipeline) is still recorded as `pipeline_coverage`, but the gate reads
+`eligible_coverage`: replayed over the pipelines `shader_extractor.fozgraph` proves this
+device can build, with the excluded counts per reason in `ineligible`. cs2 read 52.5%
+raw and 99.7% eligible; the difference is libraries absent from Steam's precache and D24
+depth formats RDNA3 lacks, which no replayer can recover. The device's unsupported
+formats are read before the first gate (a missing `vulkaninfo` fails in seconds) and
+recorded in the manifest's `replay_device`. Manifests from before this change gated on
+raw coverage and are read as they were written.
+Rows compiled through the D24 remap (patch 0006, when `replay_remap_d24` is on) carry
+the covariate `format_remapped`; where the D32 twin is also in the corpus they duplicate
+it, so analyses can include, exclude or deduplicate them.
+
+**Resume (2026-10-09).** `run(..., resume=run_id)` / `--resume` continues an unfinished
+run: `_resume_state` refuses unless replayer binary, Mesa commit, definition/profile
+hashes, device limits, games, arms and session all match and the bite/null gates had
+completed; completed pairs are kept (rebuilt from their tidy tables for the join and the
+summaries), the rest replay under `_fresh_label` (`<label>.rN`). The manifest is saved
+after every pair, and `pending_append` marks an observations append in flight so a crash
+inside it is undone by `results.drop_rows` instead of duplicated.
+
+**Run lifecycle (2026-10-10).** `lifecycle.py` / `tcc data plan|apply` (skill
+`data-lifecycle`) evaluates every run: `rejected` (gate failed or unfinished), `ground_truth`,
+`iteration`, or `duplicate` (same experiment, arms, mode and titles as a kept run, every
+per-title metric mean within 0.5%). The newest non-rejected run per (experiment, mode,
+title set) stays local; other runs are archived to `[paths] archive_dir` as verified
+`.tar.zst` before their bulk (observations, session `stats/`) is removed; duplicates lose
+bulk without archiving (user-authorised). Records stay; each touched run gets
+`LIFECYCLE.json`; `data/results/_master/master.csv` indexes every run × title × arm with
+per-metric means and SVG charts. First apply: 7 runs archived, 21.6 GB freed.
+Experiments may name a `pilot` title for their gates (UD1: solcesto).
+The runner stops before a title when free disk is under `min_free_disk_gb` (resumable).
+
+**Iteration batches (2026-10-10).** `iteration.py` builds, from a finished census, a
+per-title iteration set: the greedy cover of pipelines reaching every distinct executable
+signature (all statistic columns, not just RADV's code hash), sampled to a compile budget by
+water-filling (default 35,000 census core-seconds; deterministic hash-order sample), written
+as a hash-only whitelist with `fozgraph.write_whitelist` plus `iteration.json`.
+`run(..., iteration=True)` / `--iteration` replays only that set, judges coverage against
+it, records `corpus_mode` and `replay_options` in the manifest (resume refuses to mix them),
+and runs the bite/null gates on the cheapest title. 22 titles in 46.6 min (vs ~10 h census),
+sottr/cyberpunk2077/slaythespire2 distinct executables identical to the census.
+
+**Progress (2026-10-09).** `progress.py` / `tcc experiment progress` reads only what the
+replay already writes: finished pairs from the manifest, pipelines done from the children's
+live stats fragments (one entry per pipeline, counted by seeking), totals from the
+eligibility table, start/end from log and table mtimes, live children from `/proc`. It
+renders bars (2.5% cells), rate between samples (appended to
+`data/run-logs/progress.<exp>.<run>.jsonl`), ETA, busy children vs threads, and per
+finished title the throughput and compile efficiency (Σ PSO duration ÷ threads × wall;
+cached on disk because cs2's raw table takes ~30 s to sum).
+
+`tcc experiment coverage <id> --run <run>` (`runner.posthoc_coverage`) recomputes a
+recorded run's eligible coverage from its stats tables and prints it beside the
+recorded verdict. It writes nothing: the manifest's gate is what the run was judged
+by, and the user's rule is that gates are not overridden by later argument.
+
+**Provenance follows the replayed title.** `stats.run_profile(..., game=)` looks up the
+run_recorded index for the title being replayed. Sweeps run inside a session whose game
+is `corpus`, and the old lookup by `session.game` labelled every row `steam_precache`,
+including titles that are entirely run_recorded. Runs before this fix carry that wrong
+covariate.
+
+Every manifest also records **which replayer** produced it (`replayer`: path,
+sha256, build record of `fossilize-replay-tcc`). Before 2026-10-06 the stock
+replayer silently dropped most pipelines in descriptor-buffer databases, so a result
+without this field may describe only part of its title.
+
+What this does *not* replace: choosing the comparison before seeing the data.
+Hashing makes a changed design visible; it does not stop someone choosing which
+of many comparisons to report afterwards. That discipline is still the
+definition's hypothesis/primary-metric fields, and still a human one.
+
+## The four files (`review.py` is described above)
 
 ### `registry.py` — what an experiment is
 
@@ -59,7 +159,7 @@ it as an arm unless told to. That is deliberately uncomfortable.
 
 The order is the design:
 
-1. pre-registration (reported)
+1. identity — definition and profile hashes recorded (not a gate)
 2. **bite** — each arm actually changes the emitted code
 3. **null** — the control against *itself* comes out zero
 4. the sweep — every (game, arm), each replay through `run_recorded`
@@ -83,7 +183,7 @@ no `[bite]` block and `stock-wave32-novopd` exists instead.
 
 **Long format**, keyed `(experiment, run_id, game, arm, pipeline_hash, stage,
 metric, value)`. A wide per-session CSV can say "these two tables differ"; it
-cannot say "group the wave64 fraction by cohort and api across 18 games and 5
+cannot say "group the wave64 fraction by cohort and api across 22 games and 5
 arms", which is the question Arm 1 actually asks. Wide tables are a view.
 
 `subgroup_size` and `provenance` ride on **every** row as covariates rather than
@@ -145,3 +245,15 @@ did not say which tree produced it.
    database", which is the coupling REPOCONTEXT warns about; they agree today
    because both prefer the merged corpus, and nothing enforces that they keep
    agreeing.
+
+## September 8 identity and validity correction
+
+A sweep no longer reloads its own output: each game's join is checked on that
+game's primary-metric slice (`runner._join_slice`) and `summary.<metric>.csv` is
+built incrementally by `results.ValueAccumulator` (numpy nan-aware count, sum,
+median, nonzero), so memory holds one game at a time instead of the whole
+multi-million-row long table. `tests/test_sweep_aggregation.py` proves both equal
+the full-frame `group_summary`/join they replace. Every other CSV reload in
+`runner.py` and `results.load_run()` uses `analysis.stats.read_stats_table()` so pipeline/executable identifiers remain strings. The old scientific-notation hash corruption could survive equal row counts and joins. Historical result CSVs are preserved; the review recomputes from raw input.
+
+The six runner phases above are execution steps, not the five scientific validity gates. [Shared methodology](../../.rules/METHODOLOGY.md) owns gate meanings; bypass switches do not authorize passing a currently failing gate. The current canary is not integrated with this runner or qualified by it.

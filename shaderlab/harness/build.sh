@@ -16,3 +16,6 @@ g++ -O2 -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initia
     -ldl -lpthread \
     -o shaderlab/harness/tcc-shaderbench
 echo "built: shaderlab/harness/tcc-shaderbench"
+
+# The authored canary has a separate recorded, source-addressed build owner.
+echo "Canary: tcc bench canary --mode build --session ID --arms stock-wave32,stock-wave32-novopd --contrast build"

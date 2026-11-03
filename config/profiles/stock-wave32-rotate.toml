@@ -1,0 +1,29 @@
+# B (forced wave32) compiled by the rotate RADV variant (Track A remedy, A3/A5).
+#
+# Added 2026-10-27. nir_opt_loop's loop rotation (opt_loop_peel_initial_break) fires only
+# when a header phi has a constant loop-carried source or the break condition folds, so a
+# counted for loop is never rotated. Its body then does not dominate the exit (nir_opt_licm
+# leaves invariant descriptor loads in it) and the loop test sits in its own block, which
+# ACO's block-local scheduler cannot overlap with the body. A source-rotated loop ran 4-6%
+# faster at low occupancy (pattern_attack a3-descriptor-r2). scripts/aco-patches/rotate/0001
+# also rotates loops whose header has at most 16 instructions and work after the break.
+
+[profile]
+name = "stock-wave32-rotate"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+VK_ICD_FILENAMES = "/home/methos/Documents/faculdade/TCC_bug_amd/build/install_aco_rotate/share/vulkan/icd.d/radeon_icd.x86_64.json"
+
+[bite]
+baseline = "stock-wave32"
+metric = "code_size"
+change = "differs"
+min_fraction = 0.005
+note = "Only stages with a non-unrolled top-tested loop whose header is small move (the header is duplicated before the loop). 0.5% set 2026-10-27 before any corpus data; per kernel the bite is the pattern_attack static gate (loop test in the body block, descriptor hoisted)."

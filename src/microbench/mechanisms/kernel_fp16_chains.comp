@@ -1,0 +1,36 @@
+// MB-037: equal source-level FP16 work in serial and independent chains.
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#ifndef SERIAL
+#error "SERIAL must be defined"
+#endif
+#ifndef FAULT
+#error "FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    f16vec2 step = f16vec2(input_value.zw);
+    precise f16vec2 a = f16vec2(input_value.xy);
+    precise f16vec2 b = f16vec2(0.0hf), c = f16vec2(0.0hf), d = f16vec2(0.0hf);
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+#if SERIAL
+        a += step; a += step; a += step; a += step;
+#else
+        a += step; b += step; c += step; d += step;
+#endif
+#if FAULT
+        a += step;
+#endif
+    }
+#if !SERIAL
+    a = ((a + b) + c) + d;
+#endif
+    dst.data[gid] = vec4(vec2(a), input_value.zw);
+}

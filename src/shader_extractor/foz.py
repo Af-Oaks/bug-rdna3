@@ -46,14 +46,18 @@ and a real vkd3d-proton database -- data/foz/remnant2/steamapp_pipeline_cache.fo
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from core import config, provenance, toolchain, util
+import pandas as pd
+
+from core import config, paths, provenance, toolchain, util
 from core.errors import TccError
 from core.session import Session
 
@@ -64,6 +68,58 @@ _FILTER_FLAGS = {"graphics": "--filter-graphics", "compute": "--filter-compute",
 
 class FozError(TccError):
     """Raised for fossilize tool failures or missing databases."""
+
+
+# Every stats replay uses the patched replayer, built by
+# scripts/build_fossilize_tcc.sh from lib/Fossilize plus
+# scripts/fossilize-patches/0001-promote-descriptor-buffer.patch.
+#
+# Why (found 2026-10-06): stock fossilize-replay intersects device features with
+# the application's *recorded* features. Older capture layers recorded no
+# descriptor-buffer features, but the same databases hold layouts that use
+# descriptor buffers; the stock replayer rejected those layouts and silently
+# dropped every dependent pipeline. Sol Cesto replayed 211 of 1,820 graphics
+# pipelines; patched, 1,655. The 410 executables both replayers produce are
+# identical on every compiled metric, so the patch adds coverage without changing
+# what was already measured. Splitting databases per application was tried and is
+# strictly worse: it recovers nothing and loses every unlinked pipeline.
+REPLAY_TOOL = "fossilize-replay-tcc"
+REPLAY_BUILD_MANIFEST = "build/fossilize-tcc/BUILD.json"
+
+
+#: Patch 0006 makes the replayer accept recorded D24 depth formats as their
+#: aspect-equivalent D32 formats when FOSSILIZE_TCC_REMAP_D24=1 (2026-10-08).
+REMAP_D24_PATCH = "scripts/fossilize-patches/0006-remap-d24-depth-formats.patch"
+REMAP_D24_ENV = "FOSSILIZE_TCC_REMAP_D24"
+
+
+def remap_d24_active(cfg: config.TccConfig) -> bool:
+    """Whether stats replays remap D24 depth formats.
+
+    True only when `replay_remap_d24` is set in tcc.toml AND the installed
+    replayer was built with patch 0006. Asking for the remap from a binary
+    without the patch is an error, never a silent no-op: the eligibility table
+    would count D24 pipelines as buildable while the replayer still dropped them.
+    """
+    if not cfg.defaults.replay_remap_d24:
+        return False
+    if REMAP_D24_PATCH not in replayer_identity().get("build", {}).get("patches", {}):
+        raise FozError(f"replay_remap_d24 is set but {REPLAY_TOOL} was built without "
+                       f"{REMAP_D24_PATCH}; run scripts/build_fossilize_tcc.sh")
+    return True
+
+
+def replayer_identity() -> dict:
+    """Which replayer produced a stats table: path, binary hash and build record."""
+    path = toolchain.resolve(REPLAY_TOOL).path
+    if path is None:
+        raise FozError(f"{REPLAY_TOOL} is missing; build it with scripts/build_fossilize_tcc.sh")
+    manifest = paths.repo_root() / REPLAY_BUILD_MANIFEST
+    build = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+    binary_sha = provenance.sha256_file(path)
+    if build and build.get("binary_sha256") != binary_sha:
+        raise FozError(f"{path} does not match its build record {manifest}; rebuild it")
+    return {"tool": REPLAY_TOOL, "path": str(path), "sha256": binary_sha, "build": build}
 
 
 def _tool(name: str, session: Session | None = None):
@@ -115,15 +171,15 @@ def snapshot(session: Session, game: str, label: str) -> list[Path]:
         name = flat_name(src, taken)
         taken.add(name)
         dest = dest_dir / name
-        # The invariant delta()'s run_created depends on: a run-recorded source
-        # must still be identifiable as one after the copy. Losing it would not
-        # raise anywhere -- run_created would just silently become 0, which
-        # reads as "this run compiled nothing new" rather than as a bug.
-        if classify(src) == "run_recorded" and "steamapprun" not in name:
+        # The invariant delta()'s run_created depends on: a source must keep
+        # its provenance class after the copy. Losing it would not raise
+        # anywhere -- run_created would just silently become 0, which reads as
+        # "this run compiled nothing new" rather than as a bug.
+        if classify(src) != classify(dest):
             raise FozError(
-                f"snapshot naming lost the run-recorded marker: {src} -> {name}. "
-                "delta()'s run_created depends on 'steamapprun' surviving into the "
-                "copied filename; fix collect.flat_name() before continuing."
+                f"snapshot naming changed the provenance class: {src} -> {name}. "
+                "delta()'s run_created classifies the copied filename; fix "
+                "collect.flat_name() before continuing."
             )
         shutil.copy2(src, dest)
         session.record_artifact(dest, kind=f"foz_snapshot_{label}", producer="tcc foz snapshot", confidence="exact")
@@ -209,7 +265,7 @@ def delta(session: Session, before: str = "before", after: str = "after") -> dic
     separates "what loading compiled" from "what the scene compiled" -- which a
     single before/after pair cannot.
 
-    "run_created" restricts the new hashes to steamapprun_* cache files --
+    "run_created" restricts the new hashes to run-recorded cache files --
     the ones Steam's Fossilize layer records during YOUR launches. This
     matters because Steam may download its community pre-built cache
     (steamapp_pipeline_cache.foz, no "run") DURING the session window
@@ -227,13 +283,12 @@ def delta(session: Session, before: str = "before", after: str = "after") -> dic
             f"Run `tcc foz snapshot --label {after}` first."
         )
 
-    # steamapprun_* is the run-recorded cache in both layouts. This works
-    # ONLY because snapshot() prefixes the parent directory name whenever that
-    # parent is not "fozpipelinesv6" (and the GRANDPARENT name on collision),
-    # so the legacy layout's steamapprun_<hex>/ directory survives into the
-    # copied filename. Change that naming and run_created silently becomes 0 --
-    # which reads as a plausible result, not an error. Asserted below.
-    run_files = [f for f in after_files if "steamapprun" in f.name]
+    # Run-recorded files are identified by collect.classify on the copied name,
+    # which keeps the original basename after its last "__". snapshot() asserts
+    # the class survives the copy; were it lost, run_created would silently
+    # become 0 -- a plausible result, not an error.
+    from .collect import classify
+    run_files = [f for f in after_files if classify(f) == "run_recorded"]
 
     new_hashes: dict[str, list[str]] = {}
     run_created: dict[str, list[str]] = {}
@@ -404,8 +459,20 @@ def replay_stats(
     env: dict[str, str],
     threads: int = 4,
     timeout_s: int = 30,
+    whitelist: Path | None = None,
+    module_cache_mb: int = 0,
+    single_process: bool = False,
 ) -> ReplayResult:
-    """Run fossilize-replay --enable-pipeline-stats against foz_path.
+    """Run the patched replayer (REPLAY_TOOL) --enable-pipeline-stats against foz_path.
+
+    `whitelist` restricts the replay to the pipelines of a hash-only whitelist
+    (an iteration set, `experiment.iteration`); `module_cache_mb` sizes the
+    replayer's own SPIR-V module cache, which master mode splits between children
+    (the 256 MB default left 17 MB each and evicted ~115k modules per cs2 child).
+    `single_process` runs one process with `threads` threads instead of master mode:
+    graphics-pipeline-library titles (cs2) then compile each library once instead of
+    once per child. It gives up crash isolation and per-pipeline timeouts, so it is
+    for titles with no crash history (cs2: 0 crashes, 0 timeouts in the census).
 
     Goes through provenance.run_recorded, which tees stdout/stderr into
     <session>/logs/<step>.*.log AND records a step carrying the VK_/RADV_/
@@ -420,19 +487,39 @@ def replay_stats(
     failures (RT/vkd3d quirks) do not abort the run -- fossilize-replay
     skips and logs them internally; --timeout-seconds bounds each one.
     """
-    tool = _tool("fossilize-replay", session)
+    tool = _tool(REPLAY_TOOL, session)
     util.ensure_dir(out_path.parent)
+    # Patch 0004 makes each child APPEND to its stats file so that a restarted child
+    # keeps its predecessor's work. Stale files from an earlier run at the same path
+    # would therefore be merged into this one. Refuse instead of deleting: session
+    # paths are unique per label, so this only fires on a genuine collision.
+    stale = sorted(out_path.parent.glob(out_path.name + "*.__tmp.foz"))
+    if stale or out_path.exists():
+        raise FozError(f"refusing to replay into {out_path}: earlier output exists "
+                       f"({len(stale)} stats fragment(s)); use a fresh label")
+    # --master-process runs the work in child processes and restarts a child that
+    # crashes or hangs, skipping the pipeline that did it. Without it one driver
+    # abort ends the whole replay: r6siege produced no rows at all, and
+    # 007firstlight died mid-run, when RADV's SPIR-V frontend aborted on a single
+    # shader (2026-10-06). Per-pipeline timeouts are also only attributable in this
+    # mode. The master merges each child's stats into out_path.
     argv = [
         str(tool),
         "--enable-pipeline-stats", str(out_path),
+        *([] if single_process else ["--master-process"]),
         "--num-threads", str(threads),
         "--timeout-seconds", str(timeout_s),
-        str(foz_path),
     ]
-    # --timeout-seconds is *per pipeline*; this outer bound is a safety net
-    # against the whole process wedging, not the normal path.
+    if module_cache_mb > 0:
+        argv += ["--shader-cache-size", str(module_cache_mb)]
+    if whitelist is not None:
+        argv += ["--on-disk-replay-whitelist", str(whitelist),
+                 "--on-disk-replay-whitelist-mask", "pipeline"]
+    argv.append(str(foz_path))
+    # --timeout-seconds is *per pipeline*; this outer bound is a safety net against
+    # the whole process wedging. Million-pipeline titles legitimately take hours.
     proc = provenance.run_recorded(
-        session, step, argv, env=env, timeout=max(1800, timeout_s * 200)
+        session, step, argv, env=env, timeout=max(12 * 3600, timeout_s * 200)
     )
 
     stderr_log = session.subdir("logs") / f"{step.replace('/', '_').replace(' ', '_')}.stderr.log"
@@ -449,6 +536,49 @@ def replay_stats(
             num_rows = max(sum(1 for _ in fh) - 1, 0)  # minus header
 
     return ReplayResult(out_path, proc.returncode, num_rows, failure_count)
+
+
+def normalize_hash(value: str) -> str:
+    """One spelling for a pipeline hash: lowercase hex, no 0x, 16 digits."""
+    text = str(value).strip().lower()
+    text = text.removeprefix("0x")
+    return text.zfill(16)
+
+
+def normalize_hash_series(values: pd.Series) -> pd.Series:
+    """`normalize_hash` over a whole column (millions of rows).
+
+    A comprehension, not a `.str` chain: without pyarrow each pandas string
+    method is its own per-element Python pass, and the four-method chain took
+    1.2 s against 0.6 s for this on 1.5M hashes (measured 2026-10-07).
+    """
+    return pd.Series([normalize_hash(v) for v in values.tolist()],
+                     index=values.index, dtype=str)
+
+
+#: One payload-carrying entry of `fossilize-list --size`. Hash-only whitelist
+#: entries (", 0 uncompressed bytes") and the two "Total size" trailer lines do
+#: not match; the trailer used to be counted as a pipeline named "Total".
+_PAYLOAD_LINE = re.compile(
+    r"^(?:0x)?([0-9a-fA-F]{1,16}) \d+ compressed bytes, [1-9]\d* uncompressed bytes$", re.M)
+
+
+def payload_pipeline_hashes(foz_path: Path) -> set[str]:
+    """Pipelines in a database that carry a payload, i.e. that can be replayed.
+
+    This is the coverage denominator. Steam whitelist databases contribute
+    hash-only entries (0 uncompressed bytes) that no replayer can compile, so
+    counting them would understate coverage for a reason that is not a fault.
+
+    cs2 lists ~1.5M graphics pipelines. Measured on it (2026-10-07): one
+    compiled regex over the listing takes 1.6 s, a line loop 1.8 s and pandas
+    `.str` methods 6.1 s -- without pyarrow those run per element in Python.
+    """
+    hashes: set[str] = set()
+    for tag in (_PIPELINE_TAGS["graphics"], _PIPELINE_TAGS["compute"], _PIPELINE_TAGS["raytracing"]):
+        proc = run_tool("fossilize-list", [str(foz_path), "--tag", str(tag), "--size"])
+        hashes.update(h.lower().zfill(16) for h in _PAYLOAD_LINE.findall(proc.stdout))
+    return hashes
 
 
 # ---------------------------------------------------------------------------

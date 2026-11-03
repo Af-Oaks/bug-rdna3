@@ -1,0 +1,77 @@
+# A1.3 -- the compiler-ablation ladder at fixed wave32.
+#
+# DRAFT FOR USER EVALUATION, written 2026-10-06. Do not run before review.
+# Track A, static and clock-free. Every arm is B (stock-wave32) plus exactly one
+# ACO_DEBUG change, so wave size is held at 32 and VOPD exists in the reference.
+# The four new profiles passed `tcc profile audit` on Sol Cesto on 2026-10-05.
+
+[experiment]
+id = "A1.3"
+title = "What each ACO scheduling pass and wait placement does to emitted code (wave32)"
+hypothesis = """
+Each of ACO's late passes leaves a distinct, attributable footprint in emitted
+code and in ACO's own cost model:
+
+  * the VOPD pass forms dual-issue pairs (B vs stock-wave32-novopd);
+  * the post-RA ILP scheduler reorders for latency hiding (B vs -noilp);
+  * the pre-RA scheduler trades instruction overlap against register pressure,
+    so it moves VGPRs and physical-wave capacity
+    (-nosched vs -presched-only: the only pass that differs between them);
+  * delayed wait placement hides memory latency (B vs -forcewait).
+
+The footprints are mechanism evidence for the behavioral model (VOPD,
+delay/dependency, registers/occupancy, memory access). None of them is a
+measurement of time.
+"""
+arms = ["stock-wave32", "stock-wave32-novopd", "stock-wave32-noilp",
+        "stock-wave32-presched-only", "stock-wave32-nosched", "stock-wave32-forcewait"]
+control = "stock-wave32"
+# Start where the profiles were audited. Extend to A1.2's titles only after this
+# pilot's results have been cross-checked.
+games = ["solcesto"]
+metrics = ["vopd", "valu", "salu", "instructions", "vgprs", "spilled_vgprs",
+           "scratch", "max_waves", "code_size", "latency", "inverse_throughput",
+           "vmem", "smem", "vmem_clause", "smem_clause", "copies", "branches"]
+join_key = ["pipeline_hash", "stage"]
+min_join_rate = 0.95
+null_arm = true
+notes = """
+Read the contrasts in pairs, not all against the control:
+  VOPD pass               stock-wave32           vs stock-wave32-novopd
+  post-RA ILP scheduler   stock-wave32           vs stock-wave32-noilp
+  pre-RA scheduler        stock-wave32-presched-only vs stock-wave32-nosched
+  wait placement          stock-wave32           vs stock-wave32-forcewait
+The runner's per-arm summaries do not compute these pairs; the analysis does.
+
+The nosched/presched-only pair exists because ACO has no flag for the pre-RA
+scheduler alone: `nosched` turns off three passes (aco_ir.cpp:35). Against
+presched-only (`nosched-ilp,nosched-vopd`) exactly one pass differs,
+`schedule_program` (aco_interface.cpp:126).
+
+force-waitcnt is a diagnostic ablation (aco_insert_waitcnt.cpp:571), never a
+configuration anyone would ship. Its delta measures how much ACO's normal wait
+placement contributes to its own model, not a GPU stall.
+
+Delay hints: no ACO flag disables insert_delay_alu, so this ladder can only
+observe how s_delay_alu changes under the scheduler ablations. Removing hints
+outright would need a patched Mesa (the `custom` driver), which is out of scope.
+
+Result use follows src/experiment/review.py, as in A1.2.
+"""
+
+[acceptance]
+primary_metric = "latency"
+criteria = """
+For each of the four pairs: the fraction of executables whose emitted code
+changed, and paired deltas in instructions, VGPRs, physical-wave capacity,
+spills, code size and ACO's latency and inverse-throughput model, with raw
+denominators. A pass that changes nothing on this title is a valid finding about
+the title. Report each pair separately; never sum deltas across passes.
+"""
+falsified_if = """
+If -nosched and -presched-only produce identical VGPRs and capacity on almost
+every executable, the pre-RA scheduler is not a register-pressure lever on this
+code, and BH-004's intervention must come from wave policy alone. If -forcewait
+leaves ACO's model unchanged where memory instructions exist, the model does not
+see wait placement and cannot be used as memory-mechanism evidence.
+"""

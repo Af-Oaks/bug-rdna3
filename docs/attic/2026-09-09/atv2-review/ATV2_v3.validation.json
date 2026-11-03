@@ -1,0 +1,27 @@
+{
+  "build": {
+    "command": [
+      "latexmk",
+      "-pdf",
+      "-interaction=nonstopmode",
+      "-halt-on-error",
+      "-file-line-error",
+      "ATV2_v3.tex"
+    ],
+    "returncode": 0,
+    "stderr_tail": ""
+  },
+  "revision": 3,
+  "tex": "/home/methos/Documents/faculdade/TCC_bug_amd/docs/faculdade/atv2/ATV2_v3.tex",
+  "pdf": "/home/methos/Documents/faculdade/TCC_bug_amd/docs/faculdade/atv2/ATV2_v3.pdf",
+  "problems": [],
+  "pages": 6,
+  "unresolved_marks": 0,
+  "log_failures": [],
+  "overfull_boxes": 1,
+  "sha256": {
+    "tex": "1d70b5865295f6ac1818f0864222ee624e855b4b642b256c1bcfe7f2f240f030",
+    "pdf": "2c6fc29e712e72bac2ce0349a6e53a8a3ed64e5680e9a0f23a09f7d126732c66"
+  },
+  "status": "ok"
+}

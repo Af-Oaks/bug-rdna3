@@ -1,0 +1,29 @@
+# B plus ACO_DEBUG=force-waitcnt: memory waits forced right after each access.
+#
+# Added 2026-10-05 for the memory-access mechanism (BH-006). With this flag
+# `insert_waitcnt` emits an s_waitcnt immediately after any instruction that
+# leaves a counter outstanding (aco_insert_waitcnt.cpp:571), instead of delaying
+# the wait until the value is needed. The difference from B therefore shows how
+# much latency hiding ACO's normal wait placement provides -- in emitted code and
+# in ACO's cost model only. It is a diagnostic ablation, never a configuration
+# anyone would ship, and it says nothing about GPU time.
+
+[profile]
+name = "stock-wave32-forcewait"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+ACO_DEBUG = "force-waitcnt"
+
+[bite]
+baseline = "stock-wave32"
+metric = "latency"
+change = "differs"
+min_fraction = 0.25
+note = "DEBUG_FORCE_WAITCNT in aco_insert_waitcnt.cpp:571. Floor fixed 2026-10-05 before measurement."

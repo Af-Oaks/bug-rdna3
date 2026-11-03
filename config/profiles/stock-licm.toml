@@ -1,0 +1,28 @@
+# A (RADV's default wave policy) compiled by the licm RADV variant (Track A3 remedy).
+#
+# Added 2026-10-26. nir_opt_licm hoists only from blocks that dominate the loop exit, and
+# the body of a top-tested loop never does, so a loop-invariant descriptor load in it runs
+# every iteration with a wait before the loads that use it (pattern_attack scalar cases).
+# scripts/aco-patches/licm/0001 hoists loads flagged ACCESS_CAN_SPECULATE, with their
+# invariant address ALU, and flags RADV's uniform descriptor loads speculatable. Built by
+# scripts/build_mesa_aco_variant.sh licm; every dispatch records the ICD and library hash.
+
+[profile]
+name = "stock-licm"
+driver = "stock"
+radv_debug = []
+radv_perftest = []
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+VK_ICD_FILENAMES = "/home/methos/Documents/faculdade/TCC_bug_amd/build/install_aco_licm/share/vulkan/icd.d/radeon_icd.x86_64.json"
+
+[bite]
+baseline = "stock"
+metric = "latency"
+change = "differs"
+min_fraction = 0.005
+note = "Only stages with an invariant descriptor load inside a non-exit-dominating loop block move. 0.5% set 2026-10-26 before any corpus data; per kernel the bite is proven by the pattern_attack static gate (descriptor s_load out of the loop)."

@@ -1,0 +1,59 @@
+{
+  "id": "MB-fp32-vopd-explore",
+  "written": "2026-10-24",
+  "status": "exploratory",
+  "why": "User direction 2026-10-24: start generating timing results without waiting for the root clock grant, reading each duration together with the clock, activity and cache counters recorded while it ran. The frozen experiment.json and its pinned decision path are unchanged; nothing here can produce its verdicts.",
+  "claim_level": "exploratory: clocks not pinned; every duration is reported with the sysfs clock/activity telemetry sampled during it and an in-run A/A noise floor. A ratio here is a lead for the pinned path, not a result of it.",
+  "reference": "stock-wave32",
+  "profiles": [
+    "stock",
+    "stock-novopd",
+    "stock-nosched",
+    "stock-llvm",
+    "stock-wave32",
+    "stock-wave32-novopd",
+    "stock-wave32-noilp",
+    "stock-wave32-nosched",
+    "stock-wave32-presched-only",
+    "stock-wave32-forcewait"
+  ],
+  "cases": {
+    "w8": {
+      "count": 256,
+      "iterations": 1048576,
+      "batch": 11,
+      "purpose": "8 wave32 waves on 120 SIMDs: one wave per SIMD at most, nothing to hide latency with."
+    },
+    "w120": {
+      "count": 3840,
+      "iterations": 65536,
+      "batch": 105,
+      "purpose": "About one wave32 per SIMD if spread evenly."
+    },
+    "w480": {
+      "count": 15360,
+      "iterations": 16384,
+      "batch": 350,
+      "purpose": "About four wave32 waves per SIMD."
+    },
+    "w1920": {
+      "count": 61440,
+      "iterations": 4096,
+      "batch": 420,
+      "purpose": "About sixteen wave32 waves per SIMD, the compiled occupancy limit (Subgroups per SIMD = 16)."
+    }
+  },
+  "batch_note": "Batches sized on 2026-10-24/25 from unpinned probe dispatches so one timed repetition lasts about 100 ms under wave32. 25 ms was tried first (run shake0): each repetition starts with a clock ramp and the firmware table lags by ~5-7 ms, so a quarter of a short window read low. At 100 ms the ramp is under a tenth of the window and `steady_mhz` (second-half median) excludes it.",
+  "blocks": 8,
+  "warmup": 3,
+  "repetitions": 5,
+  "telemetry_interval_s": 0.002,
+  "required_gates": [
+    "E1",
+    "E5",
+    "E7",
+    "E8"
+  ],
+  "recorded_gates_note": "E2/E3/E4 (clock pin and its grant) are not needed by this path; E6 (other GPU clients) is recorded with every run, not enforced, and must be read with the results.",
+  "noise_rule": "A profile whose ISA is byte-identical to the reference is a null control. A profile is reported as moving only when its block-ratio 95% interval excludes both 1 and the A/A twin's interval."
+}

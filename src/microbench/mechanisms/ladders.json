@@ -1,0 +1,1023 @@
+{
+  "id": "MB-mechanisms",
+  "written": "2026-10-25",
+  "status": "exploratory",
+  "why": "User goal 2026-10-25 (docs/plans/REPLAY_MICROBENCH_GOAL.md): replays are the final target; these ladders isolate the mechanisms the replayed scenes cannot vary on their own or barely contain (Phase 1 inventory of AC6 scenes 2 and 3).",
+  "claim_level": "exploratory: clocks not pinned (no root grant, gate 4 unmet). Every duration carries the sysfs clock/activity/power sampled during it, an in-run A/A twin and null controls; a ratio is a lead, not a confirmatory result.",
+  "required_gates": [
+    "E1",
+    "E5",
+    "E7",
+    "E8"
+  ],
+  "blocks": 6,
+  "warmup": 2,
+  "repetitions": 4,
+  "telemetry_interval_s": 0.002,
+  "target_rep_ns": 100000000,
+  "max_dispatch_ns": 500000000,
+  "cases": {
+    "low": {
+      "count": 3840,
+      "iterations": 65536,
+      "purpose": "60 workgroups: about one wave64 or two wave32 per SIMD pair; latency exposed"
+    },
+    "full": {
+      "count": 61440,
+      "iterations": 4096,
+      "purpose": "960 workgroups: every WGP full up to the occupancy limit"
+    },
+    "stride_low": {
+      "count": 4096,
+      "iterations": 65536,
+      "purpose": "Power-of-two input count; sparse launch with fixed total useful work"
+    },
+    "stride_full": {
+      "count": 65536,
+      "iterations": 4096,
+      "purpose": "Power-of-two input count; larger launch with fixed total useful work"
+    },
+    "full_ic": {
+      "count": 30720,
+      "iterations": 8192,
+      "purpose": "480 workgroups with an iteration count that is a multiple of the largest loop body"
+    },
+    "fp16_low": {
+      "count": 3840,
+      "iterations": 256,
+      "purpose": "60 workgroups with iteration count keeping all FP16 integer sums below 2^11 = 2048"
+    },
+    "fp16_full": {
+      "count": 61440,
+      "iterations": 256,
+      "purpose": "960 workgroups with iteration count keeping all FP16 integer sums below 2^11 = 2048"
+    }
+  },
+  "ladders": {
+    "MB-013a": {
+      "kernel": "kernel_occupancy.comp",
+      "variable": "LDS_BYTES",
+      "values": [
+        0,
+        8192,
+        16384,
+        32768,
+        65536
+      ],
+      "fixed": {
+        "BOUND": 1,
+        "WSET_LOG2": 24
+      },
+      "probe_log2": 24,
+      "memory": "vram",
+      "cases": [
+        "full"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "ds_|buffer_load|global_load",
+      "question": "What does occupancy buy for a dependent DRAM-latency chain, at fixed code? LDS per workgroup caps workgroups per WGP (128 KB / LDS_BYTES).",
+      "step": 8
+    },
+    "MB-013b": {
+      "kernel": "kernel_occupancy.comp",
+      "variable": "LDS_BYTES",
+      "values": [
+        0,
+        8192,
+        16384,
+        32768,
+        65536
+      ],
+      "fixed": {
+        "BOUND": 0
+      },
+      "cases": [
+        "full"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "v_fma|v_dual_fmac|v_pk_fma",
+      "question": "The same for a dependent FP32 chain: how many waves hide VALU dependency latency?",
+      "step": 8,
+      "min_signature": 8
+    },
+    "MB-013c": {
+      "kernel": "kernel_occupancy.comp",
+      "variable": "LDS_BYTES",
+      "values": [
+        0,
+        8192,
+        16384,
+        32768,
+        65536
+      ],
+      "fixed": {
+        "BOUND": 2,
+        "WSET_LOG2": 24
+      },
+      "probe_log2": 24,
+      "memory": "vram",
+      "cases": [
+        "full"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "ds_|buffer_load|global_load",
+      "question": "What does occupancy buy for a dependent DRAM-latency chain when each workgroup's lanes read one contiguous 1 KB block per step, so lines in flight scale with resident waves?",
+      "step": 8
+    },
+    "MB-014": {
+      "kernel": "kernel_diverge.comp",
+      "variable": "PATTERN",
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "v_fma|v_fmac|v_dual_fmac|v_dual_fma|v_pk_fma",
+      "question": "What does branch divergence cost under wave32 vs wave64, including the lane-32 split that only wave64 sees as divergent?",
+      "step": 16,
+      "min_signature": 32
+    },
+    "MB-015": {
+      "kernel": "kernel_lds.comp",
+      "variable": "STRIDE",
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64
+      ],
+      "fixed": {
+        "BARRIER": 1
+      },
+      "cases": [
+        "full"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "ds_",
+      "question": "How does an LDS access stride (bank conflicts) change the cost of a write-barrier-read step?",
+      "step": 4
+    },
+    "MB-015b": {
+      "kernel": "kernel_lds.comp",
+      "variable": "BARRIER",
+      "values": [
+        0,
+        1
+      ],
+      "fixed": {
+        "STRIDE": 1
+      },
+      "execution_blocked_values": {"0": "neighbor read races another invocation's write without a barrier"},
+      "timing_blocked": "MB-015b barrier-off neighbor access is unsynchronized; use MB-043",
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "ds_",
+      "question": "What does one workgroup barrier per LDS step cost, wave32 vs wave64 (one or two waves per workgroup)?",
+      "step": 4
+    },
+    "MB-047": {
+      "kernel": "kernel_branch_select.comp", "variable": "MODE", "values": [0, 1],
+      "fixed": {"PATTERN": 1, "FAULT": 0}, "step": 16, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma|v_fmac|v_dual_fmac|v_dual_fma", "min_signature": 1,
+      "timing_blocked": "MB-047 pilot requires per-mode work and branch qualification",
+      "question": "Can branch and source select retain equivalent per-lane work with observable predicates?"
+    },
+    "MB-047a": {
+      "kernel": "kernel_branch_select.comp", "variable": "PATTERN", "values": [0, 1, 2],
+      "fixed": {"MODE": 0, "FAULT": 0}, "step": 16, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma|v_fmac|v_dual_fmac|v_dual_fma", "min_signature": 1,
+      "timing_blocked": "MB-047 pilot requires per-mode work and branch qualification",
+      "question": "What code represents uniform, alternating and split branch predicates?"
+    },
+    "MB-047b": {
+      "kernel": "kernel_branch_select.comp", "variable": "PATTERN", "values": [0, 1, 2],
+      "fixed": {"MODE": 1, "FAULT": 0}, "step": 16, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma|v_fmac|v_dual_fmac|v_dual_fma", "min_signature": 1,
+      "timing_blocked": "MB-047 pilot requires per-mode work and branch qualification",
+      "question": "What code represents uniform, alternating and split selected multipliers?"
+    },
+    "MB-046": {
+      "kernel": "kernel_lds_exchange_fixed.comp", "variable": "STRIDE", "values": [1, 2, 4, 8, 16, 32, 64],
+      "fixed": {"FAULT": 0}, "step": 4, "cases": ["full"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "ds_", "min_signature": 1,
+      "work_loop_gate": {"operations": {
+        "lds_load": {"count": 4, "opcodes": {"^ds_load_b32$": 1}},
+        "lds_store": {"count": 4, "opcodes": {"^ds_store_b32$": 1}}
+      }},
+      "timing_blocked": "MB-046 requires fixed-allocation, dataflow and held-clock qualification",
+      "question": "Can synchronized cross-lane stride retain the same LDS allocation?",
+      "signature_note": "16 KiB allocation must be separately checked for every case."
+    },
+    "MB-045": {
+      "kernel": "kernel_lds_exchange.comp", "variable": "STRIDE", "values": [1, 2, 4, 8, 16, 32, 64],
+      "fixed": {"FAULT": 0}, "step": 4, "cases": ["full"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "ds_", "min_signature": 1,
+      "work_loop_gate": {"operations": {
+        "lds_load": {"count": 4, "opcodes": {"^ds_load_b32$": 1}},
+        "lds_store": {"count": 4, "opcodes": {"^ds_store_b32$": 1}}
+      }},
+      "timing_blocked": "MB-045 requires dataflow and held-clock timing qualification",
+      "question": "Can synchronized cross-lane LDS exchange retain address-sensitive output?",
+      "signature_note": "Source stride does not establish a hardware bank mapping."
+    },
+    "MB-044b": {
+      "kernel": "kernel_lds_private_ordered.comp", "variable": "STRIDE", "values": [1, 2, 4, 8, 16, 32, 64],
+      "fixed": {"BARRIER": 0, "FAULT": 0}, "step": 4, "cases": ["full"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "ds_", "min_signature": 1,
+      "work_loop_gate": {"operations": {
+        "lds_load": {"count": 4, "opcodes": {"^ds_load_b32$": 1}},
+        "lds_store": {"count": 4, "opcodes": {"^ds_store_b32$": 1}},
+        "fp32_add": {"count": 16, "opcodes": {"^v_(?:dual_)?add_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "MB-044b requires matched final-ISA and held-clock timing qualification",
+      "question": "How does per-lane LDS spacing affect ordered accesses without control barriers?",
+      "signature_note": "Unique addresses and source stride do not establish measured bank conflicts."
+    },
+    "MB-044c": {
+      "kernel": "kernel_lds_private_ordered.comp", "variable": "STRIDE", "values": [1, 2, 4, 8, 16, 32, 64],
+      "fixed": {"BARRIER": 1, "FAULT": 0}, "step": 4, "cases": ["full"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "ds_", "min_signature": 1,
+      "work_loop_gate": {"operations": {
+        "lds_load": {"count": 4, "opcodes": {"^ds_load_b32$": 1}},
+        "lds_store": {"count": 4, "opcodes": {"^ds_store_b32$": 1}},
+        "fp32_add": {"count": 16, "opcodes": {"^v_(?:dual_)?add_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "MB-044c requires matched final-ISA and held-clock timing qualification",
+      "question": "How does per-lane LDS spacing affect ordered accesses with control barriers?",
+      "signature_note": "Unique addresses and source stride do not establish measured bank conflicts."
+    },
+    "MB-044": {
+      "kernel": "kernel_lds_private_ordered.comp", "variable": "BARRIER", "values": [0, 1],
+      "fixed": {"STRIDE": 1, "FAULT": 0}, "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "ds_", "min_signature": 1,
+      "work_loop_gate": {"operations": {
+        "lds_load": {"count": 4, "opcodes": {"^ds_load_b32$": 1}},
+        "lds_store": {"count": 4, "opcodes": {"^ds_store_b32$": 1}},
+        "fp32_add": {"count": 16, "opcodes": {"^v_(?:dual_)?add_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "MB-044 requires matched final-ISA and held-clock timing qualification",
+      "question": "Can shared-memory ordering retain per-lane LDS work with and without a workgroup barrier?",
+      "signature_note": "Shared memory barriers are common source work but their lowering may differ."
+    },
+    "MB-043": {
+      "kernel": "kernel_lds_private_atomic.comp", "variable": "BARRIER", "values": [0, 1],
+      "fixed": {"STRIDE": 1, "FAULT": 0}, "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "ds_", "min_signature": 1,
+      "work_loop_gate": {"operations": {
+        "lds_load": {"count": 4, "opcodes": {"^ds_load_b32$": 1}},
+        "lds_store": {"count": 4, "opcodes": {"^ds_store_b32$": 1}},
+        "fp32_add": {"count": 16, "opcodes": {"^v_(?:dual_)?add_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "MB-043 needs a frozen final-ISA atomic/barrier work gate and held-clock timing protocol",
+      "question": "What changes when barriers surround same-lane LDS atomic operations?",
+      "signature_note": "Same-lane atomics avoid cross-invocation races; inspect exact LDS and barrier operations before comparison."
+    },
+    "MB-043b": {
+      "kernel": "kernel_lds_private_atomic.comp", "variable": "STRIDE", "values": [1, 2, 4, 8, 16, 32, 64],
+      "fixed": {"BARRIER": 1, "FAULT": 0}, "step": 4, "cases": ["full"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "ds_", "min_signature": 1,
+      "work_loop_gate": {"operations": {
+        "lds_load": {"count": 4, "opcodes": {"^ds_load_b32$": 1}},
+        "lds_store": {"count": 4, "opcodes": {"^ds_store_b32$": 1}},
+        "fp32_add": {"count": 16, "opcodes": {"^v_(?:dual_)?add_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "MB-043b needs a frozen final-ISA atomic/barrier work gate and held-clock timing protocol",
+      "question": "How do unique per-lane LDS atomic addresses change under stride?",
+      "signature_note": "Index uniqueness does not establish bank mapping or measure conflict cost."
+    },
+    "MB-016": {
+      "kernel": "kernel_trans.comp",
+      "variable": "MODE",
+      "values": [
+        0,
+        1,
+        2
+      ],
+      "cases": [
+        "low",
+        "full"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32",
+        "stock-wave32-forcedeps"
+      ],
+      "reference": "stock-wave32",
+      "signature": "v_exp_f32",
+      "question": "What does a transcendental dependency cost, and how much do ACO's minimal hazard waits save over full dependency waits (force-waitdeps)?",
+      "step": 8
+    },
+    "MB-017": {
+      "kernel": "kernel_clause.comp",
+      "variable": "LOADS",
+      "values": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "fixed": {
+        "WSET_LOG2": 16
+      },
+      "probe_log2": 16,
+      "memory": "vram",
+      "cases": [
+        "low",
+        "full"
+      ],
+      "profiles": [
+        "stock-wave32",
+        "stock-wave32-forcewait",
+        "stock-wave32-nosched"
+      ],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load",
+      "question": "How much does grouping independent loads before one wait (s_clause) buy at L2, and what do forced waits or no scheduling cost as the group grows?",
+      "step": 1
+    },
+    "MB-017b": {
+      "kernel": "kernel_clause.comp",
+      "variable": "LDS_BYTES",
+      "values": [
+        0,
+        8192,
+        16384,
+        32768,
+        65536
+      ],
+      "fixed": {
+        "LOADS": 4,
+        "WSET_LOG2": 16
+      },
+      "probe_log2": 16,
+      "memory": "vram",
+      "cases": [
+        "full"
+      ],
+      "step": 1,
+      "profiles": [
+        "stock-wave32",
+        "stock-wave32-forcewait"
+      ],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load",
+      "question": "At which resident-wave count do forced waits after each load start to cost what they cost AC6's replayed frames (+25-34%)? Four independent L2 loads per step, occupancy capped by LDS."
+    },
+    "MB-018": {
+      "kernel": "kernel_icache.comp",
+      "variable": "BODY",
+      "values": [
+        64,
+        256,
+        1024,
+        4096,
+        8192
+      ],
+      "cases": [
+        "low",
+        "full_ic"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32",
+        "stock-wave32-novopd"
+      ],
+      "reference": "stock-wave32",
+      "signature": "v_fma|v_dual|v_mul|v_add",
+      "question": "When a loop body outgrows the 32 KB instruction cache, how much does the time per step rise, and does VOPD's denser encoding change it?",
+      "step": 8192
+    },
+    "MB-019": {
+      "kernel": "kernel_subgroup.comp",
+      "variable": "OPK",
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "target_env": "vulkan1.1",
+      "cases": [
+        "full"
+      ],
+      "profiles": [
+        "stock@64",
+        "stock@32"
+      ],
+      "reference": "stock@32",
+      "signature": "dpp|v_permlane|v_readlane|v_readfirstlane|ds_swizzle|ds_bpermute",
+      "question": "What does a subgroup reduction, scan, shuffle or broadcast cost under wave32 vs wave64? (RADV keeps subgroup-using shaders at 64 under cswave32, so the size is required per pipeline: stock@N.)",
+      "step": 4
+    },
+    "MB-020": {
+      "kernel": "kernel_stream.comp",
+      "variable": "QUAL",
+      "values": [
+        0,
+        1,
+        2
+      ],
+      "fixed": {
+        "WSET_LOG2": 24
+      },
+      "probe_log2": 24,
+      "memory": "vram",
+      "cases": [
+        "full"
+      ],
+      "profiles": [
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "buffer_store|global_store",
+      "question": "Do the GLSL memory qualifiers change the store cache-policy bits ACO emits, and what do scattered streaming stores cost under each?",
+      "step": 1
+    },
+    "MB-023": {
+      "kernel": "kernel_execmask.comp",
+      "variable": "MASKS",
+      "values": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "step": 4,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "cndmask",
+      "min_signature": 4,
+      "question": "Where does ACO insert hazard waits for compare-written lane masks read by VALU (v_cndmask), wave64 vs wave32, and what do they cost? Track A line A2, seeded by Elden Ring's high mask-write rate.",
+      "signature_note": "wave32 pairs the selects into v_dual_cndmask_b32 (first gate run, 2026-10-26), so any cndmask counts"
+    },
+    "MB-023b": {
+      "kernel": "kernel_execmask_bfi.comp",
+      "variable": "MASKS",
+      "values": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "step": 4,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "v_bfi",
+      "min_signature": 1,
+      "question": "Does building MB-023's selects from bits (no compare, no lane mask) remove the wave64 VCC-rewrite hazard waits and their cost? Track A line A5, remedy for MB-023.",
+      "signature_note": "remedy kernel: the select must compile to v_bfi_b32 (or equivalent bit ops) with no v_cndmask; compare depctr and time against MB-023 at the same MASKS"
+    },
+    "MB-023c": {
+      "kernel": "kernel_execmask.comp",
+      "variable": "MASKS",
+      "values": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "step": 4,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-maskvcc",
+        "stock-wave32"
+      ],
+      "reference": "stock",
+      "signature": "cndmask",
+      "min_signature": 4,
+      "question": "Does spreading wave64 lane masks over distinct SGPR pairs (ACO patch maskvcc) remove MB-023's s_waitcnt_depctr waits and their cost, against stock wave64 and wave32? Track A line A5, compiler remedy for MB-023.",
+      "signature_note": "same kernel as MB-023; read depctr per profile: maskvcc must drop the va_vcc waits without adding va_sdst ones"
+    },
+    "MB-024": {
+      "kernel": "kernel_transuse.comp",
+      "variable": "GAP",
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6
+      ],
+      "fixed": {
+        "ORDER": 0
+      },
+      "step": 8,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "v_exp_f32",
+      "min_signature": 8,
+      "question": "Does ACO place independent VALU work between a transcendental and its first use, so the TransUse wait (s_waitcnt_depctr va_vdst) goes away, when the source puts that work after the use? Track A line A2, seeded by the AC6 join (37.5% of commands carry trans-then-use waits).",
+      "signature_note": "read va_vdst depctr per step and per GAP: a count that falls with GAP means the scheduler fills the gap; time vs GAP 0 says what the extra FMAs cost"
+    },
+    "MB-024b": {
+      "kernel": "kernel_transuse.comp",
+      "variable": "GAP",
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6
+      ],
+      "fixed": {
+        "ORDER": 1
+      },
+      "step": 8,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "v_exp_f32",
+      "min_signature": 8,
+      "question": "The gap filled by hand: the same FMAs placed between the transcendental and its use in the source. Track A line A5, source remedy for MB-024.",
+      "signature_note": "a GAP whose final code digest equals MB-024's means ACO already orders it this way (a null control); compare time at equal GAP across the two runs, each against its own A/A twin"
+    },
+    "MB-025": {
+      "kernel": "kernel_heap.comp",
+      "variable": "HEAP",
+      "values": [
+        1,
+        64,
+        1024,
+        16384,
+        65536
+      ],
+      "probe_log2": 8,
+      "step": 8,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "buffer_load",
+      "min_signature": 2,
+      "fixed": {
+        "MODE": 0
+      },
+      "question": "What does a loop-varying descriptor-heap index (the vkd3d-proton pattern: s_load of the descriptor, then buffer_load through it, every pass) cost as the heap's footprint grows from one descriptor to 1 MB? Track A line A3, the weak spot licm cannot hoist.",
+      "signature_note": "read s_load per loop in the static digest: the descriptor load must stay in the loop at every HEAP > 1; HEAP 1 indexes one descriptor (a null control against MB-025c)"
+    },
+    "MB-025b": {
+      "kernel": "kernel_heap.comp",
+      "variable": "HEAP",
+      "values": [
+        1,
+        64,
+        1024,
+        16384,
+        65536
+      ],
+      "probe_log2": 8,
+      "step": 8,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "buffer_load",
+      "min_signature": 2,
+      "fixed": {
+        "MODE": 1
+      },
+      "question": "Does software pipelining (the next pass's descriptor and words loaded at the end of this pass) hide the heap reload? Track A line A5, source remedy for MB-025; a compiler loop pipeliner would emit the same.",
+      "signature_note": "compare time at equal HEAP against MB-025, each against its own A/A twin; the static digest must show the loads after the adds, not hoisted back to their use"
+    },
+    "MB-042": {
+      "kernel": "kernel_transuse_marker.comp", "variable": "ORDER", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 8, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_exp_f32", "min_signature": 8,
+      "work_loop_gate": {
+        "operations": {
+          "fp32_exp": {"count": 8, "opcodes": {"^v_exp_f32(?:_e\\d+)?$": 1}},
+          "fp32_fma": {"count": 80, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-042 requires qualified spacing, matched-work interpretation, and held clock gates",
+      "question": "Can a post-consumer dependency yield a same-profile close-use control?",
+      "signature_note": "The marker intentionally changes filler dataflow; audit exp-to-read distance and other emitted work."
+    },
+    "MB-041": {
+      "kernel": "kernel_transuse_gap.comp", "variable": "ORDER", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 8, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_exp_f32", "min_signature": 8,
+      "work_loop_gate": {
+        "operations": {
+          "fp32_exp": {"count": 8, "opcodes": {"^v_exp_f32(?:_e\\d+)?$": 1}},
+          "fp32_fma": {"count": 80, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-041 requires a qualified spacing contrast and held clock gates",
+      "question": "Can same-work filler create a qualified no-wait TransUse interval?",
+      "signature_note": "The work-count gate does not establish exp-to-first-read distance; inspect dataflow separately."
+    },
+    "MB-040": {
+      "kernel": "kernel_transuse_samework.comp", "variable": "ORDER", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 8, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_exp_f32", "min_signature": 8,
+      "work_loop_gate": {
+        "operations": {
+          "fp32_exp": {"count": 8, "opcodes": {"^v_exp_f32(?:_e\\d+)?$": 1}},
+          "fp32_fma": {"count": 48, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-040 requires qualified same-work timing and held clock gates",
+      "question": "Does placement of equal independent work change TransUse waits?",
+      "signature_note": "Count scalar FMA slots in the work loop; equal opcode counts do not prove equivalent dependency scheduling."
+    },
+    "MB-039-full-baseline": {
+      "kernel": "kernel_fma_multiplicand.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0, "CLOCK": 0, "GUARD": 1}, "target_env": "vulkan1.2", "step": 4, "cases": ["full"],
+      "full_subgroups": true, "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma_f32|v_fmac_f32|v_dual_fmac_f32|v_dual_fmaak_f32|v_dual_fmamk_f32", "min_signature": 4,
+      "work_loop_gate": {"operations": {
+        "fp32_fma": {"count": 8, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "full-subgroup clock twin and held-clock qualification required",
+      "question": "Does the full-subgroup guarded work loop match the clocked twin?"
+    },
+    "MB-039-guard-baseline": {
+      "kernel": "kernel_fma_multiplicand.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0, "CLOCK": 0, "GUARD": 1}, "target_env": "vulkan1.2", "step": 4, "cases": ["full"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma_f32|v_fmac_f32|v_dual_fmac_f32|v_dual_fmaak_f32|v_dual_fmamk_f32", "min_signature": 4,
+      "work_loop_gate": {"operations": {
+        "fp32_fma": {"count": 8, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "guarded clock twin and held-clock qualification required",
+      "question": "Does the guarded unclocked work loop match the clocked twin?"
+    },
+    "MB-039-clock-baseline": {
+      "kernel": "kernel_fma_multiplicand.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0, "CLOCK": 0}, "target_env": "vulkan1.2", "step": 4, "cases": ["full"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma_f32|v_fmac_f32|v_dual_fmac_f32|v_dual_fmaak_f32|v_dual_fmamk_f32", "min_signature": 4,
+      "work_loop_gate": {"operations": {
+        "fp32_fma": {"count": 8, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+      }},
+      "timing_blocked": "clock twin and held-clock timing qualification required",
+      "question": "Does the Vulkan 1.2 unclocked MB-039 work loop match its clocked twin?"
+    },
+    "MB-039": {
+      "kernel": "kernel_fma_multiplicand.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma_f32|v_fmac_f32|v_dual_fmac_f32|v_dual_fmaak_f32|v_dual_fmamk_f32", "min_signature": 4,
+      "work_loop_gate": {
+        "operations": {
+          "fp32_fma": {"count": 8, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-039 needs a qualified timing protocol and held clock gates",
+      "question": "Do multiplicand-accumulated FP32 fused multiply-adds retain serial and independent chains?",
+      "signature_note": "work_loop_gate enforces eight scalar loop FMAs; outside-loop reduction additions and VOP3 encoding remain confounders."
+    },
+    "MB-038": {
+      "kernel": "kernel_fma_chains.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_fma_f32|v_fmac_f32|v_dual_fmac_f32|v_dual_fmaak_f32|v_dual_fmamk_f32", "min_signature": 4,
+      "work_loop_gate": {
+        "operations": {
+          "fp32_fma": {"count": 8, "opcodes": {"^v_(?:dual_)?(?:fma|fmac|fmaak|fmamk)_f32(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-038 serial addend-accumulated FMAs collapsed in NIR despite precise; work_loop_gate failed",
+      "question": "Do equal-count FP32 fused multiply-adds retain serial and independent dependencies?",
+      "signature_note": "glslangValidator omits NoContraction on Fma, so nir_opt_algebraic factors serial addend-accumulated FMAs; work_loop_gate rejects the folded serial loop."
+    },
+    "MB-037": {
+      "kernel": "kernel_fp16_chains.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 4, "max_exact_integer": 2048,
+      "cases": ["fp16_full", "fp16_low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_pk_add_f16|v_add_f16", "min_signature": 4,
+      "work_loop_gate": {
+        "operations": {
+          "fp16_add": {"count": 8, "opcodes": {"^v_pk_add_f16$": 2, "^v_(?:dual_)?add_f16(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-037 needs a qualified timing protocol and held clock gates",
+      "question": "Do equal-count FP16 additions retain serial and independent dependencies within exact binary16 integer bounds?",
+      "signature_note": "Packed v_pk_add_f16 counts as two scalar FP16 additions; entry/exit conversions and outside-loop reduction remain confounders."
+    },
+    "MB-036": {
+      "kernel": "kernel_fp32_chains.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_add_f32|v_dual_add_f32", "min_signature": 4,
+      "work_loop_gate": {
+        "operations": {
+          "fp32_add": {"count": 8, "opcodes": {"^v_(?:dual_)?add_f32(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-036 needs a qualified timing protocol and held clock gates",
+      "question": "Do equal-count FP32 additions retain serial and independent dependencies?",
+      "signature_note": "Broad add count includes the final reduction and dual-issue encoding; work_loop_gate enforces eight scalar loop adds."
+    },
+    "MB-035": {
+      "kernel": "kernel_integer_nonlinear.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "output_oracles": {"0": "u32-independent", "1": "u32-serial"},
+      "signature": "v_mad|v_mul|v_add|v_xor|v_lshr", "min_signature": 4,
+      "work_loop_gate": {
+        "operations": {
+          "multiply": {"count": 4, "opcodes": {"^v_(?:mul_lo_u32|mad_u64_u32)(?:_e\\d+)?$": 1}},
+          "shift": {"count": 4, "opcodes": {"^v_lshrrev_b32(?:_e\\d+)?$": 1}},
+          "xor": {"count": 4, "opcodes": {"^v_xor_b32(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-035 needs a runtime-qualified timing protocol and held clock gates",
+      "question": "Do equal-count nonlinear integer updates retain serial and independent chains with host-checked outputs?",
+      "signature_note": "work_loop_gate enforces four mul/mad, shift and xor operations inside the work loop; inspect final resources and dataflow."
+    },
+    "MB-034": {
+      "kernel": "kernel_integer_chains.comp", "variable": "SERIAL", "values": [0, 1],
+      "fixed": {"FAULT": 0}, "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "v_mad|v_mul|v_add", "min_signature": 4,
+      "work_loop_gate": {
+        "allow_helper_loops": true,
+        "operations": {
+          "multiply": {"count": 4, "opcodes": {"^v_(?:mul_lo_u32|mad_u64_u32)(?:_e\\d+)?$": 1}}
+        }
+      },
+      "timing_blocked": "MB-034 serial updates collapsed in the work loop; the matched-update mechanism gate failed",
+      "question": "Do equal-count integer affine updates retain distinct serial and independent dependencies?",
+      "signature_note": "Broad arithmetic count includes reference/check operations; work_loop_gate rejects the folded serial loop."
+    },
+    "MB-033-small": {
+      "kernel": "kernel_permuted_pointer.comp", "variable": "DEPENDENT", "values": [0, 1],
+      "fixed": {"WSET_LOG2": 12, "FAULT": 0}, "probe_log2": 12, "probe_pattern": "lcg",
+      "memory": "vram", "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load", "min_signature": 5,
+      "question": "How do stored dependent and independently addressed permutation reads compile with a 64 KiB probe?",
+      "signature_note": "Inspect load dependency, width, waits, and exact work; static count is not a timing result."
+    },
+    "MB-033-medium": {
+      "kernel": "kernel_permuted_pointer.comp", "variable": "DEPENDENT", "values": [0, 1],
+      "fixed": {"WSET_LOG2": 16, "FAULT": 0}, "probe_log2": 16, "probe_pattern": "lcg",
+      "memory": "vram", "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load", "min_signature": 5,
+      "question": "How do stored dependent and independently addressed permutation reads compile with a 1 MiB probe?",
+      "signature_note": "Inspect load dependency, width, waits, and exact work; static count is not a timing result."
+    },
+    "MB-033-large": {
+      "kernel": "kernel_permuted_pointer.comp", "variable": "DEPENDENT", "values": [0, 1],
+      "fixed": {"WSET_LOG2": 20, "FAULT": 0}, "probe_log2": 20, "probe_pattern": "lcg",
+      "memory": "vram", "step": 4, "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"], "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load", "min_signature": 5,
+      "question": "How do stored dependent and independently addressed permutation reads compile with a 16 MiB probe?",
+      "signature_note": "Inspect load dependency, width, waits, and exact work; static count is not a timing result."
+    },
+    "MB-032-small": {
+      "kernel": "kernel_pointer_dependency.comp",
+      "variable": "DEPENDENT",
+      "values": [0, 1],
+      "fixed": {"WSET_LOG2": 12, "FAULT": 0},
+      "probe_log2": 12,
+      "probe_pattern": "index",
+      "memory": "vram",
+      "step": 4,
+      "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load",
+      "min_signature": 5,
+      "question": "Does index-derived dependency serialize four reads from a 64 KiB unique probe?",
+      "signature_note": "A broad count includes input and does not establish dataflow; inspect loop loads, waits, decoded indices and resource changes."
+    },
+    "MB-032-large": {
+      "kernel": "kernel_pointer_dependency.comp",
+      "variable": "DEPENDENT",
+      "values": [0, 1],
+      "fixed": {"WSET_LOG2": 20, "FAULT": 0},
+      "probe_log2": 20,
+      "probe_pattern": "index",
+      "memory": "vram",
+      "step": 4,
+      "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load",
+      "min_signature": 5,
+      "question": "Does index-derived dependency serialize four reads from a 16 MiB unique probe?",
+      "signature_note": "A broad count includes input and does not establish dataflow or cache level; inspect loop loads, waits, decoded indices and resource changes."
+    },
+    "MB-031": {
+      "kernel": "kernel_indexed_locality_volatile.comp",
+      "variable": "RANGE_LOG2",
+      "values": [0, 2, 4, 8],
+      "fixed": {"FAULT": 0},
+      "probe_log2": 20,
+      "probe_pattern": "index",
+      "memory": "vram",
+      "step": 4,
+      "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load",
+      "min_signature": 5,
+      "question": "Do volatile indexed reads retain matched load counts across the locality ladder?",
+      "signature_note": "The broad signature includes the input load; inspect loop placement, load width and cache policy. Volatile can affect more than load count."
+    },
+    "MB-030": {
+      "kernel": "kernel_indexed_locality.comp",
+      "variable": "RANGE_LOG2",
+      "values": [0, 2, 4, 8],
+      "fixed": {"FAULT": 0},
+      "probe_log2": 20,
+      "probe_pattern": "index",
+      "memory": "vram",
+      "step": 4,
+      "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load",
+      "min_signature": 2,
+      "question": "How does changing the repeated address set compile with unique probe values and a per-read mismatch flag?",
+      "signature_note": "The broad gate includes the input load. Inspect how many probe loads survive, their placement, and address/check dataflow; source read counts need not match emitted operations."
+    },
+    "MB-029": {
+      "kernel": "kernel_lane_stride_observed.comp",
+      "variable": "STRIDE",
+      "values": [1, 2, 4, 8, 16, 32, 64],
+      "fixed": {"OBSERVE": 1, "SWAP": 0},
+      "memory": "vram",
+      "step": 4,
+      "power_of_two_count": true,
+      "cases": ["stride_full", "stride_low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load",
+      "min_signature": 4,
+      "question": "Does a persistent mismatch flag expose wrong per-read values that summed residuals can hide?",
+      "signature_note": "Checking affects generated work; inspect load and mismatch dataflow before mechanism claims. Repeated input values can conceal a wrong address."
+    },
+    "MB-028": {
+      "kernel": "kernel_lane_stride_checked.comp",
+      "variable": "STRIDE",
+      "values": [1, 2, 4, 8, 16, 32, 64],
+      "memory": "vram",
+      "step": 4,
+      "power_of_two_count": true,
+      "cases": ["stride_full", "stride_low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load",
+      "min_signature": 4,
+      "question": "How does lane stride compile when loaded nonzero input values are checked against their expected addresses?",
+      "signature_note": "The per-read address correction adds integer and floating-point work; this is not a standalone peak-bandwidth measurement."
+    },
+    "MB-027": {
+      "kernel": "kernel_lane_stride.comp",
+      "variable": "STRIDE",
+      "values": [1, 2, 4, 8, 16, 32, 64],
+      "fixed": {"WSET_LOG2": 20},
+      "probe_log2": 20,
+      "memory": "vram",
+      "step": 4,
+      "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "buffer_load|global_load|flat_load",
+      "min_signature": 4,
+      "question": "How does lane-address spacing change a fixed four-load memory pattern?",
+      "signature_note": "Four static memory loads are required; inspect address generation and actual access width. Probe data are zero, so output does not prove the address pattern or memory traffic."
+    },
+    "MB-026": {
+      "kernel": "kernel_select_distinct.comp",
+      "variable": "SELECT_MODE",
+      "values": [0, 1],
+      "step": 4,
+      "cases": ["full", "low"],
+      "profiles": ["stock", "stock-wave32"],
+      "reference": "stock-wave32",
+      "signature": "v_cndmask|v_bfi|v_and|v_xor",
+      "question": "How do conditional and bitwise selects with distinct observable values compile under each backend?",
+      "signature_note": "A broad opcode gate is necessary but not sufficient: inspect the final dataflow and separately compare the conditional and bitwise sources."
+    },
+    "MB-025c": {
+      "kernel": "kernel_heap.comp",
+      "variable": "HEAP",
+      "values": [
+        1,
+        65536
+      ],
+      "probe_log2": 8,
+      "step": 8,
+      "cases": [
+        "full",
+        "low"
+      ],
+      "profiles": [
+        "stock",
+        "stock-wave32"
+      ],
+      "reference": "stock-wave32",
+      "signature": "buffer_load",
+      "min_signature": 2,
+      "fixed": {
+        "MODE": 2
+      },
+      "question": "Control: the same loads with a heap index fixed for the dispatch (the descriptor reload licm could hoist). Footprint should not matter.",
+      "signature_note": "HEAP 1 and 65536 should time the same; MB-025 minus MB-025c at equal HEAP is the cost of the varying index"
+    }
+  },
+  "noise_rule": "Within a variant, a profile is reported as moving only when its block-ratio 95% interval excludes both 1 and the A/A twin's interval. A profile whose code digest and subgroup size equal the reference's is a null control. Across a ladder, steps are compared on the same profile against the ladder's first value."
+}

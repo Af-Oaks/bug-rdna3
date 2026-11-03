@@ -1,0 +1,46 @@
+// MB-019 subgroup operations: the instruction sequence changes with wave size.
+//
+// Why: ACO builds a reduction from DPP row operations, and wave64 needs extra
+// cross-half steps (permlane64 or readlane) that wave32 does not. The replayed AC6
+// frames use lane exchange mostly as quad derivatives in pixel shaders; compute
+// passes in other titles reduce whole waves. Each step reduces the lane's +0.0
+// and adds the result (0.0 for any wave size) plus zw.
+//   OPK 0 subgroupAdd   1 subgroupInclusiveAdd   2 subgroupShuffleXor(., 1)
+//   OPK 3 subgroupBroadcastFirst                 4 subgroupMax
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#ifndef OPK
+#error "OPK must be 0..4"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if OPK == 0
+#define R(v) subgroupAdd(v)
+#elif OPK == 1
+#define R(v) subgroupInclusiveAdd(v)
+#elif OPK == 2
+#define R(v) subgroupShuffleXor(v, 1u)
+#elif OPK == 3
+#define R(v) subgroupBroadcastFirst(v)
+#elif OPK == 4
+#define R(v) subgroupMax(v)
+#else
+#error "OPK must be 0..4"
+#endif
+#define STEP sum = sum + input_value.zw + vec2(R(sum.x * zero));
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    // Every lane stays in the loop so the subgroup operations see full waves.
+    vec4 input_value = gid < pc.count ? src.data[gid] : vec4(0.0);
+    precise vec2 sum = input_value.xy;
+    float zero = uintBitsToFloat(pc.iterations >> 31);
+    for (uint i = 0; i < pc.iterations; i += 4u) {
+        STEP STEP STEP STEP
+    }
+    if (gid < pc.count) dst.data[gid] = vec4(sum, input_value.zw);
+}

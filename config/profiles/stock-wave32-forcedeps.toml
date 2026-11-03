@@ -1,0 +1,28 @@
+# B plus ACO_DEBUG=force-waitdeps: a full dependency wait before every instruction.
+#
+# Added 2026-10-25 for MB-016 (transcendental chains, BH-005). With this flag
+# ACO's hazard pass emits `s_waitcnt_depctr 0x0000` ahead of every instruction
+# (aco_insert_NOPs.cpp:889 and :1444) instead of the minimal waits and
+# s_delay_alu hints it derives from the dependencies. The difference from B shows
+# what ACO's minimal hazard handling saves. It is a diagnostic ablation, never a
+# configuration anyone would ship.
+
+[profile]
+name = "stock-wave32-forcedeps"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+ACO_DEBUG = "force-waitdeps"
+
+[bite]
+baseline = "stock-wave32"
+metric = "instructions"
+change = "differs"
+min_fraction = 0.25
+note = "DEBUG_FORCE_WAITDEPS in aco_insert_NOPs.cpp:889/1444. Floor fixed 2026-10-25 before measurement; the microbenchmark's static gate also requires the depctr count to rise."

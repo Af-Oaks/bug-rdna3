@@ -1,0 +1,41 @@
+# 007 First Light -- appid 3768760, cache verified present in
+# /mnt/ChinaDemocracy/SteamLibrary on 2026-09-08 (played extensively by the
+# user; added to the corpus on their request).
+#
+# Runs under Proton (a 718 MB compatdata prefix exists; no explicit
+# CompatToolMapping entry, so Steam's default Proton applies). Its
+# DXVK_state_cache directory is empty, consistent with a D3D12 title reaching
+# Vulkan through vkd3d-proton rather than DXVK. `tcc corpus api-detect` agrees:
+# 24/24 sampled modules report SPIR-V generator Unknown(30017), which
+# shader_extractor/generator.py maps to vkd3d on the basis of remnant2's
+# independently established case -- an inference, not a registered generator id.
+#
+# Evidence value: the bulk of the cache is a single 174.6 MB file under
+# fozpipelinesv6/steamapprun_pipeline_cache.049c3679665037db/, so collect()
+# classifies it run_recorded -- pipelines this machine's GPU and driver actually
+# compiled. This is the largest run_recorded contribution added on 2026-09-08.
+[game]
+slug = "007firstlight"
+name = "007 First Light"
+kind = "steam"
+appid = 3768760
+runtime = "proton"
+engine = "unknown"  # TODO verify (IO Interactive Glacier; not measured here)
+api = "vkd3d"  # detected from SPIR-V generator, tcc corpus api-detect
+# cohort NOT yet measured -- set only after a real gen-over-gen A/B.
+cohort = "unclassified"
+
+[benchmark]
+type = "manual-scene"
+trigger = "menu"
+launch_args = []
+duration_hint_s = 180
+instructions = """
+Corpus source only: this entry exists so the recorded pipeline cache can be
+collected and replayed. No capture protocol has been defined for this title.
+"""
+
+[foz]
+# Matches both layouts (flat fozpipelinesv6/*.foz and the nested
+# steamapprun_pipeline_cache.<hex>/ directories). Files only.
+cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Repo rules that ruff cannot express, checked mechanically.
 
-REPOCONTEXT.md states these as prose. Every one of them has been broken at least
+The shared .rules/ directory states the project constraints. Every one of them has been broken at least
 once by someone who had read the prose, because prose rules require remembering
 at exactly the moment you are thinking about something else. This turns the six
 that are checkable into a command.
@@ -10,7 +10,7 @@ Run:  ./build/venv/bin/python scripts/lint_repo.py [--json]
 Exit: 0 clean, 1 violations found.
 
 Deliberately NOT checked here: anything ruff already does, and anything needing
-a GPU. This is a static pass over `src/`, `config/` and `docs/`.
+a GPU. This is a static pass over `src/`, `config/`, `.rules/` and `docs/`.
 """
 
 from __future__ import annotations
@@ -47,6 +47,8 @@ SUBPROCESS_OWNERS = {
     "src/benchmark/ledger.py",    # git rev of the compiler overlay
     "src/experiment/registry.py",  # git status of the experiment definition
     "src/experiment/results.py",  # git rev of the Mesa tree
+    "src/experiment/lifecycle.py",  # tar --zstd: packing and verifying run archives
+    "src/core/gputelemetry.py",   # the gpu_metrics sampler child, alive for a whole run
 }
 FOZ_GLOB_OWNERS = {"src/shader_extractor/foz.py", "src/shader_extractor/corpus.py",
                    "src/shader_extractor/collect.py", "src/shader_extractor/generator.py",
@@ -231,22 +233,70 @@ def rule_context_md_present(out: list[Violation]) -> None:
 
 
 def rule_no_attic_citations(out: list[Violation]) -> None:
-    """Nothing in docs/attic/ may be cited: those claims were checked and found wrong."""
-    attic_ref = re.compile(r"\(\.{0,2}/?(?:docs/)?attic/")
-    for path in sorted((ROOT / "docs").rglob("*.md")):
-        rel = _rel(path)
-        if "/attic/" in rel:
+    """Archive links are for preservation/history navigation, not live evidence."""
+    attic = (ROOT / "docs/attic").resolve()
+    paths = [*(ROOT / "docs").rglob("*.md"), *(ROOT / ".rules").rglob("*.md")]
+    for path in sorted(paths):
+        if path.resolve().is_relative_to(attic):
             continue
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            low = line.lower()
-            # Referring to the attic in order to say what was retired, audited or
-            # must not be cited is the correct use of it. Citing it as evidence
-            # is not, and the difference is in the surrounding words.
-            if attic_ref.search(line) and not any(
-                    w in low for w in ("do not cite", "may be cited", "retired",
-                                       "audit", "attic/readme", "disproven", "wrong")):
-                out.append(Violation("attic-citation", rel, i,
-                                     f"links into docs/attic/: {line.strip()[:90]}"))
+            for target in re.findall(r"\]\(([^)]+)\)", line):
+                base = target.split("#", 1)[0]
+                if ":" in base or not base:
+                    continue
+                if not (path.parent / base).resolve().is_relative_to(attic):
+                    continue
+                if any(w in line.lower() for w in (
+                    "do not cite", "retired", "audit", "attic/readme", "disproven",
+                    "wrong", "preserv", "archive navigation", "historical", "superseded",
+                )):
+                    continue
+                out.append(Violation("attic-citation", _rel(path), i,
+                                     "archive link needs explicit history/preservation context"))
+
+
+def rule_shared_rules(out: list[Violation]) -> None:
+    """One bounded rule source must survive a clean checkout for all agents."""
+    directory = ROOT / ".rules"
+    required = ["README.md", "PROJECT.md", "WORKFLOW.md", "METHODOLOGY.md",
+                "METRICS.md", "COLLABORATION.md", "REPORTING.md", "TERMINAL.md"]
+    for name in required:
+        if not (directory / name).is_file():
+            out.append(Violation("shared-rules", f".rules/{name}", 0, "missing shared rule file"))
+    lines = 0
+    for path in directory.rglob("*"):
+        if path.is_symlink():
+            out.append(Violation("shared-rules", _rel(path), 0,
+                                 "canonical rules must be real files, not external aliases"))
+        elif path.is_file():
+            try:
+                lines += len(path.read_text(encoding="utf-8").splitlines())
+            except UnicodeDecodeError:
+                out.append(Violation("shared-rules", _rel(path), 0,
+                                     "rule directory must contain reviewable text only"))
+    if lines > 1500:
+        out.append(Violation("shared-rules", ".rules", 0, f"{lines} lines exceeds 1500"))
+    for entry in ("AGENTS.md", "CLAUDE.md", "REPOCONTEXT.md"):
+        path = ROOT / entry
+        if not path.is_file() or ".rules/README.md" not in path.read_text():
+            out.append(Violation("shared-rules", entry, 0, "must route to .rules/README.md"))
+    old = ["WORKFLOW.md", "METHODOLOGY.md", "METRICS.md", "METRICS_RESEARCH.md",
+           "AGENT_FINDINGS_TEMPLATE.md", "AGENT_RESEARCH_PLANS.md",
+           "PARALLEL_RESEARCH.md", "AGENT_LAUNCH_PROMPTS.md"]
+    for name in old:
+        if (ROOT / "docs" / name).exists():
+            out.append(Violation("shared-rules", f"docs/{name}", 0,
+                                 "procedure belongs in .rules; preserve the old file in attic"))
+    for name in ("increment", "claim-audit", "bench-deterministic", "run-experiment",
+                 "profile-audit", "context-sync", "foz-capture", "preproject-build"):
+        canonical = directory / "skills" / name / "SKILL.md"
+        if not canonical.is_file():
+            out.append(Violation("shared-rules", _rel(canonical), 0, "missing research skill"))
+        for agent in (".agents", ".claude"):
+            alias = ROOT / agent / "skills" / name
+            if not alias.is_symlink() or (alias / "SKILL.md").resolve() != canonical.resolve():
+                out.append(Violation("shared-rules", _rel(alias), 0,
+                                     "research skill must resolve to the shared canonical source"))
 
 
 def rule_profiles_declare_bite(out: list[Violation]) -> None:
@@ -289,6 +339,7 @@ RULES = [
     rule_context_md_present,
     rule_no_attic_citations,
     rule_profiles_declare_bite,
+    rule_shared_rules,
 ]
 
 
@@ -296,6 +347,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--rule", action="append", default=None,
+                    choices=[r.__name__.removeprefix("rule_").replace("_", "-") for r in RULES],
                     help="run only these rules (repeatable)")
     args = ap.parse_args()
 

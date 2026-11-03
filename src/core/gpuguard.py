@@ -76,16 +76,21 @@ def _dmesg_lines() -> list[str] | None:
 
     `dmesg` is restricted by `kernel.dmesg_restrict` on most distributions, so
     "no reset found" and "not allowed to look" must not be the same answer."""
-    if not shutil.which("dmesg"):
-        return None
-    try:
-        proc = subprocess.run(["dmesg", "--ctime", "--level=err,warn,crit"],
-                              capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode != 0:
-        return None
-    return proc.stdout.splitlines()
+    commands = (["dmesg", "--ctime", "--level=err,warn,crit"],
+                # Fallback (2026-10-25): with dmesg_restrict=1 this guard was blind and
+                # reported reset=None through two real gfx ring resets; the user can
+                # still read the kernel log through the journal.
+                ["journalctl", "-k", "-b", "-p", "4", "-o", "short-iso", "--no-pager", "-q"])
+    for argv in commands:
+        if not shutil.which(argv[0]):
+            continue
+        try:
+            proc = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if proc.returncode == 0:
+            return proc.stdout.splitlines()
+    return None
 
 
 def scan_for_reset(since_index: int = 0) -> tuple[bool | None, list[str]]:

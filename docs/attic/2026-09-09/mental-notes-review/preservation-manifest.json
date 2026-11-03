@@ -1,0 +1,47 @@
+{
+  "date": "2026-09-09",
+  "files": [
+    {
+      "original_path": "mental_notes.txt",
+      "archived_path": "docs/attic/2026-09-09/mental-notes-review/mental_notes.txt",
+      "sha256": "24f87c6d87f2884644e4ec671b2f4a19df3c74f3a305ccad8e9964d920089fa0",
+      "bytes": 3046,
+      "reason": "Preserve the current checkout before the user-requested mental-notes literature review and self-contained microbenchmark design."
+    },
+    {
+      "original_path": "docs/BIBLIOGRAPHY.md",
+      "archived_path": "docs/attic/2026-09-09/mental-notes-review/docs/BIBLIOGRAPHY.md",
+      "sha256": "e01938edb301141b47ec13599af792231e8a19d1eb2bb08de631933a3bf1d1e0",
+      "bytes": 12320,
+      "reason": "Preserve the current checkout before the user-requested mental-notes literature review and self-contained microbenchmark design."
+    },
+    {
+      "original_path": "docs/GLOSSARY.md",
+      "archived_path": "docs/attic/2026-09-09/mental-notes-review/docs/GLOSSARY.md",
+      "sha256": "2f9f3d9486c4affe354dd7680358126e0f2f0cd2b60752cceaf2b9971ed6b625",
+      "bytes": 17074,
+      "reason": "Preserve the current checkout before the user-requested mental-notes literature review and self-contained microbenchmark design."
+    },
+    {
+      "original_path": "docs/corpusToResearch.md",
+      "archived_path": "docs/attic/2026-09-09/mental-notes-review/docs/corpusToResearch.md",
+      "sha256": "82620442b35906e2cf709d19ca4e0db98b21ae074f2ad776010144147f691f8b",
+      "bytes": 15925,
+      "reason": "Preserve the current checkout before the user-requested mental-notes literature review and self-contained microbenchmark design."
+    },
+    {
+      "original_path": "ONGOING.md",
+      "archived_path": "docs/attic/2026-09-09/mental-notes-review/ONGOING.md",
+      "sha256": "32a7336f5592ba9b5e753440685911bb482c9a6ad79a960a2fd45088a2d989ee",
+      "bytes": 4639,
+      "reason": "Preserve the current checkout before the user-requested mental-notes literature review and self-contained microbenchmark design."
+    },
+    {
+      "original_path": ".rules/PROJECT.md",
+      "archived_path": "docs/attic/2026-09-09/mental-notes-review/.rules/PROJECT.md",
+      "sha256": "93f2838c6580f32621efd26f8ea6905b378bcb3e221ad4a9e7620ddc75cbc6c7",
+      "bytes": 4550,
+      "reason": "Preserve the current checkout before the user-requested mental-notes literature review and self-contained microbenchmark design."
+    }
+  ]
+}

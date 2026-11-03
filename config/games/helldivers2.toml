@@ -6,8 +6,9 @@ name = "HELLDIVERS 2"
 kind = "steam"
 appid = 553850
 runtime = "proton"
-engine = "unknown"  # TODO verify
-api = "unknown"  # TODO verify
+engine = "unknown"  # not stated; Stingray-family engine not verified here
+api = "mixed"  # user (2026-10-06): DX12 on Proton. Evidence: 172/199 modules "Khronos" (the DXVK/D3D11 tag), 27/199 vkd3d-proton (D3D12); a vkd3d-proton.cache exists, so D3D12 did run. Both paths are in the corpus.
+# api evidence source: SPIR-V generator sample of ~200 modules from the merged corpus (tcc corpus api-detect --sample 200) plus a search for vkd3d-proton.cache in the install, 2026-10-06.
 # cohort NOT yet measured -- set only after a real gen-over-gen A/B.
 cohort = "unclassified"
 
@@ -25,3 +26,9 @@ collected and replayed. No capture protocol has been defined for this title.
 # Matches both layouts (flat fozpipelinesv6/*.foz and the nested
 # steamapprun_pipeline_cache.<hex>/ directories). Files only.
 cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"
+
+[capture]
+# 2026-10-25: nProtect GameGuard, always online.
+policy = "excluded"
+anticheat = "nProtect GameGuard"
+note = "always-online kernel anti-cheat; injecting a layer risks the account"

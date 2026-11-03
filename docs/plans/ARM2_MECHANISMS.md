@@ -1,8 +1,13 @@
+> Scoped plan reference. Execute only the next increment selected in [currentResearch](../currentResearch.md); [the September 8 review](../findings/review-2026-09-08/FINDINGS.md) overrides earlier readiness/completion claims.
+
 # Plan M — ARM2 controlled-mechanism follow-up
 
+Preserved follow-up packet, not a parallel launch target. The independent
+backlog plans are [A1-11](parallel/DELAY_HINTS.md) and [A1-14](parallel/LLVM_COVERAGE.md).
+
 Status: **DEFERRED**. Proposed third packet under the provisional scope in the
-[dispatch guide](../AGENT_RESEARCH_PLANS.md). Use its common contract and the
-[findings template](../AGENT_FINDINGS_TEMPLATE.md) for each assignment.
+[dispatch guide](../../.rules/COLLABORATION.md). Use its common contract and the
+[findings template](../../.rules/REPORTING.md) for each assignment.
 
 ## Goal and activation
 
@@ -118,7 +123,7 @@ oracle failure closes a gate result and prevents M3.
 **Context:** M2's validated intervention, C3's validated timing instrument,
 M1's preselected case and an appropriate dependency/control case.
 **Relevant code:** recorded benchmark/analysis owners and the new experiment
-definition; [METHODOLOGY](../METHODOLOGY.md).
+definition; [METHODOLOGY](../../.rules/METHODOLOGY.md).
 
 1. Freeze a single primary contrast and ratio direction, useful work, actual
    wave size, geometry, resource conditions, two work budgets, correctness

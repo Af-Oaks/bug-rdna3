@@ -1,0 +1,49 @@
+// MB-043: race-free per-invocation LDS atomics, with optional workgroup barriers.
+// Every lane owns a unique address, and even out-of-range lanes reach barriers.
+#version 450
+#if !defined(STRIDE) || STRIDE < 1 || STRIDE > 64
+#error "STRIDE must be in [1,64]"
+#endif
+#if !defined(BARRIER) || (BARRIER != 0 && BARRIER != 1)
+#error "BARRIER must be 0 or 1"
+#endif
+#ifndef FAULT
+#define FAULT 0
+#endif
+#if FAULT != 0 && FAULT != 1
+#error "FAULT must be 0 or 1"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+shared uint slots[4096];
+
+#if BARRIER == 1
+#define SYNC barrier();
+#else
+#define SYNC
+#endif
+#define STEP { \
+    atomicExchange(slots[index], 0u); \
+    SYNC \
+    uint value = atomicOr(slots[index], 0u); \
+    sum = sum + input_value.zw + vec2(uintBitsToFloat(value)); \
+    SYNC \
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint index = gl_LocalInvocationID.x * STRIDE;
+    slots[index] = 0u;
+    barrier();
+    vec4 input_value = gid < pc.count ? src.data[gid] : vec4(0.0);
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+        STEP STEP STEP STEP
+#if FAULT == 1
+        sum = sum + input_value.zw;
+#endif
+    }
+    if (gid < pc.count) dst.data[gid] = vec4(sum, input_value.zw);
+}

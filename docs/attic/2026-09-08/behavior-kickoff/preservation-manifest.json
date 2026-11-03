@@ -1,0 +1,75 @@
+{
+  "date": "2026-09-08",
+  "files": [
+    {
+      "original": ".rules/REPORTING.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/.rules/REPORTING.md",
+      "sha256": "c172ce19d45bd33003c9cb2704526718683236739fba337d3af408f7d5132f97",
+      "bytes": 2100,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": ".rules/WORKFLOW.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/.rules/WORKFLOW.md",
+      "sha256": "c95e8d6d64a82af239f70714b709d44717ca7733f1b173d709d4f83ad7644fee",
+      "bytes": 3096,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": ".rules/README.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/.rules/README.md",
+      "sha256": "8a5feb1267a41a93cbf78bbaa6f94aaee60a40c66916babd8160954dfc65665c",
+      "bytes": 1743,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": "README.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/README.md",
+      "sha256": "1def40e2a0ba49f522e2dc56ef9a17d4eb5f4ec08c462400072f0a1b1b4c8458",
+      "bytes": 5639,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": "ONGOING.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/ONGOING.md",
+      "sha256": "f26814ab16f4102ba8539bb1bacc5f419de8d0ba8d640c32d0b1176443ebfb06",
+      "bytes": 2953,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": "docs/currentResearch.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/docs/currentResearch.md",
+      "sha256": "a64bd21e09af53b79b8f94e58475ce0f50cc0c980d9bdc1935a0549bd900cc79",
+      "bytes": 2961,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": "docs/ARM2_COMPILER.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/docs/ARM2_COMPILER.md",
+      "sha256": "36f10e5d6e236a9715501146c29a577269af3136c04ac630b91a2a4c9a94ec0a",
+      "bytes": 9410,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": "docs/corpusToResearch.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/docs/corpusToResearch.md",
+      "sha256": "661b7a4d0558ba50a22c09bba9495d6394093bd10f8af459036203b77da13b65",
+      "bytes": 15457,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": "docs/BIBLIOGRAPHY.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/docs/BIBLIOGRAPHY.md",
+      "sha256": "e2b5410b451c1af185ee9eed9065ca1ee14e87a8a352f8dc53676d2ea418df99",
+      "bytes": 11461,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    },
+    {
+      "original": "docs/GLOSSARY.md",
+      "archived": "docs/attic/2026-09-08/behavior-kickoff/docs/GLOSSARY.md",
+      "sha256": "b5e4f06c1c8d72c473cee558be17b8fc3e081f5905c53f5f4128512da2a77911",
+      "bytes": 15337,
+      "reason": "Preserve the pre-kickoff version before adding incremental behavioral-model reporting"
+    }
+  ]
+}

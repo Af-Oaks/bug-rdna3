@@ -1,0 +1,35 @@
+# Deadlock -- appid 1422450, verified present in the local Steam shadercache
+# (library /mnt/SataSSD/SteamGames) on 2026-10-24. Valve, Source 2, run through Proton
+# with no launch options; ships both D3D11 and Vulkan render systems. fozmediav1/ in
+# this shadercache is video, not shaders -- not matched below.
+[game]
+slug = "deadlock"
+name = "Deadlock"
+kind = "steam"
+appid = 1422450
+runtime = "proton"
+engine = "Source 2"
+api = "dxvk"  # inferred 2026-10-24: tcc corpus api-detect, 200 modules, dominant generator "Khronos" (the DXVK/D3D11 tag, as in re6), no vkd3d-proton; native-Vulkan Source 2 (cs2) is DXC "Google spiregg" instead. No launch options, so the default D3D11 renderer.
+# cohort NOT yet measured -- set only after a real gen-over-gen A/B.
+cohort = "unclassified"
+
+[benchmark]
+type = "manual-scene"
+trigger = "menu"
+launch_args = []
+duration_hint_s = 180
+instructions = """
+Corpus source only: this entry exists so the recorded pipeline cache can be
+collected and replayed. No capture protocol has been defined for this title.
+"""
+
+[foz]
+# Matches both layouts (flat fozpipelinesv6/*.foz and the nested
+# steamapprun_pipeline_cache.<hex>/ directories). Files only.
+cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"
+
+[capture]
+# 2026-10-25: VAC, online-only matchmaking; no offline mode verified here.
+policy = "excluded"
+anticheat = "VAC"
+note = "online VAC title; no verified offline mode, so the capture layer stays out"

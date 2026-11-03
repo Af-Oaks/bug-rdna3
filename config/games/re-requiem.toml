@@ -1,0 +1,28 @@
+# Resident Evil Requiem -- appid 3764200, verified present in the local Steam shadercache
+# (library /mnt/SataSSD/SteamGames) on 2026-10-24. RE Engine, DX12 through vkd3d-proton,
+# like PRAGMATA. fozmediav1/ in this shadercache is video, not shaders -- not matched below.
+[game]
+slug = "re-requiem"
+name = "Resident Evil Requiem"
+kind = "steam"
+appid = 3764200
+runtime = "proton"
+engine = "RE Engine"
+api = "vkd3d"  # detected from SPIR-V generator, tcc corpus api-detect
+# cohort NOT yet measured -- set only after a real gen-over-gen A/B.
+cohort = "unclassified"
+
+[benchmark]
+type = "manual-scene"
+trigger = "menu"
+launch_args = []
+duration_hint_s = 180
+instructions = """
+Corpus source only: this entry exists so the recorded pipeline cache can be
+collected and replayed. No capture protocol has been defined for this title.
+"""
+
+[foz]
+# Matches both layouts (flat fozpipelinesv6/*.foz and the nested
+# steamapprun_pipeline_cache.<hex>/ directories). Files only.
+cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"

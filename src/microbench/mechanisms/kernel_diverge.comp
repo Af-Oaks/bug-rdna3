@@ -1,0 +1,58 @@
+// MB-014 branch divergence: the wave-size cost a static count cannot see.
+//
+// Why: a wave runs both sides of a branch whenever its lanes disagree. Whether
+// they disagree depends on the wave size: a pattern split at lane 32 is coherent
+// for wave32 and divergent for wave64. Both sides do 16 single-FMA steps that each
+// add zw exactly once, with different opaque 1.0 operands so they are not the same
+// expression (16 instructions per side is past NIR's flattening limit; the static
+// gate checks the branch survived). A first version made side B mul+add, twice side
+// A's cost, which confounded the lane-32 split with unequal sides (run t1, MB-014).
+// The condition changes per iteration through an opaque 0 so it is not hoisted.
+// The multiplicand is the running sum: written fma(zw, one, sum), NIR factored the
+// 16 steps into one v_mul + one v_fmac and turned the branch into a select (run t3,
+// 2026-10-26: 34 instructions, no divergence cost). `min_signature` now refuses that.
+//   PATTERN 0: uniform (every lane takes side A)
+//   PATTERN 1: alternate lanes (divergent in every wave)
+//   PATTERN 2: lanes 0..31 vs 32..63 (coherent for wave32, divergent for wave64)
+//   PATTERN 3: one lane in 4 takes side B
+//   PATTERN 4: one lane per 64-lane workgroup takes side B
+#version 450
+#ifndef PATTERN
+#error "PATTERN must be 0..4"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define A sum = fma(sum, one, input_value.zw);
+#define B sum = fma(sum, one_b, input_value.zw);
+#define A4 A A A A
+#define B4 B B B B
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    uint lid = gl_LocalInvocationID.x;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint opaque = pc.iterations >> 31;
+    vec2 one = vec2(uintBitsToFloat(0x3f800000u + opaque));
+    vec2 one_b = vec2(uintBitsToFloat(0x3f800000u + (pc.count >> 31)));
+    for (uint i = 0; i < pc.iterations; i += 16u) {
+        uint l = lid ^ (i & opaque);
+#if PATTERN == 0
+        bool side_b = l > 64u;
+#elif PATTERN == 1
+        bool side_b = (l & 1u) != 0u;
+#elif PATTERN == 2
+        bool side_b = l >= 32u;
+#elif PATTERN == 3
+        bool side_b = (l & 3u) == 0u;
+#elif PATTERN == 4
+        bool side_b = l == 0u;
+#else
+#error "PATTERN must be 0..4"
+#endif
+        if (side_b) { B4 B4 B4 B4 } else { A4 A4 A4 A4 }
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

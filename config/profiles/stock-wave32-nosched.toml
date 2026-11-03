@@ -1,0 +1,28 @@
+# B with every ACO scheduler off: pre-RA, post-RA ILP and VOPD.
+#
+# Added 2026-10-05. Its baseline is stock-wave32-presched-only, NOT B, on
+# purpose: against that reference the only pass that differs is the pre-RA
+# scheduler `schedule_program` (aco_interface.cpp:126), which trades instruction
+# overlap against register pressure. That makes this pair the registers and
+# occupancy intervention (BH-004): watch vgprs, max_waves, spills and ACO's
+# latency model move. Compared against B directly it would mix three passes.
+
+[profile]
+name = "stock-wave32-nosched"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+ACO_DEBUG = "nosched"
+
+[bite]
+baseline = "stock-wave32-presched-only"
+metric = "latency"
+change = "differs"
+min_fraction = 0.25
+note = "Against presched-only, nosched differs only by DEBUG_NO_SCHED (schedule_program). Floor fixed 2026-10-05 before measurement."

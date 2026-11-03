@@ -1,0 +1,49 @@
+// MB-030: address-unique probe and an iteration-locality ladder.
+#version 450
+#ifndef RANGE_LOG2
+#error "RANGE_LOG2 must be defined"
+#endif
+#ifndef FAULT
+#error "FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) volatile readonly buffer Probe { uvec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint PROBE_MASK = (1u << 20u) - 1u;
+const uint RANGE_MASK = (1u << uint(RANGE_LOG2)) - 1u;
+
+uint index_for(uint gid, uint iteration) {
+    return (gid * 64u + (iteration & RANGE_MASK) * 4096u) & PROBE_MASK;
+}
+
+void check_read(uint index, inout uint mismatch) {
+#if FAULT
+    uvec2 actual = probe.data[index ^ 1u].xy;
+#else
+    uvec2 actual = probe.data[index].xy;
+#endif
+    uvec2 expected = (uvec2(index * 4u, index * 4u + 1u) ^ uvec2(0xa5a5a5a5u));
+    mismatch |= uint(any(notEqual(actual, expected)));
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint mismatch = 0u;
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+        check_read(index_for(gid, i), mismatch);
+        check_read(index_for(gid, i + 1u), mismatch);
+        check_read(index_for(gid, i + 2u), mismatch);
+        check_read(index_for(gid, i + 3u), mismatch);
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+    }
+    sum.x += float(mismatch);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

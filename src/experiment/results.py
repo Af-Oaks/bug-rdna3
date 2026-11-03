@@ -31,18 +31,21 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
+from analysis.stats import read_stats_table
 from core import paths, util
 from core.errors import TccError
 
-SCHEMA_VERSION = 1
+# 2: definition_committed/exploratory replaced by definition_identity (2026-10-05).
+SCHEMA_VERSION = 2
 COLUMNS = ["experiment", "run_id", "game", "arm", "pipeline_hash", "stage",
            "subgroup_size", "provenance", "metric", "value"]
 # Carried on every observation rather than stored as metrics of their own.
 # VOPD read without the wave size is unreadable (dual-issue is wave32-only), and
 # a `steam_precache` pipeline was never proven to have been compiled here.
-COVARIATES = ("subgroup_size", "provenance")
+COVARIATES = ("subgroup_size", "provenance", "format_remapped")
 
 
 class ResultsError(TccError):
@@ -86,7 +89,11 @@ class RunManifest:
     finished_at: str = ""
     mesa_commit: str = ""
     compiler_rev: str = ""
-    definition_committed: bool = False
+    definition_identity: dict = field(default_factory=dict)
+    replayer: dict = field(default_factory=dict)
+    replay_device: dict = field(default_factory=dict)
+    corpus_mode: str = "full"                         # full | iteration
+    replay_options: dict = field(default_factory=dict)
     hypothesis: str = ""
     primary_metric: str = ""
     acceptance: str = ""
@@ -97,7 +104,8 @@ class RunManifest:
     join_report: list[dict] = field(default_factory=list)
     coverage: list[dict] = field(default_factory=list)
     sessions: list[str] = field(default_factory=list)
-    exploratory: bool = False
+    resumes: list[str] = field(default_factory=list)       # timestamps of `--resume` restarts
+    pending_append: list[str] = field(default_factory=list)  # [game, arm] while rows are being appended
     notes: str = ""
 
     def save(self, path: Path) -> None:
@@ -162,7 +170,7 @@ def load_run(experiment_id: str, run_id: str) -> pd.DataFrame:
     path = run_dir(experiment_id, run_id) / "observations.csv"
     if not path.is_file():
         raise ResultsError(f"No observations at {path}")
-    return pd.read_csv(path)
+    return read_stats_table(path)
 
 
 def list_runs(experiment_id: str | None = None) -> list[tuple[str, str]]:
@@ -178,6 +186,29 @@ def list_runs(experiment_id: str | None = None) -> list[tuple[str, str]]:
             if (r / "observations.csv").is_file():
                 out.append((e.name, r.name))
     return out
+
+
+def drop_rows(experiment_id: str, run_id: str, game: str, arm: str,
+              chunksize: int = 2_000_000) -> int:
+    """Remove one (game, arm)'s rows from observations.csv; returns rows removed.
+
+    Only for resuming a run that died while appending those rows. Streams the
+    file in chunks (A1.1's is ~6 GB) into a sibling and replaces it atomically.
+    """
+    path = run_dir(experiment_id, run_id) / "observations.csv"
+    if not path.is_file():
+        return 0
+    tmp = path.with_suffix(".csv.resume-tmp")
+    removed, first = 0, True
+    for chunk in pd.read_csv(path, dtype=str, keep_default_na=False, chunksize=chunksize):
+        keep = ~((chunk["game"] == game) & (chunk["arm"] == arm))
+        removed += int((~keep).sum())
+        chunk[keep].to_csv(tmp, mode="w" if first else "a", header=first, index=False)
+        first = False
+    if first:                       # header-only file: nothing to rewrite
+        return 0
+    tmp.replace(path)
+    return removed
 
 
 def load_manifest(experiment_id: str, run_id: str) -> dict:
@@ -221,14 +252,68 @@ def group_summary(long: pd.DataFrame, metric: str, by: list[str],
     if sub.empty:
         raise ResultsError(f"metric {metric!r} not present in these observations")
     if game_meta:
+        games = sub["game"].unique()
         for attr in ("cohort", "api"):
-            sub[attr] = sub["game"].map(lambda g, a=attr: (game_meta.get(g) or {}).get(a, "unknown"))
+            lookup = {g: (game_meta.get(g) or {}).get(attr, "unknown") for g in games}
+            sub[attr] = sub["game"].map(lookup)
     for col in by:
         if col not in sub.columns:
             raise ResultsError(f"cannot group by {col!r}: not a column of the observations")
-    agg = sub.groupby([*by, "arm"])["value"].agg(
-        n="count", total="sum", mean="mean", median="median",
-        nonzero=lambda s: int((s > 0).sum()),
+    sub["_nonzero"] = (sub["value"] > 0).astype("int64")
+    agg = sub.groupby([*by, "arm"]).agg(
+        n=("value", "count"), total=("value", "sum"), mean=("value", "mean"),
+        median=("value", "median"), nonzero=("_nonzero", "sum"),
     ).reset_index()
     agg["nonzero_pct"] = (agg["nonzero"] / agg["n"] * 100).round(2)
     return agg
+
+
+class ValueAccumulator:
+    """Metric values gathered as numpy arrays during a sweep, summarised at the end.
+
+    Added 2026-10-07. The runner used to re-read the whole observations.csv after
+    a sweep to build per-metric summaries; at full coverage A1.1 writes tens of
+    millions of long-format rows (several GB of text), and loading them back into
+    pandas as Python strings dominated the end of the run and risked running out
+    of memory. Values are kept instead as float64 arrays per (metric, game, arm),
+    a few hundred MB at most, and the summary is computed with numpy's NaN-aware
+    reductions. Output columns match `group_summary`.
+    """
+
+    def __init__(self) -> None:
+        self._parts: dict[tuple[str, str, str], list[np.ndarray]] = {}
+
+    def add(self, game: str, arm: str, long: pd.DataFrame) -> None:
+        for metric, sub in long.groupby("metric", sort=False):
+            values = pd.to_numeric(sub["value"], errors="coerce").to_numpy(dtype=np.float64)
+            self._parts.setdefault((str(metric), game, arm), []).append(values)
+
+    def metrics(self) -> list[str]:
+        return sorted({m for m, _, _ in self._parts})
+
+    def summary(self, metric: str,
+                game_meta: dict[str, dict[str, str]] | None = None) -> pd.DataFrame:
+        """count / total / mean / median / nonzero per (cohort, api, arm)."""
+        game_meta = game_meta or {}
+        groups: dict[tuple[str, str, str], list[np.ndarray]] = {}
+        for (m, game, arm), arrays in self._parts.items():
+            if m != metric:
+                continue
+            meta = game_meta.get(game) or {}
+            key = (meta.get("cohort", "unknown"), meta.get("api", "unknown"), arm)
+            groups.setdefault(key, []).extend(arrays)
+        if not groups:
+            raise ResultsError(f"metric {metric!r} not present in these observations")
+        rows = []
+        for (cohort, api, arm), arrays in sorted(groups.items()):
+            v = np.concatenate(arrays)
+            finite = v[~np.isnan(v)]
+            n = int(finite.size)
+            rows.append({"cohort": cohort, "api": api, "arm": arm, "n": n,
+                         "total": float(finite.sum()) if n else 0.0,
+                         "mean": float(finite.mean()) if n else float("nan"),
+                         "median": float(np.median(finite)) if n else float("nan"),
+                         "nonzero": int((finite > 0).sum())})
+        out = pd.DataFrame(rows)
+        out["nonzero_pct"] = (out["nonzero"] / out["n"].where(out["n"] > 0) * 100).round(2)
+        return out

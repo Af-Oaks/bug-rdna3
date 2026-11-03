@@ -68,3 +68,28 @@ def test_unrecognised_columns_land_in_extra_and_are_never_dropped(tmp_path):
     df = load_stats_csv(csv, driver="stock")
     assert df.loc[0, "vgprs"] == 48
     assert "Some Future Column" in df.loc[0, "extra"]
+
+
+def test_hashes_survive_numeric_looking_values_and_csv_reload(tmp_path):
+    import json
+
+    from analysis.stats import read_stats_table
+    hashes = ["83430875235e9742", "0000000000000123", "1234567890123456", "00000000000000e1"]
+    path = tmp_path / "raw.csv"
+    path.write_text("Pipeline hash,Executable name,Driver pipeline hash,VGPRs,Hash\n" +
+                    "".join(f"{h},compute,{h},24,{h}\n" for h in hashes))
+    parsed = load_stats_csv(path, "stock", dict.fromkeys(hashes, "run_recorded"))
+    assert parsed["pipeline_hash"].tolist() == hashes
+    assert parsed["driver_pipeline_hash"].tolist() == hashes
+    assert parsed["provenance"].tolist() == ["run_recorded"] * 4
+    assert [json.loads(v)["Hash"] for v in parsed["extra"]] == hashes
+    tidy = tmp_path / "tidy.csv"
+    parsed.to_csv(tidy, index=False)
+    assert read_stats_table(tidy)["pipeline_hash"].tolist() == hashes
+
+
+def test_numeric_only_hash_column_stays_text(tmp_path):
+    from analysis.stats import read_stats_table
+    path = tmp_path / "tidy.csv"
+    path.write_text("pipeline_hash,stage,vgprs\n0000000000000123,compute,24\n")
+    assert read_stats_table(path).loc[0, "pipeline_hash"] == "0000000000000123"

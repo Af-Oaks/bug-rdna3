@@ -1,0 +1,201 @@
+{
+  "date": "2026-09-08",
+  "files": [
+    {
+      "original": "ONGOING.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/ONGOING.md",
+      "sha256": "4bd31a4309b36db90548d1ad6789cc8610204f5a1b871bcc35b53e8456ee74b4",
+      "bytes": 3598,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "TODO.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/TODO.md",
+      "sha256": "c44cb0f1f777785cdecf4c363ce09e315ee7b4317220012432117acfe4be81f6",
+      "bytes": 680,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "docs/currentResearch.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/docs/currentResearch.md",
+      "sha256": "fc0dfe5952f63cfd3db433c1a39aed0f7deb97eb5817d9b28f8a8286641e5e6d",
+      "bytes": 4000,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "docs/findings/rdna3-behavior/MODEL.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/docs/findings/rdna3-behavior/MODEL.md",
+      "sha256": "db4ceeb0a42cd32f34e81476a468a4e0654d7c047ed05465dd2e71d4496a4a1b",
+      "bytes": 6514,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "docs/findings/rdna3-behavior/INCREMENTS.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/docs/findings/rdna3-behavior/INCREMENTS.md",
+      "sha256": "388cb938a805ae11cdc031b3cc499bab2bc9afdea09b27e93d0852a2326cf319",
+      "bytes": 2144,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "src/benchmark/canary.py",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/src/benchmark/canary.py",
+      "sha256": "71941dfb7ede41086207c05f99f63f855d9d526242af64850ad54ea68f4f55ff",
+      "bytes": 9514,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "src/cli.py",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/src/cli.py",
+      "sha256": "3f017182459a36a3fd4103764e23de46e959425304207282ce74e20e00cc3d84",
+      "bytes": 46760,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "shaderlab/harness/canary_runner.cpp",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/shaderlab/harness/canary_runner.cpp",
+      "sha256": "865ebc7f8c1b49e857ef5f696734fb0b1a821174ec7f7061f7b49708b3a12330",
+      "bytes": 16407,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "shaderlab/harness/canary_fp32.comp",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/shaderlab/harness/canary_fp32.comp",
+      "sha256": "548323ea68f44f0e1ae9f3590f63622bbdfa3c98a352730d42339cfe7960d663",
+      "bytes": 729,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "shaderlab/harness/canary_fp32.spv",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/shaderlab/harness/canary_fp32.spv",
+      "sha256": "ada91e71e3b09141490cebf972f2d53665dc5f70bf8d1892d2e829c38889478e",
+      "bytes": 2568,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "shaderlab/harness/tcc-canary",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/shaderlab/harness/tcc-canary",
+      "sha256": "2e4946e4b14238860d999c6b90732180918f7135298c211015a56e61e7fdc4f9",
+      "bytes": 113968,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "src/benchmark/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/src/benchmark/CONTEXT.md",
+      "sha256": "98d858a9ef404dcf16ea9ccfd8046a53990f1f62cbe0a1bfcb4deb20efc9cc16",
+      "bytes": 8868,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "src/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/src/CONTEXT.md",
+      "sha256": "1cf93135db7126baec9e6b1d7ffa8cca5b9a6d1edc48efcf7d7fa665778c6e59",
+      "bytes": 5650,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "shaderlab/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/shaderlab/CONTEXT.md",
+      "sha256": "63023393a94e483f6e8afe86a5f18b3adbfca896891d7ff97cfb82362e6c6119",
+      "bytes": 7527,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "tests/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/tests/CONTEXT.md",
+      "sha256": "d9ee452ffb7cdcbba8a83e2a4974617cc5b9aa3b245e8f1090221b0200c58572",
+      "bytes": 1929,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "tests/test_canary.py",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/tests/test_canary.py",
+      "sha256": "d881d3a3d89e8715e63f6ebb624d166cf7e6643edbaccb304f52f79761c4d5cc",
+      "bytes": 4775,
+      "reason": "Preserve the pre-implementation canary and research state"
+    },
+    {
+      "original": "shaderlab/harness/build.sh",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/shaderlab/harness/build.sh",
+      "sha256": "b109be0ddfa0a10840248979befc307f27ba82eef4046c151b3bda90d5576b0e",
+      "bytes": 1368,
+      "reason": "Preserve prior instructions and kickoff state before implementation update"
+    },
+    {
+      "original": ".rules/skills/bench-deterministic/SKILL.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/.rules/skills/bench-deterministic/SKILL.md",
+      "sha256": "c1503b944b67423295d993a73e827edcdefce37b98eac2d83a2eea9d707022a7",
+      "bytes": 1334,
+      "reason": "Preserve prior instructions and kickoff state before implementation update"
+    },
+    {
+      "original": "docs/plans/RDNA3_BEHAVIOR_KICKOFF.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/docs/plans/RDNA3_BEHAVIOR_KICKOFF.md",
+      "sha256": "f10ade58f7b3d9fc7805503662c3d1e6e1f07ec02a99b4cd4169ecf1dcf45871",
+      "bytes": 11695,
+      "reason": "Preserve prior instructions and kickoff state before implementation update"
+    },
+    {
+      "original": "docs/GLOSSARY.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/docs/GLOSSARY.md",
+      "sha256": "2f9f3d9486c4affe354dd7680358126e0f2f0cd2b60752cceaf2b9971ed6b625",
+      "bytes": 17074,
+      "reason": "Preserve prior instructions and kickoff state before implementation update"
+    },
+    {
+      "original": "ONGOING.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/ONGOING.md",
+      "sha256": "741f2facbcee8dd761eb3d750674ff377b0d77b42700dcec1149bcc63ffc95a4",
+      "bytes": 3568,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    },
+    {
+      "original": "TODO.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/TODO.md",
+      "sha256": "64e086711daf23bf8f53d5dcb14362a1cd63b9a9b6d49c59fd6684c8883fcea2",
+      "bytes": 529,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    },
+    {
+      "original": "docs/corpusToResearch.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/docs/corpusToResearch.md",
+      "sha256": "f4c1787441fce0d461cd11247b3e8a324972862f7b287adfc543f2298918db6f",
+      "bytes": 15762,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    },
+    {
+      "original": "docs/ARM2_COMPILER.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/docs/ARM2_COMPILER.md",
+      "sha256": "7cddb29af033817554e350d9f01358dd6d35777729e5dfcaa1dca6072e644231",
+      "bytes": 9889,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    },
+    {
+      "original": "README.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/README.md",
+      "sha256": "859455e344360872d53e125ce8813779175cdc82f0437da628ccf9703527eabc",
+      "bytes": 5914,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    },
+    {
+      "original": "docs/findings/rdna3-behavior/INCREMENTS.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/docs/findings/rdna3-behavior/INCREMENTS.md",
+      "sha256": "030765b5ed88655a8a4959ef33784528e2e115dedee5efd62844dcd1e219f44a",
+      "bytes": 2797,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    },
+    {
+      "original": "docs/findings/current-research/FINDINGS.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/docs/findings/current-research/FINDINGS.md",
+      "sha256": "4075dd4cefdace62ce39d902a13ff3e28256abb23af01161458f2848f055c770",
+      "bytes": 5266,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    },
+    {
+      "original": "docs/findings/review-2026-09-08/FINDINGS.md",
+      "archived": "docs/attic/2026-09-08/kickoff-implementation/pre-record/docs/findings/review-2026-09-08/FINDINGS.md",
+      "sha256": "25f669ded9fa06e41d10b97ba9bbf88c32b4a8b8af6300083b28927f92665bd1",
+      "bytes": 16168,
+      "reason": "Snapshot before BK-002/BK-003 records and model revision 1 replaced active state (implementation-phase version)"
+    }
+  ]
+}

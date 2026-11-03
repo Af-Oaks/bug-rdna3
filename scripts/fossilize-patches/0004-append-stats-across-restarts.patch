@@ -1,0 +1,17 @@
+--- a/cli/fossilize_replay.cpp	2026-10-06 21:02:10.254672872 -0300
++++ b/cli/fossilize_replay.cpp	2026-10-06 21:02:10.256938031 -0300
+@@ -2079,7 +2079,13 @@
+ 			if (opts.pipeline_stats)
+ 			{
+ 				auto foz_path = opts.pipeline_stats_path + ".__tmp.foz";
+-				pipeline_stats_db.reset(create_stream_archive_database(foz_path.c_str(), DatabaseMode::OverWrite));
++				// TCC patch 0004 (2026-10-06): append, do not overwrite. In --master-process
++				// mode a child that crashed or timed out is restarted with the SAME index, and
++				// therefore the same stats file; OverWrite truncated it and discarded every
++				// pipeline the previous instance had compiled (007firstlight lost 8,498 replayed
++				// pipelines in contiguous runs ending exactly at each restart). The caller is
++				// responsible for removing stale *.__tmp.foz files before a run.
++				pipeline_stats_db.reset(create_stream_archive_database(foz_path.c_str(), DatabaseMode::Append));
+ 				if (!pipeline_stats_db->prepare())
+ 				{
+ 					LOGW("Failed to prepare stats database. Disabling pipeline stats.\n");

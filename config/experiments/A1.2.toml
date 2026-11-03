@@ -1,0 +1,97 @@
+# A1.2 -- A/B/C compiler decisions across a small contrasting set of titles.
+#
+# DRAFT FOR USER EVALUATION, written 2026-10-06. Do not run before the user has
+# reviewed it. Track A (compiler study, clock-free): every number here is read
+# from emitted code and ACO's own statistics. Nothing is executed on the GPU and
+# no clock control is needed; replay compiles pipelines through RADV only.
+#
+# Supersedes E2.2's single-title scope for the multi-title question. E2.2 stays
+# as written: it is a definition of record for the Sol Cesto runs.
+
+[experiment]
+id = "A1.2"
+title = "Wave policy and VOPD pass across five contrasting titles (A/B/C, static)"
+hypothesis = """
+RADV's default wave policy (A) compiles most game executables as wave64, where
+VOPD cannot be emitted at all. Forcing wave32 (B) exposes dual-issue pairing in
+many of them, and disabling the VOPD pass at fixed wave32 (C) removes it. How far
+each happens differs by title, stage mix and API translation layer, and the cost
+of B appears in register allocation and physical-wave capacity, not only in
+instruction counts.
+
+Each title is reported on its own. Titles are not pooled: a large cache must
+not dominate a conclusion, and shaders within a title are not independent
+samples.
+"""
+arms = ["stock", "stock-wave32", "stock-wave32-novopd"]
+control = "stock"
+# Chosen to contrast, not to represent: one small indie title already measured
+# under E2.2 (solcesto), one compute-heavy title (mechabellum), one D3D12 title
+# through vkd3d-proton (remnant2), one native-Vulkan AAA title (sottr), and one
+# large, fully run_recorded vkd3d AAA title (007firstlight; added at the user's
+# choice on 2026-10-06). All five merged corpora are built.
+games = ["solcesto", "mechabellum", "remnant2", "sottr", "007firstlight"]
+metrics = ["vopd", "valu", "salu", "instructions", "vgprs", "spilled_vgprs",
+           "scratch", "max_waves", "code_size", "latency", "inverse_throughput",
+           "vmem", "smem", "vmem_clause", "smem_clause"]
+join_key = ["pipeline_hash", "stage"]
+min_join_rate = 0.95
+null_arm = true
+notes = """
+Questions this answers, all static:
+  1. Default policy: per title, what fraction of executables is wave64 under A,
+     and is VOPD therefore structurally absent by default? (This is the clock-free
+     link to the launch-versus-reviews motivation; scope it as "under RADV's
+     default policy on these titles", never as "AMD's feature is unused".)
+  2. B/A: which executables actually move 64 -> 32 when wave32 is requested, and
+     what happens to VGPRs, physical-wave capacity and spills when they do.
+  3. B/C: VOPD prevalence, encoded fraction and paired-operation fraction at
+     fixed actual wave32, and whether anything besides the pairs changed.
+
+Result use follows the 2026-10-05 definition (src/experiment/review.py): every
+run is a result; a result is used only after cross-checks recorded with
+`tcc experiment review`, and a failed bite/null/join/sweep gate keeps it rejected.
+Suggested cross-checks: a repeat run reproduces the per-title counts; a sample of
+executables is disassembled and the VOPD count matches the ISA.
+
+Provenance: sottr has zero run_recorded pipelines (Steam precache/whitelist
+only). That does not invalidate static characterization, because this
+experiment recompiles every pipeline itself under the pinned driver; it limits
+the claim about which pipelines this machine's play created. Report the
+run_recorded subset separately wherever the provenance column allows.
+
+Known risk: earlier stock replays played back 211 graphics pipelines while only
+203 carried stats rows, cause not established. The join gate will surface any
+such loss per title; inspect it rather than treating survivors as the sample.
+
+Cost: sottr alone holds about 81k graphics pipelines and 007firstlight about
+37k. Three arms over five titles is a long replay; it needs the driver, not a
+quiet machine.
+
+Contrast available inside the set: sottr (native Vulkan, precache-only) against
+007firstlight (vkd3d, almost entirely run_recorded) is both an API contrast and a
+provenance contrast. Keep them apart in the reading: a difference between the two
+cannot be attributed to the translation layer alone.
+
+max_waves is wave32-equivalent capacity; divide by subgroup_size/32 for
+physical waves. latency and inverse_throughput are ACO models, never time.
+"""
+
+[acceptance]
+primary_metric = "vopd"
+criteria = """
+Per title: the A wave64 fraction; the A->B subgroup transition counts
+(64->32, 64->64, 32->32, unexpected); VOPD presence and encoded fraction under B
+with C at zero on every stage where B is non-zero; paired B/A and B/C deltas in
+VGPRs, physical-wave capacity, spills and ACO's model, each with its raw
+denominator. A title with no wave32 transition is a valid applicability finding,
+not a failure. No prevalence threshold is required.
+"""
+falsified_if = """
+If A already emits wave32 for most executables of a title, the claim that the
+default policy suppresses VOPD does not hold for that title. If B moves wave size
+but forms no pairs, wave preference does not expose pairing opportunities in that
+title's code. If the wave64 fraction under A differs by more than about ten
+points between the vkd3d and native-Vulkan titles, the translation layer, not
+only driver policy, shapes wave size.
+"""

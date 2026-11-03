@@ -1,0 +1,174 @@
+% =====================================================================
+%  CEFET-MG — Departamento de Computação (DECOM)
+%  Disciplina: Metodologia de Pesquisa — Profa. Glívia Angélica R. Barbosa
+%  Atividade Avaliativa 01 (AA01): Proposta de Tema & Trabalhos Relacionados
+%  Autor: Adjailson Freire de Sá Filho (Engenharia de Computação)
+%  Versão: 3  (2026-09-09)
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage[top=2.0cm,bottom=2.0cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{indentfirst}
+\usepackage{microtype}
+\usepackage{setspace}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+
+\setstretch{1.15}
+\setlength{\parindent}{1.5cm}
+\setlength{\parskip}{0.3em}
+
+\titlespacing*{\section}{0pt}{1.2em}{0.4em}
+\titlespacing*{\subsection}{0pt}{0.9em}{0.3em}
+
+\begin{document}
+
+% ============================== CABEÇALHO DO TEMPLATE ==============================
+\begin{center}
+    {\large \textbf{CENTRO FEDERAL DE EDUCAÇÃO TECNOLÓGICA DE MINAS GERAIS (CEFET-MG)}}\\[0.1cm]
+    {\textbf{DEPARTAMENTO DE COMPUTAÇÃO (DECOM) --- ENGENHARIA DE COMPUTAÇÃO}}\\[0.1cm]
+    {\small \textbf{Disciplina: Metodologia de Pesquisa} \quad|\quad \textbf{Docente: Profa. Dra. Glívia Angélica Rodrigues Barbosa}}\\[0.3cm]
+    {\Large \textbf{Atividade Avaliativa 01 (AA01)}}\\[0.1cm]
+    {\large \textbf{Proposta de Pesquisa \& Levantamento Bibliográfico Inicial}}\\[0.3cm]
+    \textbf{Discente:} Adjailson Freire de Sá Filho \\[0.4cm]
+    \rule{\textwidth}{0.8pt}
+\end{center}
+
+\vspace{0.2cm}
+
+% ============================== SEÇÃO 1: PROPOSTA ==============================
+\section{Proposta de Pesquisa}
+
+\noindent\textbf{Área e Tema/Demanda a ser explorada:} \\
+\noindent\textit{Área:} Ciência da Computação e Engenharia de Computação --- Subárea: Arquitetura de Computadores e Sistemas Operacionais / Compiladores para Processadores Paralelos (GPUs). \\
+\noindent\textit{Tema/Demanda:} Otimização em tempo de compilação e escalonamento estático de instruções orientados à microarquitetura para GPUs modernas, com ênfase na emissão dupla de instruções vetoriais (VOPD), diretivas explícitas de latência (\textit{delay hints}) e mitigação de saturação de cache (\textit{cache thrashing}) na arquitetura AMD RDNA3 (\textit{target} \texttt{gfx1101}) no compilador de produção Mesa ACO.
+
+\vspace{0.3cm}
+\noindent\textbf{Questão a ser explorada (Problema):} \\
+\noindent Como o escalonamento estático de instruções --- especificamente a formação de pares de emissão dupla (\textit{Dual-issue Vector} --- VOPD), a inserção de instruções de atraso (\texttt{s\_delay\_alu}) e o dimensionamento de rajadas de memória --- impacta o tempo de execução e a ocupação de registradores em GPUs AMD RDNA3 sob o compilador de código aberto Mesa ACO, e quais heurísticas estáticas guiadas por custos microarquiteturais podem evitar regressões de desempenho e saturação de cache em laços de computação intensiva.
+
+\vspace{0.3cm}
+\noindent\textbf{Motivação:} \\
+\noindent A evolução recente das arquiteturas de processadores gráficos introduziu unidades vetoriais avançadas com suporte à emissão de duas instruções por ciclo por \textit{thread} (VOPD na AMD RDNA3), prometendo em teoria até o dobro de \textit{throughput} aritmético de pico em precisão simples (FP32). Contudo, aproveitar esse potencial em código real impõe severas restrições estruturais aos compiladores direcionados ao hardware da AMD, que precisam conciliar limites estritos de portas de leitura de registradores, alinhamento de operandos e dependências de dados. Para mitigar esse desafio, compiladores de produção de código aberto --- em particular o Mesa ACO, desenvolvido com expressivo apoio da Valve para o ecossistema Linux e SteamOS --- implementaram abordagens próprias de emparelhamento tardio (\textit{post-RA}), buscando explorar a emissão dupla sem comprometer a alocação de registradores. Paralelamente, análises técnicas amplamente divulgadas por canais especializados de revisão de hardware (como \textit{Hardware Unboxed}, \textit{Gamers Nexus} e outros veículos do setor) evidenciaram discrepâncias e inconsistências de escalonamento de desempenho na arquitetura RDNA3 em diversos cenários reais frente a gerações anteriores. Motivada por essas observações da indústria e da comunidade especializada, nossa investigação inicial em hardware físico (AMD Radeon RX 7800 XT) observou que o emparelhamento VOPD em laços densos de computação pode induzir regressões sistemáticas de tempo de execução frente ao código escalar convencional. A escolha do tema justifica-se pela relevância de investigar rigorosamente o comportamento real da microarquitetura comercial e conceber heurísticas de compilação estáticas robustas que previnam regressões de desempenho em sistemas de produção.
+
+\vspace{0.3cm}
+\noindent\textbf{Objetivo:} \\
+\noindent Investigar, caracterizar sistematicamente e modelar as restrições microarquiteturais da arquitetura AMD RDNA3, propondo e validando novas heurísticas estáticas de compilação no compilador Mesa ACO para:
+\begin{enumerate}[label=(\roman*),leftmargin=2.5em]
+    \item Condicionar o emparelhamento VOPD a modelos de custo reais de contenção de bancos de registradores e densidade aritmética, evitando o emparelhamento degenerativo em laços de computação;
+    \item Otimizar a inserção de \textit{delay hints} (\texttt{s\_delay\_alu}) em harmonia com contadores de dependência de hardware (\texttt{s\_waitcnt\_depctr});
+    \item Mitigar o \textit{cache thrashing} por meio de limitação estática de cláusulas de memória (\texttt{s\_clause}) e atributos de acesso não-temporal (\texttt{SLC}/\texttt{DLC}) em multiplicação matricial e processamento de \textit{shaders}.
+\end{enumerate}
+
+\vspace{0.3cm}
+\noindent\textbf{Justificativa/Relevância:} \\
+\noindent O trabalho justifica-se pelo impacto direto no ecossistema de software livre e na computação de alto desempenho gráfico e científico. O compilador Mesa ACO é o padrão de renderização Vulkan para placas AMD no Linux. Identificar e solucionar falhas metodológicas de escalonamento que penalizam em dois dígitos o desempenho da GPU traduz-se em economia de energia, redução de latência de quadros em jogos e aumento de vazão em computação paralela. Cientificamente, preenche-se uma lacuna severa na literatura: enquanto microarquiteturas da NVIDIA possuem vasta literatura de engenharia reversa e otimização estática (como os estudos de microbenchmarking e resolução de conflitos de bancos em Maxas e Zhang et al.), a microarquitetura AMD RDNA3 carece de caracterizações acadêmicas independentes com medições determinísticas de baixo nível.
+
+\vspace{0.3cm}
+\noindent\textbf{Estilo da Pesquisa (segundo critérios metodológicos):}
+\begin{enumerate}[label=(\alph*),leftmargin=2.0em]
+    \item \textbf{Definição de WAZLAWICK (2014) para Computação:} \textit{Pesquisa Experimental e Tecnológica (Construtiva)}. É \textit{experimental} por manipular variáveis independentes de compilação (políticas de escalonamento, frentes Wave32/Wave64 e formação de pares VOPD) e mensurar variáveis dependentes (tempo de execução, eventos de cache e registradores) sob oráculo formal. É \textit{tecnológica} por conceber e implementar passes de otimização no compilador ACO e ferramentas de validação.
+    \item \textbf{Natureza:} \textit{Pesquisa Aplicada}, direcionada à resolução direta de gargalos de desempenho em compiladores de produção para GPUs comerciais.
+    \item \textbf{Abordagem do Problema:} \textit{Quantitativa}, baseada em medições temporais sistemáticas, análise estatística com intervalos de confiança (\textit{bootstrap} a 95\%) e contadores de eventos de hardware.
+    \item \textbf{Objetivo do Estilo:} \textit{Pesquisa Explicativa}, visando isolar, demonstrar e explicar as restrições microarquiteturais e decisões de compilação que causam regressões de desempenho.
+    \item \textbf{Procedimento Técnico:} \textit{Pesquisa Experimental de Laboratório com Estudo de Caso de Engenharia de Software}, conduzida em ambiente controlado com fixação de clocks via DPM (\textit{Dynamic Power Management}), oráculo bit a bit em CPU e auditoria analítica no código-fonte do compilador Mesa.
+\end{enumerate}
+
+\vspace{0.4cm}
+
+% ============================== SEÇÃO 2: TRABALHOS RELACIONADOS ==============================
+\section{Trabalhos Relacionados}
+
+\subsection{Trabalho 1: Microbenchmarking de Arquitetura de GPU e Resolução de Conflitos de Bancos}
+
+\noindent\textbf{Título:} \textit{Understanding the GPU Microarchitecture to Achieve Bare-Metal Performance Tuning} \\
+\noindent\textbf{Referência:} ZHANG, X.; TAN, G.; XUE, S.; LI, J.; ZHOU, K.; CHEN, M. Understanding the GPU Microarchitecture to Achieve Bare-Metal Performance Tuning. In: \textbf{ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming (PPoPP '17)}, 22., 2017, Austin, TX. \textbf{Anais [...]} New York: ACM, 2017, p. 31--43. DOI: 10.1145/3018743.3018755.
+
+\vspace{0.2cm}
+\noindent\textbf{Resumo Estruturado:}
+
+Os compiladores industriais de produção para GPUs frequentemente não conseguem extrair o desempenho de pico do hardware devido à falta de visibilidade sobre restrições microarquiteturais internas mantidas sob sigilo ou documentadas de forma opaca pelos fabricantes. Em particular, a organização física do arquivo de registradores vetoriais em múltiplos bancos de memória (com portas de leitura limitadas) e as regras rígidas para emissão dupla de instruções (\textit{dual-issue}) constituem gargalos estruturais críticos: quando duas instruções concorrentes ou emparelhadas demandam operandos mapeados no mesmo banco físico de registradores, ocorrem colisões estruturais (\textit{register bank conflicts}) e bloqueios de despacho (\textit{stalls}), degradando severamente a vazão aritmética do processador.
+
+Para desvendar e mitigar essas restrições sem depender de modelos simplificados, os autores propõem uma metodologia rigorosa de \textit{microbenchmarking} sintético em nível de linguagem de montagem nativa (SASS em GPUs NVIDIA Maxwell e Pascal). Através de experimentos empíricos controlados com microbenchmarks parametrizados (variando padrões de acesso a registradores, distâncias de dependência e combinações de instruções), os autores realizam a engenharia reversa das regras de emissão dupla e da estrutura de 4 bancos do arquivo de registradores. Com base nos modelos microarquiteturais descobertos, implementam técnicas de escalonamento estático e ajuste fino no nível de máquina (\textit{bare-metal performance tuning}), incluindo a alocação de registradores orientada à dispersão de operandos entre bancos distintos para eliminar conflitos de portas de leitura durante o despacho duplo.
+
+A validação experimental em kernels matemáticos intensivos (como multiplicação matricial densa GEMM, convolução e transformadas rápidas de Fourier) revelou ganhos substanciais. Os autores demonstraram que o escalonamento ingênuo realizado pelo compilador comercial da NVIDIA (\texttt{ptxas}) perdia mais de 50\% da taxa potencial de \textit{dual-issue} devido a colisões acidentais de bancos de registradores provocadas por uma alocação agnóstica às portas de leitura. Ao dispersar os registradores e alinhar o escalonamento às restrições dos bancos, os kernels otimizados superaram a biblioteca proprietária cuBLAS em \textbf{15\% a 25\%}, comprovando empiricamente que a alocação e o escalonamento conscientes da estrutura de bancos são indispensáveis para viabilizar a aceleração por emissão dupla. Como trabalhos futuros, os autores apontam a necessidade de integrar essas heurísticas em compiladores automatizados e investigar o impacto de restrições de bancos em novas arquiteturas com pipelines e regras de emissão heterogêneas.
+
+\vspace{0.4cm}
+\subsection{Trabalho 2: Desvio Coordenado de Cache para Mitigação de Concorrência em GPUs}
+
+\noindent\textbf{Título:} \textit{Coordinated Static and Dynamic Cache Bypassing for GPUs} \\
+\noindent\textbf{Referência:} XIE, X.; LIANG, Y.; WANG, Y.; SUN, G.; WANG, T. Coordinated static and dynamic cache bypassing for GPUs. In: \textbf{IEEE 21st International Symposium on High Performance Computer Architecture (HPCA '15)}, 2015, p. 76--88. DOI: 10.1109/HPCA.2015.7056023.
+
+\vspace{0.2cm}
+\noindent\textbf{Resumo Estruturado:}
+
+O paradigma de execução massivamente paralelo de GPUs (SIMT) emprega dezenas de milhares de threads ativas concorrentes disputando memórias cache L1 e L2 de capacidade por thread extremamente exígua. Em cargas de trabalho analíticas e científicas, essa disputa desenfreada provoca poluição generalizada de cache: fluxos de dados de acesso único (baixa ou nula localidade temporal) desalojam linhas de dados cruciais com alta frequência de reúso nos laços internos. As políticas tradicionais de substituição puramente reativas em hardware (como LRU) são incapazes de prever padrões globais de acesso, degradando o desempenho aritmético do processador.
+
+Os autores desenvolvem uma metodologia coordenada entre compilador e arquitetura de hardware para aplicar o desvio de cache (\textit{cache bypassing}). No nível estático, o compilador efetua uma análise de distância de reúso das referências de memória no grafo de fluxo de controle, categorizando instruções de carga entre ``reúso temporal provável'' e ``fluxo contínuo sem reúso'' (\textit{streaming}), anotando as instruções com identificadores de política. No nível dinâmico, o hardware monitora o estado de contenção dos conjuntos de cache e cruza a anotação do compilador com um mecanismo preditor em tempo de execução, desviando as cargas estéreis diretamente para a memória global ou cache L2 unificada, sem poluir a cache L1 privada das unidades computacionais.
+
+Simulado em ambiente de arquitetura detalhada (GPGPU-Sim) com benchmarks representativos (Rodinia e Parboil), o método coordenado proporcionou aumentos de instruções por ciclo (IPC) entre \textbf{18\% e 34\%}, mitigando o tráfego e a poluição em cache L1 em mais de \textbf{40\%}. Os resultados comprovaram a tese de que o compilador detém a visão contextual indispensável para guiar as decisões de alocação de cache que o hardware isolado não consegue inferir. Como trabalhos futuros, apontam a necessidade de estender a análise para compiladores abertos de produção e adaptar os mecanismos para hierarquias de cache multinível com suporte explícito a modificadores de coerência.
+
+\vspace{0.4cm}
+
+% ============================== SEÇÃO 3: DIFERENCIAL ==============================
+\section{Diferencial da Proposta}
+
+\noindent\textbf{(a) Lacunas identificadas nos trabalhos relacionados:}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Ajuste manual restrito a nichos específicos vs. automação em compilador:} O trabalho de Zhang et al. (2017) baseia-se em engenharia reversa e reordenação manual em nível de montador (\textit{hand-tuning}) para kernels regulares de álgebra linear, sem formular heurísticas algorítmicas integráveis a compiladores de produção como o Mesa ACO.
+    \item \textbf{Dependência de hardware simulado:} Xie et al. (2015) apoiam-se em simulação de ciclo aproximado (GPGPU-Sim) e na adição de estruturas de hardware inexistentes comercialmente, o que restringe a aplicabilidade direta em sistemas de produção.
+    \item \textbf{Tratamento desarticulado entre escalonamento e hierarquia de memória:} Os trabalhos abordam isoladamente os conflitos de registradores (Zhang et al.) ou a evasão de cache (Xie et al.), ignorando que o agrupamento agressivo de instruções de memória para mitigar latência amplia a pressão sobre os bancos de registradores e satura as caches locais.
+\end{itemize}
+
+\vspace{0.2cm}
+\noindent\textbf{(b) Como o nosso trabalho se diferencia e supera tais lacunas:}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Cenário real no ambiente dinâmico de \textit{shaders} de jogos:} Enquanto trabalhos anteriores avaliam kernels regulares e homogêneos de computação científica, esta pesquisa enfrenta a diversidade, os desvios dinâmicos e a pressão variável de registradores típica de \textit{shaders} de jogos reais em pipelines Vulkan.
+    \item \textbf{Intervenção direta em compilador de produção:} Atuação sobre o código-fonte do Mesa ACO (\path{src/amd/compiler/}), propondo heurísticas estáticas determinísticas de complexidade linear adequadas à compilação em tempo de execução (\textit{just-in-time}).
+    \item \textbf{Abordagem sistêmica integrada (emissão dupla, latência e cache):} Tratamento conjunto entre a formação de pares VOPD (com dispersão de bancos de registradores), controle explícito de latência (\texttt{s\_delay\_alu}) e contenção de \textit{cache thrashing} via cláusulas (\texttt{s\_clause}) e modificadores não-temporais (\texttt{SLC}/\texttt{DLC}).
+    \item \textbf{Rigor metodológico e reprodutibilidade:} Validação em hardware físico (AMD Radeon RX 7800 XT) com clocks travados via DPM, oráculo bit a bit em CPU e testes estatísticos formais de nulidade (A/A).
+\end{itemize}
+
+\vspace{0.4cm}
+
+% ============================== SEÇÃO 4: CONCLUSÕES ==============================
+\section{Conclusões sobre a Atividade Avaliativa}
+
+A realização desta primeira atividade avaliativa exerceu impacto substancial na estruturação metodológica da pesquisa. No âmbito conceitual, a aplicação da taxonomia de Wazlawick (2014) permitiu delimitar com clareza os contornos do trabalho: transformar o que poderia ser visto apenas como um ``ajuste empírico de desempenho'' em uma pesquisa experimental e tecnológica genuína em Ciência da Computação, pautada por hipóteses refutáveis, isolamento de variáveis e validação quantitativa.
+
+No âmbito de fundamentação teórica, a revisão de trabalhos de ponta dos principais eventos da área (PPoPP '17 e HPCA '15) consolidou a maturidade técnica da proposta. O mapeamento crítico da literatura permitiu identificar com precisão as deficiências de trabalhos anteriores --- especialmente a dependência de ajuste manual de baixo nível, a polarização no ecossistema NVIDIA e o uso de simuladores ---, fundamentando a relevância ímpar de investigar e otimizar compiladores abertos em hardware AMD RDNA3 real. A atividade forneceu, portanto, a espinha dorsal metodológica necessária para o desenvolvimento seguro do Trabalho de Conclusão de Curso (TCC).
+
+\vspace{0.5cm}
+
+% ============================== SEÇÃO 5: REFERÊNCIAS ==============================
+\section{Referências}
+
+\begin{enumerate}[label={[\arabic*]},leftmargin=2.5em]
+    \item ADVANCED MICRO DEVICES (AMD). \textbf{``RDNA3'' Instruction Set Architecture: Reference Guide}. Advanced Micro Devices Inc., rev. 1.0, 15 ago. 2023. Disponível em: \url{https://docs.amd.com/}.
+    
+    \item GIL, A. C. \textbf{Como Elaborar Projetos de Pesquisa}. 7. ed. São Paulo: Atlas, 2023.
+    
+    \item MARCONI, M. A.; LAKATOS, E. M. \textbf{Metodologia Científica}. 9. ed. São Paulo: Atlas, 2021.
+    
+    \item MESA 3D. \textbf{ACO: AMD Compiler for Radeon GPUs}. Mesa 3D Graphics Library, Valve Corporation, 2026. Disponível em: \url{https://gitlab.freedesktop.org/mesa/mesa}.
+    
+    \item WAZLAWICK, R. S. \textbf{Metodologia de Pesquisa para Ciência da Computação}. 2. ed. Rio de Janeiro: Elsevier / Campus, 2014.
+    
+    \item XIE, X.; LIANG, Y.; WANG, Y.; SUN, G.; WANG, T. Coordinated static and dynamic cache bypassing for GPUs. In: \textbf{IEEE 21st International Symposium on High Performance Computer Architecture (HPCA '15)}, 2015, p. 76--88. DOI: 10.1109/HPCA.2015.7056023.
+    
+    \item ZHANG, X.; TAN, G.; XUE, S.; LI, J.; ZHOU, K.; CHEN, M. Understanding the GPU Microarchitecture to Achieve Bare-Metal Performance Tuning. In: \textbf{ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming (PPoPP '17)}, 22., 2017, Austin, TX. \textbf{Anais [...]} New York: ACM, 2017, p. 31--43. DOI: 10.1145/3018743.3018755.
+\end{enumerate}
+
+\end{document}

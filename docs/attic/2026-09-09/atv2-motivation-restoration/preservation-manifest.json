@@ -1,0 +1,33 @@
+{
+  "date": "2026-09-09",
+  "files": [
+    {
+      "original_path": "docs/faculdade/atv2/ATV2_v4.tex",
+      "archived_path": "docs/attic/2026-09-09/atv2-motivation-restoration/ATV2_v4.tex",
+      "sha256": "8908996dab4da2d226d09e0caa8c4c22e86f0d4206b8ed712f27d07624e49854",
+      "bytes": 12017,
+      "reason": "User correction: restore the original RDNA3 launch-expectation versus independent-review motivation in a new v5."
+    },
+    {
+      "original_path": "docs/faculdade/atv2/ATV2_v4.pdf",
+      "archived_path": "docs/attic/2026-09-09/atv2-motivation-restoration/ATV2_v4.pdf",
+      "sha256": "1e76d58cf6c3fc775680ad8b8d09a6bf97a09c7ce2b9d882568910a042d6c302",
+      "bytes": 197934,
+      "reason": "User correction: restore the original RDNA3 launch-expectation versus independent-review motivation in a new v5."
+    },
+    {
+      "original_path": "docs/faculdade/atv2/ATV2_v4.validation.json",
+      "archived_path": "docs/attic/2026-09-09/atv2-motivation-restoration/ATV2_v4.validation.json",
+      "sha256": "66f0445bc036e2cfe16f144a0a797ca74ed07f69c04e9c820c39b165c46c0fb9",
+      "bytes": 714,
+      "reason": "User correction: restore the original RDNA3 launch-expectation versus independent-review motivation in a new v5."
+    },
+    {
+      "original_path": "ONGOING.md",
+      "archived_path": "docs/attic/2026-09-09/atv2-motivation-restoration/ONGOING.md",
+      "sha256": "59de9755cc50b76e664ff5351f5737e67b004113829e1306f8d6560138e3c3c1",
+      "bytes": 4464,
+      "reason": "User correction: restore the original RDNA3 launch-expectation versus independent-review motivation in a new v5."
+    }
+  ]
+}

@@ -21,8 +21,7 @@ order matters for the "pre-sched" exclusion check, not for classification.
 
 from __future__ import annotations
 
-import csv
-import json
+import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -116,6 +115,9 @@ def _classify_column(header: str) -> str | None:
     return None
 
 
+_TEXT_FIELDS = {"pipeline_hash", "driver_pipeline_hash", "pipeline_type", "stage"}
+
+
 def _coerce(value: str):
     try:
         return int(value)
@@ -126,10 +128,24 @@ def _coerce(value: str):
             return value
 
 
+def _is_text_column(col_name: str, field: str | None) -> bool:
+    return field in _TEXT_FIELDS or "hash" in col_name.lower()
+
+
 def load_stats_csv(csv_path: Path, driver: str,
                    provenance_map: dict[str, str] | None = None) -> pd.DataFrame:
     """Parse a raw fossilize-replay --enable-pipeline-stats CSV into the
     tidy row schema (see src/core/schemas/stats_table.schema.json).
+
+    Vectorized (2026-10-07): replay tables reach millions of rows (cs2: ~2M
+    executables). Identifier columns are read as text so they keep leading zeros
+    and never round-trip through a number; every other column is parsed by
+    pandas' C engine directly into int64/float64, which is where the speed comes
+    from. (Reading everything as text and converting afterwards with the `.str`
+    accessor was measured slower than the old per-row parser: those accessors run
+    per element in Python on this pandas build.) A column that is numeric only in
+    part arrives as text and keeps `_coerce`'s per-cell semantics. Unrecognised
+    columns are kept, never dropped, as one JSON object per row in `extra`.
 
     `provenance_map` (hash -> "run_recorded") comes from the merged corpus
     index. Merging every .foz for a game buys coverage but erases the file
@@ -137,29 +153,70 @@ def load_stats_csv(csv_path: Path, driver: str,
     downloaded pre-cache, so the distinction is re-attached here as a column.
     Hashes absent from the map are steam_precache.
     """
-    rows: list[dict] = []
-    with Path(csv_path).open(newline="", encoding="utf-8") as fh:
-        reader = csv.reader(fh)
-        header = next(reader)
-        fields = [_classify_column(h) for h in header]
-        for raw_row in reader:
-            row: dict = {"driver": driver}
-            extra: dict = {}
-            # strict=True: a row with fewer cells than the header would
-            # otherwise be parsed silently, leaving the trailing columns absent
-            # rather than raising -- and the trailing columns are the ACO
-            # counters (VALU/VOPD/Inverse Throughput) this thesis reads.
-            for col_name, field, raw_value in zip(header, fields, raw_row, strict=True):
-                value = _coerce(raw_value)
-                if field:
-                    row[field] = value
-                else:
-                    extra[col_name] = value
-            if provenance_map is not None:
-                row["provenance"] = provenance_map.get(str(row.get("pipeline_hash")), "steam_precache")
-            row["extra"] = json.dumps(extra)
-            rows.append(row)
-    return pd.DataFrame(rows)
+    header = list(pd.read_csv(csv_path, nrows=0, encoding="utf-8").columns)
+    fields = [_classify_column(h) for h in header]
+    text_cols = {h: str for h, f in zip(header, fields, strict=True) if _is_text_column(h, f)}
+    # keep_default_na=False: an empty cell stays "" (as before) instead of NaN, so a
+    # NaN can only mean a row shorter than the header.
+    raw = pd.read_csv(csv_path, dtype=text_cols, keep_default_na=False, engine="c",
+                      encoding="utf-8")
+    if raw.isna().to_numpy().any():
+        bad = int(raw.isna().any(axis=1).to_numpy().argmax())
+        raise StatsError(f"{csv_path}: row {bad + 2} has fewer cells than the header")
+
+    out = pd.DataFrame(index=raw.index)
+    out["driver"] = driver
+    extra_cols: list[str] = []
+    for col_name, field in zip(header, fields, strict=True):
+        column = raw[col_name]
+        if col_name in text_cols:
+            value = column.str.strip()
+        elif column.dtype == object or pd.api.types.is_string_dtype(column):
+            # The C engine left this column as text because at least one cell is not a
+            # number. If NO cell is a number (a path, a name) it is plain text; only a
+            # genuinely mixed column pays for per-cell coercion.
+            stripped = column.str.strip()
+            if pd.to_numeric(stripped, errors="coerce").notna().any():
+                value = stripped.map(_coerce)
+            else:
+                value = stripped
+        else:
+            value = column
+        if field:
+            out[field] = value          # a later duplicate field wins, as before
+        else:
+            raw[col_name] = value
+            extra_cols.append(col_name)
+
+    if provenance_map is not None:
+        keys = foz_mod.normalize_hash_series(out["pipeline_hash"])
+        out["provenance"] = keys.map(provenance_map).fillna("steam_precache")
+
+    if extra_cols and len(out):
+        # One C-level pass instead of a json.dumps per row.
+        out["extra"] = raw[extra_cols].to_json(orient="records", lines=True, double_precision=15,
+                                               force_ascii=False).splitlines()
+    else:
+        out["extra"] = "{}"
+    return _collapse_duplicate_executables(out)
+
+
+def _collapse_duplicate_executables(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop rows that are exact repeats of an earlier row; keep everything else.
+
+    Crash-recovering replays can compile a pipeline twice at a restart boundary
+    (007firstlight: 2 of 74,534 executables, 2026-10-06); the repeat is identical
+    in every compiled field and is dropped so a join never double-counts.
+
+    Rows that merely share (pipeline_hash, stage) are NOT duplicates: a ray-tracing
+    pipeline reports one executable per hit group or callable, all named the same
+    stage ("closest hit", "raygen") with different statistics. An earlier version
+    keyed on (pipeline_hash, stage) and rejected those as non-deterministic, which
+    failed every ray-tracing title. Compile durations live in `extra` and are
+    ignored when deciding whether two rows are the same executable.
+    """
+    subset = [c for c in df.columns if c != "extra"]
+    return df.loc[~df.duplicated(subset=subset, keep="first")].reset_index(drop=True)
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +232,8 @@ def run_profile(
     threads: int | None = None,
     timeout_s: int | None = None,
     cfg: config.TccConfig | None = None,
+    game: str | None = None,
+    whitelist: Path | None = None,
 ) -> Path:
     """Replay one .foz under ONE NAMED PROFILE and save the tidy table to
     <session>/stats/stats.<label>.csv.
@@ -198,15 +257,40 @@ def run_profile(
     foz_path = foz_mod.resolve_foz(session, explicit=foz_path)
 
     profile = config.load_profile_config(profile_name)
-    env = config.profile_env(profile, session.root, force_nocache=True, cfg=cfg)
+    cache_dir = None
+    if cfg.defaults.replay_shader_cache:
+        # RADV's shader cache returns the binary it compiled for the same shader and
+        # key, statistics included (`keep_statistic_info` is part of the key). A fresh
+        # directory per replay label keeps profiles and the two null-check replays
+        # independent while removing the 85% of compiles that repeat inside a corpus.
+        # Proven on sottr: 159,325 executables identical to the nocache census, 2.2x faster.
+        env = config.profile_env(profile, session.root, force_nocache=False, cfg=cfg)
+        cache_dir = session.subdir("shader_cache") / label
+        if cache_dir.exists():
+            raise StatsError(f"shader cache {cache_dir} already exists; use a fresh label")
+        cache_dir.mkdir(parents=True)
+        env["MESA_SHADER_CACHE_DIR"] = str(cache_dir)
+        env["MESA_SHADER_CACHE_MAX_SIZE"] = "40G"
+    else:
+        env = config.profile_env(profile, session.root, force_nocache=True, cfg=cfg)
+    if foz_mod.remap_d24_active(cfg):
+        env[foz_mod.REMAP_D24_ENV] = "1"
 
     raw_csv = session.subdir("stats") / f"_raw.{label}.csv"
     # run_recorded (inside replay_stats) writes the logs and the step record,
     # including the environment snapshot that names the ICD.
-    result = foz_mod.replay_stats(
-        session, f"stats_replay_{label}", foz_path, raw_csv, env,
-        threads=threads, timeout_s=timeout_s,
-    )
+    try:
+        result = foz_mod.replay_stats(
+            session, f"stats_replay_{label}", foz_path, raw_csv, env,
+            threads=threads, timeout_s=timeout_s, whitelist=whitelist,
+            module_cache_mb=cfg.defaults.replay_module_cache_mb,
+            single_process=(game or session.game) in cfg.defaults.replay_single_process_games,
+        )
+    finally:
+        if cache_dir is not None:
+            # The cache holds compiled binaries only, never results; it can reach
+            # gigabytes per title on a nearly full disk.
+            shutil.rmtree(cache_dir, ignore_errors=True)
     session.use_profile(profile_name)
 
     if result.returncode != 0 and result.num_rows == 0:
@@ -214,7 +298,12 @@ def run_profile(
 
     from shader_extractor import corpus as corpus_mod
 
-    df = load_stats_csv(raw_csv, label, provenance_map=corpus_mod.provenance_lookup(session.game))
+    # Provenance is a property of the replayed TITLE. Experiment sweeps run many
+    # titles inside one session whose game is "corpus"; looking it up by
+    # session.game labelled every row steam_precache, including remnant2, which is
+    # entirely run_recorded (found 2026-10-06 in A1.1-A1.3).
+    df = load_stats_csv(raw_csv, label,
+                        provenance_map=corpus_mod.provenance_lookup(game or session.game))
     out_csv = session.subdir("stats") / f"stats.{label}.csv"
     df.to_csv(out_csv, index=False)
     session.record_artifact(out_csv, kind="stats_table", producer="tcc stats run", confidence="exact")
@@ -240,6 +329,12 @@ def run(
     )
 
 
+def read_stats_table(path: Path) -> pd.DataFrame:
+    """Preserve executable identifiers through every tidy/observation CSV reload."""
+    return pd.read_csv(path, dtype={"pipeline_hash": str, "driver_pipeline_hash": str,
+                                    "stage": str})
+
+
 def load_session_stats(session: Session, driver: str | None = None) -> pd.DataFrame:
     """Load previously-saved stats.<driver>.csv from a session. driver=None
     concatenates every stats.*.csv present."""
@@ -248,9 +343,9 @@ def load_session_stats(session: Session, driver: str | None = None) -> pd.DataFr
         path = stats_dir / f"stats.{driver}.csv"
         if not path.is_file():
             raise StatsError(f"No stats table at {path}; run `tcc stats run --driver {driver}` first.")
-        return pd.read_csv(path)
+        return read_stats_table(path)
 
     paths = sorted(stats_dir.glob("stats.*.csv"))
     if not paths:
         raise StatsError(f"No stats tables in {stats_dir}; run `tcc stats run` first.")
-    return pd.concat([pd.read_csv(p) for p in paths], ignore_index=True)
+    return pd.concat([read_stats_table(p) for p in paths], ignore_index=True)

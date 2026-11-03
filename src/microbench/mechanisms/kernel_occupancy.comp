@@ -1,0 +1,85 @@
+// MB-013 occupancy ladder: what occupancy buys at fixed code.
+//
+// Why (2026-10-25, replay inventory): in Armored Core VI's replayed frames almost
+// every command's pipeline already has VGPR-only capacity 16, so the replay
+// cannot show what a register-allocation decision that lowers occupancy would
+// cost. Here the code is fixed and occupancy is set by a shared-memory
+// allocation (LDS_BYTES per 64-invocation workgroup), which limits workgroups per
+// WGP without changing one instruction of the loop.
+//   BOUND 0: one dependent FMA chain (VALU latency to hide)
+//   BOUND 1: one dependent load chain per lane through a zero-filled VRAM probe of
+//            16 << WSET_LOG2 bytes. Every lane chases its own random line, so even one
+//            wave per SIMD keeps thousands of lines in flight: DRAM-bandwidth bound
+//            (MB-013a, 2026-10-25: 52 ms at every occupancy = 619 GB/s of 624).
+//   BOUND 2: one dependent chain per workgroup: the 64 lanes read one contiguous
+//            1 KB block per step (16 B each), so the lines in flight scale with the
+//            waves resident, and occupancy hides the latency or does not.
+// Each step adds zw exactly once; the loaded value and the LDS value are +0.0.
+#version 450
+#ifndef LDS_BYTES
+#error "LDS_BYTES (shared bytes per workgroup, 0 for none) must be defined"
+#endif
+#ifndef BOUND
+#error "BOUND must be 0 (VALU) or 1 (memory)"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if BOUND >= 1
+#ifndef WSET_LOG2
+#error "BOUND 1 and 2 need WSET_LOG2"
+#endif
+layout(std430, set = 0, binding = 2) readonly buffer Probe { vec4 data[]; } probe;
+const uint MASK = (1u << WSET_LOG2) - 1u;
+#if BOUND == 1
+#define STEP state = state * 1664525u + 1013904223u; p = probe.data[(state >> 7) & MASK]; \
+    state += floatBitsToUint(p.w); sum = sum + input_value.zw + p.xy;
+#else
+#define STEP state = state * 1664525u + 1013904223u; p = probe.data[((state >> 7) & MASK & ~63u) | lid]; \
+    state += floatBitsToUint(p.w); sum = sum + input_value.zw + p.xy;
+#endif
+#else
+// fma(sum, one, zw): with zw as the multiplicand NIR factored the 8 steps into one
+// FMA (MB-013b run t1 timed a 1-FMA chain); the running sum cannot be factored.
+#define STEP sum = fma(sum, one, input_value.zw);
+#endif
+#if LDS_BYTES > 0
+shared float pad[LDS_BYTES / 4];
+#endif
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+    uint opaque = pc.iterations >> 31;               // 0 at run time, unknown to the compiler
+    float zero = uintBitsToFloat(opaque);
+#if LDS_BYTES > 0
+    // Touch the allocation so it is kept: every lane writes 0.0 and reads the slot its
+    // neighbour wrote. (A first version read slot (lid+1)*61, which lane 63's neighbour
+    // never wrote: uninitialized LDS, and the oracle rejected 292 invocations.)
+    // `far` is 0 at run time but unknown to the compiler, so the indices span the whole
+    // array. Without it NIR proved index <= 3843 and shrank 32 KB and 64 KB to 16 KB
+    // (RADV reported "LDS size" 16384 and the same occupancy for the last three values).
+    uint far = opaque * (LDS_BYTES / 4u - 1u);
+    pad[(lid * 61u + far) % (LDS_BYTES / 4)] = zero;
+    barrier();
+    float lds_zero = pad[(((lid + 1u) & 63u) * 61u + far) % (LDS_BYTES / 4)];
+#else
+    float lds_zero = zero;
+#endif
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    vec2 one = vec2(uintBitsToFloat(0x3f800000u + opaque));
+#if BOUND == 1
+    uint state = gid * 2654435761u + 1u;
+    vec4 p;
+#elif BOUND == 2
+    uint state = gl_WorkGroupID.x * 2654435761u + 1u;     // the same chain for the whole workgroup
+    vec4 p;
+#endif
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        STEP STEP STEP STEP STEP STEP STEP STEP
+    }
+    sum = sum + vec2(lds_zero);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

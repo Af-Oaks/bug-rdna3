@@ -1,0 +1,28 @@
+diff --git a/src/amd/compiler/aco_register_allocation.cpp b/src/amd/compiler/aco_register_allocation.cpp
+index c66d40a..8d29cfb 100644
+--- a/src/amd/compiler/aco_register_allocation.cpp
++++ b/src/amd/compiler/aco_register_allocation.cpp
+@@ -3290,11 +3290,21 @@ get_affinities(ra_ctx& ctx)
+                offset += def.bytes();
+             }
+          } else if (instr->isVOPC() && !instr->isVOP3()) {
+-            if (!instr->isSDWA() || ctx.program->gfx_level == GFX8)
++            /* TCC Track A remedy (2026-10-27): in wave64 on GFX11, every compare result in VCC
++             * means a compare that rewrites VCC after a v_cndmask read it waits on
++             * s_waitcnt_depctr va_vcc (VALUMaskWriteHazard; MB-023). Without the affinity the
++             * round-robin SGPR allocation gives successive lane masks different pairs, at the
++             * cost of the VOP3 encoding.
++             */
++            bool spread_masks = ctx.program->wave_size == 64 && ctx.program->gfx_level >= GFX11 &&
++                                ctx.program->gfx_level < GFX12;
++            if ((!instr->isSDWA() || ctx.program->gfx_level == GFX8) && !spread_masks)
+                ctx.assignments[instr->definitions[0].tempId()].set_precolor_affinity(vcc);
+          } else if (instr->isVOP2() && !instr->isVOP3()) {
++            bool spread_masks = ctx.program->wave_size == 64 && ctx.program->gfx_level >= GFX11 &&
++                                ctx.program->gfx_level < GFX12;
+             if (instr->operands.size() == 3 && instr->operands[2].isTemp() &&
+-                instr->operands[2].regClass().type() == RegType::sgpr)
++                instr->operands[2].regClass().type() == RegType::sgpr && !spread_masks)
+                ctx.assignments[instr->operands[2].tempId()].set_precolor_affinity(vcc);
+             if (instr->definitions.size() == 2)
+                ctx.assignments[instr->definitions[1].tempId()].set_precolor_affinity(vcc);

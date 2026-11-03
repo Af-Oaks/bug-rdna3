@@ -1,0 +1,40 @@
+// MB-027: same four probe reads and exact output, varying lane-address stride.
+// The input probe is zero-filled by this benchmark's runner. STRIDE is in
+// vec4 elements (16 bytes); it changes address spacing, not useful additions.
+#version 450
+#ifndef STRIDE
+#error "STRIDE must be defined"
+#endif
+#ifndef WSET_LOG2
+#error "WSET_LOG2 must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly buffer Probe { vec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint MASK = (1u << WSET_LOG2) - 1u;
+
+uint index_for(uint gid, uint iteration) {
+    uint group = gid >> 6;
+    uint lane = gid & 63u;
+    return (group * 64u * uint(STRIDE) + lane * uint(STRIDE) + iteration * 4096u) & MASK;
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0; i < pc.iterations; i += 4u) {
+        vec2 p0 = probe.data[index_for(gid, i)].xy;
+        vec2 p1 = probe.data[index_for(gid, i + 1u)].xy;
+        vec2 p2 = probe.data[index_for(gid, i + 2u)].xy;
+        vec2 p3 = probe.data[index_for(gid, i + 3u)].xy;
+        sum = (sum + input_value.zw) + p0;
+        sum = (sum + input_value.zw) + p1;
+        sum = (sum + input_value.zw) + p2;
+        sum = (sum + input_value.zw) + p3;
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

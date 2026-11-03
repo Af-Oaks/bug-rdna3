@@ -1,0 +1,125 @@
+diff --git a/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c b/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c
+index 6703372..d5a2a58 100644
+--- a/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c
++++ b/src/amd/vulkan/nir/radv_nir_apply_pipeline_layout.c
+@@ -206,7 +206,8 @@ load_buffer_descriptor(nir_builder *b, apply_layout_state *state, nir_def *rsrc,
+       return nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));
+ 
+    nir_def *desc_set = convert_pointer_to_64_bit(b, state, nir_channel(b, rsrc, 0));
+-   return ac_nir_load_smem(b, 4, desc_set, nir_channel(b, rsrc, 1), 4, 0);
++   /* Bound descriptor-set memory is always readable (TCC A3 remedy). */
++   return ac_nir_load_smem(b, 4, desc_set, nir_channel(b, rsrc, 1), 4, ACCESS_CAN_SPECULATE);
+ }
+ 
+ static void
+@@ -222,7 +223,7 @@ visit_ssbo_descriptor_amd(nir_builder *b, apply_layout_state *state, nir_intrins
+    } else {
+       /* load the entire descriptor so it can be CSE'd */
+       nir_def *ptr = convert_pointer_to_64_bit(b, state, nir_channel(b, rsrc, 0));
+-      desc = ac_nir_load_smem(b, 4, ptr, nir_channel(b, rsrc, 1), 4, 0);
++      desc = ac_nir_load_smem(b, 4, ptr, nir_channel(b, rsrc, 1), 4, ACCESS_CAN_SPECULATE);
+    }
+ 
+    nir_def_replace(&intrin->def, desc);
+@@ -292,7 +293,7 @@ get_sampler_desc(nir_builder *b, apply_layout_state *state, nir_deref_instr *der
+       return nir_iadd(b, load_desc_ptr(b, state, desc_set), index_offset);
+ 
+    nir_def *addr = convert_pointer_to_64_bit(b, state, load_desc_ptr(b, state, desc_set));
+-   nir_def *desc = ac_nir_load_smem(b, size, addr, index_offset, size * 4u, 0);
++   nir_def *desc = ac_nir_load_smem(b, size, addr, index_offset, size * 4u, ACCESS_CAN_SPECULATE);
+ 
+    if (desc_type == AC_DESC_IMAGE && state->has_image_load_dcc_bug && !tex && !write) {
+       nir_def *comp[8];
+diff --git a/src/compiler/nir/nir_opt_licm.c b/src/compiler/nir/nir_opt_licm.c
+index a9d8652..128f394 100644
+--- a/src/compiler/nir/nir_opt_licm.c
++++ b/src/compiler/nir/nir_opt_licm.c
+@@ -54,6 +54,79 @@ visit_block(nir_block *block, nir_block *preheader)
+    return progress;
+ }
+ 
++/* Speculative hoisting (TCC Track A3 remedy, 2026-10-26). A top-tested loop's body does not
++ * dominate the loop exit, so visit_block() never sees it and a loop-invariant descriptor load
++ * there runs on every iteration, each followed by a wait before its dependent loads. A load
++ * flagged ACCESS_CAN_SPECULATE is safe to execute even when the body would not run, so hoist
++ * it together with the invariant ALU and argument reads that compute its sources.
++ */
++struct hoist_state {
++   nir_block *preheader;
++};
++
++static bool
++src_hoistable(nir_src *src, void *state)
++{
++   struct hoist_state *s = state;
++   if (nir_def_block(src->ssa)->index <= s->preheader->index)
++      return true;
++
++   nir_instr *def = nir_def_instr(src->ssa);
++   switch (def->type) {
++   case nir_instr_type_load_const:
++   case nir_instr_type_undef:
++      return true;
++   case nir_instr_type_alu:
++      return nir_foreach_src(def, src_hoistable, state);
++   case nir_instr_type_intrinsic: {
++      /* Argument and system-value reads (e.g. the descriptor-set pointer) take no sources and
++       * read the same value on every pass.
++       */
++      nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(def);
++      return nir_intrinsic_infos[intrin->intrinsic].num_srcs == 0 && nir_intrinsic_can_reorder(intrin);
++   }
++   default:
++      return false;
++   }
++}
++
++static bool
++hoist_src(nir_src *src, void *state)
++{
++   struct hoist_state *s = state;
++   if (nir_def_block(src->ssa)->index <= s->preheader->index)
++      return true;
++
++   nir_instr *def = nir_def_instr(src->ssa);
++   nir_foreach_src(def, hoist_src, state);
++   nir_instr_remove(def);
++   nir_instr_insert_after_block(s->preheader, def);
++   return true;
++}
++
++static bool
++visit_block_speculative(nir_block *block, nir_block *preheader)
++{
++   struct hoist_state s = { preheader };
++   bool progress = false;
++   nir_foreach_instr_safe(instr, block) {
++      if (instr->type != nir_instr_type_intrinsic)
++         continue;
++      nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
++      if (!nir_intrinsic_has_access(intrin) ||
++          !(nir_intrinsic_access(intrin) & ACCESS_CAN_SPECULATE) ||
++          !nir_intrinsic_can_reorder(intrin) ||
++          !nir_foreach_src(instr, src_hoistable, &s))
++         continue;
++      nir_foreach_src(instr, hoist_src, &s);
++      nir_instr_remove(instr);
++      nir_instr_insert_after_block(preheader, instr);
++      progress = true;
++   }
++
++   return progress;
++}
++
+ static bool
+ should_optimize_loop(nir_loop *loop)
+ {
+@@ -98,6 +171,8 @@ visit_cf_list(struct exec_list *list, nir_block *preheader, nir_block *exit)
+          nir_block *block = nir_cf_node_as_block(node);
+          if (exit && nir_block_dominates(block, exit))
+             progress |= visit_block(block, preheader);
++         else if (exit)
++            progress |= visit_block_speculative(block, preheader);
+          break;
+       }
+       case nir_cf_node_if: {

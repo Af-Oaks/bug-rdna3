@@ -1,10 +1,16 @@
 # ARM2 — isolate the mechanism before changing the compiler
 
-**Updated: 2026-09-07.** Goal: explain a selected ARM1 observation using controlled compute workloads and measured execution time. [Current task](currentResearch.md) · [Method](METHODOLOGY.md) · [Backlog](corpusToResearch.md).
+**Updated: 2026-09-08.** Goal: explain a selected ARM1 observation using controlled compute workloads and measured execution time. [Current task](currentResearch.md) · [Method](../.rules/METHODOLOGY.md) · [Backlog](corpusToResearch.md).
+
+The [documented-behavior kickoff](plans/RDNA3_BEHAVIOR_KICKOFF.md) is the selected FP32/VOPD entry into this arm. Its [incremental model](findings/rdna3-behavior/MODEL.md) compares AMD expectations, observed behavior and pinned RADV/ACO transformations. It reuses the current canary qualification; reconstruct additional components only when a finding needs a discriminating test. Historical author/Valve attribution and measured optimization benefit require separate evidence.
 
 Delegation: [current case/oracle/timing assignments](plans/CURRENT_STUDY.md), then
 [one gated mechanism follow-up](plans/ARM2_MECHANISMS.md). Each writes findings
 and a tool assessment before any skill/integration decision.
+
+Parallel dispatch is defined by [the campaign](../.rules/COLLABORATION.md). Its A1-11
+hint description and A1-14 coverage diagnosis can proceed alongside the current
+study; causal hint timing and backend performance comparison remain gated.
 
 ## Start with VOPD benefit at fixed wave size
 
@@ -34,6 +40,10 @@ Implementation: [shaderbench.py](../src/benchmark/shaderbench.py), [harness.cpp]
 
 The minimum ARM2 contribution is a validated controlled timing contrast with an explanation of its scope. It does not require a new allocator, a comprehensive ISA latency atlas, or an ACO/LLVM winner.
 
+## Current evidence boundary
+
+The [September 8 review](findings/review-2026-09-08/FINDINGS.md) withdraws P1's validated timing/regression claim: A/A overwrote its control, clocks were uncontrolled, and shader/environment identity was incomplete. The Python helpers are repaired, and [BK-002](findings/rdna3-behavior/INCREMENTS.md#bk-002--instrument-qualification) qualified the Vulkan canary for exact outputs and the B/C compiler-effect control; timing stays unqualified until clock control (gate 4) is granted and an A/A calibration passes. The next step is that calibration, not a register-allocation patch or another timing contrast. P2 hint semantics inform a later control; P3 coverage diagnosis keeps LLVM ranking outside this increment.
+
 ## Source facts and their limits
 
 All Mesa facts below refer to **`6e3d8057357e9375952343c6ed7bc4ef0237f5c7`**, local version `26.1.0-devel`.
@@ -60,8 +70,8 @@ If this validation identifies an opportunity, compare Option A, a bounded affini
 
 `S_DELAY_ALU` directly serves proposal objective (i). Keep its static density and dependency-class description in the characterization. A causal timing study requires an explicit, validated change to these optional hints while preserving correctness-critical waits, identical useful computation, and controlled wave concurrency. `force-waitdeps` is not assumed to disable `S_DELAY_ALU`; no such isolated toggle was verified here.
 
-An occupancy sweep should cross actual rounded allocation/capacity transitions, inspect generated live ranges and spills, and vary one resource at a time. More declared variables do not guarantee more allocated registers; more capacity does not guarantee more achieved occupancy or faster execution. See [METRICS](METRICS.md).
+An occupancy sweep should cross actual rounded allocation/capacity transitions, inspect generated live ranges and spills, and vary one resource at a time. More declared variables do not guarantee more allocated registers; more capacity does not guarantee more achieved occupancy or faster execution. See [METRICS](../.rules/METRICS.md).
 
 ## Stop conditions
 
-Defer LLVM benchmarking until its missing 300/410 stages and cross-backend counter semantics are understood. Defer cache and GEMM interventions until a validated timing/counter observation makes them necessary. Do not infer irrecoverable hardware limitations from a failed heuristic, a missing pair, or a null result.
+Defer LLVM benchmarking because the reviewed 300/410 missing-stage capability confound prevents a full-population comparison, and cross-backend counter semantics still require qualification. Defer cache and GEMM interventions until a validated timing/counter observation makes them necessary. Do not infer irrecoverable hardware limitations from a failed heuristic, a missing pair, or a null result.

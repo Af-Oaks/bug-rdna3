@@ -1,0 +1,75 @@
+{
+  "date": "2026-09-08T12:34:44+00:00",
+  "reviewer": "second review (Claude)",
+  "scope": "CPU-only checks after the second review and the gpuclock/preprojeto code owners; no GPU run",
+  "git_head": "5908f94",
+  "python": "3.12.3",
+  "tests_repository": {
+    "rc": 0,
+    "summary": "44 passed in 0.92s"
+  },
+  "tests_findings_tools": {
+    "rc": 0,
+    "summary": "12 passed in 0.31s"
+  },
+  "lint": {
+    "rc": 0,
+    "output": "lint_repo: clean"
+  },
+  "ruff": {
+    "rc": 1,
+    "remaining": [
+      "tests/test_isa_denominator.py:2:1: I001 [*] Import block is un-sorted or un-formatted",
+      "tests/test_research_provenance.py:2:1: I001 [*] Import block is un-sorted or un-formatted",
+      "tests/test_stats_columns.py:74:5: I001 [*] Import block is un-sorted or un-formatted",
+      "tests/test_stats_columns.py:80:44: C420 [*] Unnecessary dict comprehension for iterable; use `dict.fromkeys` instead"
+    ]
+  },
+  "rules_budget": {
+    "lines": 554,
+    "limit": 1500
+  },
+  "link_check": {
+    "files": 48,
+    "broken": []
+  },
+  "manifest_2026_09_07": {
+    "entries": 44,
+    "ok": 44,
+    "mismatch": 0,
+    "missing": 0
+  },
+  "manifest_2026_09_08": {
+    "entries": 79,
+    "ok": 79,
+    "mismatch": 0,
+    "missing": 0
+  },
+  "evidence_reproduction": {
+    "rc": 0,
+    "identical_to_committed": true,
+    "inputs_hashed": 107
+  },
+  "gpu_clock_status": {
+    "rc": 1,
+    "card": "card1",
+    "device_id": "0x747e",
+    "level": "auto",
+    "writable": false,
+    "gate4": "unmet: control file not writable by this user"
+  },
+  "archive_population": {
+    "graphics_tag6": 1818,
+    "compute_tag7": 9,
+    "source": "fossilize-list data/corpus/solcesto/corpus.foz"
+  },
+  "code_owners_added": {
+    "src/core/gpuclock.py": "6087ec8fdb9890769db9166c97178d7c160ef2f5e3a2978b7a09dc8d3efaf4d3",
+    "scripts/preprojeto.py": "db5bcef6e4eeaa9b55021290377953584991cc1cf707c1f4aba1d7d3d74899f3"
+  },
+  "sha256": {
+    "docs/findings/review-2026-09-08/FINDINGS.md": "1948b479baaae8adb391a9f4ace7c1a331ce30ef5407cde33955c4c22f6046be",
+    "docs/findings/review-2026-09-08/reproduce.py": "217c0fe3f9a5a6c321ef19a13e4083bdd6a76d8ee80cf3271141b51f1f61bcce",
+    "docs/findings/review-2026-09-08/evidence.json": "a192f3cd0f07b7fbac5bc2ab1a439a33bbfae9988f5eacfb62f3dc48c6b1404b"
+  }
+}

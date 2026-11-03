@@ -1,6 +1,6 @@
 # Premise — the thesis question and its limits
 
-**Updated: 2026-09-07.** The cornerstone remains the retired [PRE_PROJETO_v5.pdf](attic/preprojeto/PRE_PROJETO_v5.pdf), read in full and kept as the motivation record rather than as citable evidence. Its `.tex` source is preserved byte for byte; the `.pdf` and `.log` in the attic are a 2026-09-07 latexmk rebuild from that same source, so their hashes differ from the values first recorded in the [preservation manifest](attic/2026-09-07/preservation-manifest.json). Its motivation survives; several supporting assertions require correction. Start the work through [currentResearch](currentResearch.md).
+**Updated: 2026-09-07.** The cornerstone remains the retired [PRE_PROJETO_v5.pdf](faculdade/preprojeto/PRE_PROJETO_v5.pdf), read in full and kept as the motivation record rather than as citable evidence. Its `.tex` source is preserved byte for byte; the `.pdf` and `.log` there are a 2026-09-07 latexmk rebuild from that same source, so their hashes differ from the values first recorded in the [preservation manifest](attic/2026-09-07/preservation-manifest.json). `docs/faculdade/` is gitignored: the proposal history is local-only, preserved by those recorded hashes. Its motivation survives; several supporting assertions require correction. Start the work through [currentResearch](currentResearch.md).
 
 ## Motivation
 

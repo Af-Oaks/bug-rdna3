@@ -1,0 +1,27 @@
+diff -ru a/framework/generated/generated_vulkan_replay_consumer.cpp b/framework/generated/generated_vulkan_replay_consumer.cpp
+--- a/framework/generated/generated_vulkan_replay_consumer.cpp	2026-10-25 17:01:04.885106796 -0300
++++ b/framework/generated/generated_vulkan_replay_consumer.cpp	2026-10-25 17:01:04.902622659 -0300
+@@ -4926,6 +4926,11 @@
+     const ApiCallInfo&                          call_info,
+     args::WaitForPresentKHR&                    args)
+ {
++    // tcc patch (2026-10-25): skip present waits. A trimmed capture's present IDs continue the
++    // application's count (AC6 waited for present 6591 in a capture starting at frame 6592), so a
++    // replay that never presented that ID blocks forever. The wait only paces frames.
++    GFXRECON_LOG_DEBUG("Skip vkWaitForPresentKHR (tcc patch 0003).");
++    return;
+     if (options_.swapchain_option == util::SwapchainOption::kOffscreen)
+     {
+         GFXRECON_LOG_DEBUG("Skip vkWaitForPresentKHR for offscreen.");
+@@ -5836,6 +5841,11 @@
+     const ApiCallInfo&                          call_info,
+     args::WaitForPresent2KHR&                   args)
+ {
++    // tcc patch (2026-10-25): skip present waits. A trimmed capture's present IDs continue the
++    // application's count (AC6 waited for present 6591 in a capture starting at frame 6592), so a
++    // replay that never presented that ID blocks forever. The wait only paces frames.
++    GFXRECON_LOG_DEBUG("Skip vkWaitForPresent2KHR (tcc patch 0003).");
++    return;
+     if (options_.swapchain_option == util::SwapchainOption::kOffscreen)
+     {
+         GFXRECON_LOG_DEBUG("Skip vkWaitForPresent2KHR for offscreen.");

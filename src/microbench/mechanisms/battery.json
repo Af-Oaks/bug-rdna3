@@ -1,0 +1,27 @@
+{
+  "id": "MB-quiet-battery",
+  "written": "2026-11-02",
+  "why": "User request 2026-11-02: run the mechanisms microbenchmark battery under the quiet run, every unit 10 times (.rules/GPU_CLOCKS.md).",
+  "claim_level": "Clock-held (profile_standard) and desktop-detached, 10 valid runs per unit. Confirmatory only for a case whose clocked twin is fully qualified (none yet: the CLOCK=1/CLOCK=0 perturbation ratio is still open); every other row is a clock-held exploratory result.",
+  "runs_per_unit": 10,
+  "rotation": ["standard", "standard"],
+  "rotation_note": "OverDrive is off, so only `standard` can run. Two steps per run give the within-run A/A (step 1 runs the combinations in reverse order: palindrome).",
+  "warmup": 1,
+  "repetitions": 5,
+  "max_repetitions": 20,
+  "target_rep_ns": 100000000,
+  "max_dispatch_ns": 500000000,
+  "min_load_s": 4.0,
+  "min_load_note": "gpu_quiet_run verifies the clock from >= 20 telemetry samples at >= 90% busy (100 ms period). Repetitions are raised per unit until the timed work alone is >= 4 s per step (2x margin).",
+  "step_budget_s": 36.0,
+  "step_budget_note": "Two steps x (36 s + 3 s settle/idle) = 78 s <= 84 s, the 30% margin under the 120 s quiet-run limit. A unit whose rehearsal exceeds it is refused, not truncated.",
+  "telemetry_interval_s": 0.01,
+  "margin": [0.98, 1.02],
+  "selection": "Every ladder without timing_blocked and without execution_blocked_values, plus timing_block_overrides; one unit per (ladder, case).",
+  "timing_block_overrides": {
+    "MB-036": "Block reason was 'qualified timing protocol and held clock gates'; the quiet run supplies the held clock and this battery is the protocol. Untimed qualification (work_loop_gate, exact outputs, faults) is recorded in INCREMENTS.",
+    "MB-037": "Same reason as MB-036.",
+    "MB-039": "Same reason as MB-036; its CLOCK=6 twin passed the untimed bracket audit (mb039qualify01)."
+  },
+  "excluded_note": "Ladders blocked for substantive reasons (MB-015b unsynchronized, MB-034/038 failed work gates, MB-040..047 unqualified contrasts, MB-039 baselines) stay out."
+}

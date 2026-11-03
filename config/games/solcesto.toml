@@ -6,8 +6,9 @@ name = "Sol Cesto"
 kind = "steam"
 appid = 2738490
 runtime = "proton"
-engine = "unknown"  # TODO verify
-api = "unknown"  # TODO verify
+engine = "Construct 3"  # user-stated 2026-10-06: HTML5 engine
+api = "mixed"  # user (2026-10-06): Construct 3 / HTML5, api unknown. Evidence: the replayer reports engineName "Dawn" (Chromium's graphics layer); 157/193 modules "Khronos" (DXVK-like, consistent with ANGLE over D3D11), 28/193 from ANGLE's own Vulkan backend, 8/193 glslang.
+# api evidence source: SPIR-V generator sample of ~200 modules from the merged corpus (tcc corpus api-detect --sample 200) plus a search for vkd3d-proton.cache in the install, 2026-10-06.
 # cohort NOT yet measured -- set only after a real gen-over-gen A/B.
 cohort = "unclassified"
 

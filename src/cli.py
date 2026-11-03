@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -25,22 +26,31 @@ from analysis import isa as isa_mod
 from analysis import mine as mine_mod
 from analysis import pairing as pairing_mod
 from analysis import stats as stats_mod
+from benchmark import canary as canary_mod
 from benchmark import game_bench as bench_mod
 from benchmark import ledger as ledger_mod
 from benchmark import shaderbench as sb_mod
 from core import __version__, toolchain
 from core import config as config_mod
+from core import gpuclock as gpuclock_mod
+from core import gpuenv as gpuenv_mod
 from core import paths as paths_mod
 from core import session as session_mod
 from core.errors import TccError
 from experiment import registry as exp_registry
 from experiment import results as exp_results
+from experiment import review as exp_review
 from experiment import runner as exp_runner
 from launcher import arm as arm_mod
 from launcher import steam as steam_mod
+from microbench.fp32_vopd import cache_sweep as fp32_vopd_cache_sweep
+from microbench.fp32_vopd import explore as fp32_vopd_explore
+from microbench.fp32_vopd import report as fp32_vopd_report
+from microbench.fp32_vopd import run as fp32_vopd_mod
 from shader_extractor import collect as collect_mod
 from shader_extractor import corpus as corpus_mod
 from shader_extractor import foz as foz_mod
+from shader_extractor import fozgraph as fozgraph_mod
 from shader_extractor import generator as generator_mod
 
 # ---------------------------------------------------------------------------
@@ -382,6 +392,51 @@ def cmd_corpus_build(args: argparse.Namespace) -> int:
     return 1 if failures and not results else 0
 
 
+def cmd_corpus_reindex(args: argparse.Namespace) -> int:
+    """Recompute provenance indexes after a `collect.classify` change; no re-merge."""
+    slugs = args.game.split(",") if args.game else [r["slug"] for r in corpus_mod.list_built()]
+    failed = False
+    for slug in slugs:
+        try:
+            change = corpus_mod.reindex(slug)
+        except corpus_mod.CorpusError as exc:
+            print(f"{slug:<18} SKIPPED  {exc}", file=sys.stderr)
+            failed = True
+            continue
+        print(f"{slug:<18} run_recorded " + "  ".join(
+            f"{tag} {old:,} -> {new:,}" for tag, (old, new) in change.items()))
+    return 1 if failed else 0
+
+
+def cmd_corpus_remap_check(args: argparse.Namespace) -> int:
+    """Prove the installed replayer's D24 remap leaves generated code unchanged."""
+    from shader_extractor import remap_check as remap_check_mod
+
+    record = remap_check_mod.check(args.game, corpus_mod.corpus_foz(args.game),
+                                   max_pairs=args.pairs)
+    print(json.dumps({k: record[k] for k in ("game", "pairs", "identical", "different",
+                                              "remap_off_d24_rows", "passed",
+                                              "replayer_sha256")}, indent=2))
+    return 0 if record["passed"] else 1
+
+
+def cmd_corpus_iteration_set(args: argparse.Namespace) -> int:
+    """Build iteration whitelists from a finished full census."""
+    from experiment import iteration as iteration_mod
+
+    exp_id, run_id = args.source.split("/", 1)
+    games = args.game.split(",") if args.game else None
+    budget = None if args.budget <= 0 else args.budget
+    total = 0
+    for r in iteration_mod.build(exp_id, run_id, _corpus_foz_for, games=games, budget_core_s=budget):
+        total += r["sampled_core_s"]
+        print(f"{r['game']:<18} {r['whitelisted']:>9,} of {r['pipelines']:>9,} pipelines "
+              f"({r['whitelisted'] / r['pipelines']:6.1%})  cover sampled {r['sample_fraction']:6.1%}  "
+              f"~{r['sampled_core_s']:>7,} core-s")
+    print(f"predicted compile: {total:,} core-s (~{total / 13 / 60:.0f} min at ~13 effective cores)")
+    return 0
+
+
 def cmd_corpus_show(args: argparse.Namespace) -> int:
     rows = corpus_mod.list_built()
     if args.json:
@@ -430,11 +485,9 @@ def cmd_experiment_list(args: argparse.Namespace) -> int:
         return 0
     for eid in ids:
         e = exp_registry.load(eid)
-        mark = " " if exp_registry.is_committed(e) else "*"
         runs = len(exp_results.list_runs(eid))
-        print(f"{mark}{e.id:<8} {len(e.resolved_arms())} arms  {len(e.resolved_games()):>2} games  "
+        print(f"{e.id:<8} {len(e.resolved_arms())} arms  {len(e.resolved_games()):>2} games  "
               f"{runs} run(s)  {e.title}")
-    print("\n* = definition not committed; results from it are exploratory (R8)")
     return 0
 
 
@@ -444,11 +497,13 @@ def cmd_experiment_show(args: argparse.Namespace) -> int:
         print(json.dumps({"id": e.id, "title": e.title, "arms": e.resolved_arms(),
                           "games": e.resolved_games(), "metrics": e.metrics,
                           "primary_metric": e.acceptance.primary_metric,
-                          "committed": exp_registry.is_committed(e)}, indent=2))
+                          "identity": exp_registry.definition_identity(e)}, indent=2))
         return 0
     print(f"{e.id} -- {e.title}")
-    print(f"committed: {exp_registry.is_committed(e)}   join key: {e.join_key}   "
-          f"min join rate: {e.min_join_rate:.0%}")
+    identity = exp_registry.definition_identity(e)
+    print(f"join key: {e.join_key}   min join rate: {e.min_join_rate:.0%}")
+    print(f"identity: HEAD {identity['git_head'][:12]}   uncommitted inputs: "
+          f"{', '.join(identity['uncommitted']) or 'none'}")
     print(f"\narms:  {', '.join(e.resolved_arms())}   (control: {e.control})")
     for arm in e.resolved_arms():
         spec = exp_registry.load_bite_spec(arm)
@@ -464,21 +519,28 @@ def cmd_experiment_show(args: argparse.Namespace) -> int:
     if e.notes:
         print(f"\nnotes:\n{e.notes.strip()}")
     runs = exp_results.list_runs(e.id)
-    print(f"\nruns: {', '.join(r for _, r in runs) if runs else '(none)'}")
+    print("\nruns:" + ("" if runs else " (none)"))
+    for _, run_id in runs:
+        print(f"  {run_id}  {exp_review.status_of(e.id, run_id)['status']}")
     return 0
 
 
 def cmd_experiment_run(args: argparse.Namespace) -> int:
     e = exp_registry.load(args.id)
     games = args.games.split(",") if args.games else None
-    session = (session_mod.Session.load(args.session) if args.session
-               else session_mod.Session.create(game=args.session_game or "corpus",
-                                               scene=f"experiment-{e.id}",
-                                               note=f"{e.id}: {e.title}"))
+    if args.resume:
+        previous = exp_results.load_manifest(e.id, args.resume)
+        games = games or previous.get("games")
+        session = session_mod.Session.load(previous["sessions"][-1])
+    else:
+        session = (session_mod.Session.load(args.session) if args.session
+                   else session_mod.Session.create(game=args.session_game or "corpus",
+                                                   scene=f"experiment-{e.id}",
+                                                   note=f"{e.id}: {e.title}"))
     report = exp_runner.run(
         e, session, games=games, skip_bite=args.skip_bite, skip_null=args.skip_null,
-        allow_unaudited=args.allow_unaudited, exploratory=args.exploratory,
-        foz_for_game=_corpus_foz_for,
+        allow_unaudited=args.allow_unaudited,
+        foz_for_game=_corpus_foz_for, resume=args.resume, iteration=args.iteration,
     )
     if args.json:
         print(json.dumps({"experiment": report.experiment, "run_id": report.run_id,
@@ -488,6 +550,112 @@ def cmd_experiment_run(args: argparse.Namespace) -> int:
     else:
         print(exp_runner.render(report, e))
     return 1 if report.aborted else 0
+
+
+def cmd_experiment_review(args: argparse.Namespace) -> int:
+    entry = exp_review.add_feedback(
+        args.id, args.run, "positive" if args.positive else "negative", args.check,
+        evidence=args.evidence, note=args.note, supersedes=args.supersedes)
+    status = exp_review.status_of(args.id, args.run)
+    print(json.dumps({"recorded": entry, "status": status} if args.json else
+                     {"feedback_id": entry["id"], "status": status["status"]}, indent=2))
+    return 0
+
+
+def cmd_experiment_status(args: argparse.Namespace) -> int:
+    runs = [args.run] if args.run else [r for _, r in exp_results.list_runs(args.id)]
+    rows = {run_id: exp_review.status_of(args.id, run_id) for run_id in runs}
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    if not rows:
+        print(f"{args.id}: no runs")
+    for run_id, s in rows.items():
+        print(f"{args.id}/{run_id}: {s['status'].upper()}")
+        for label in ("gate_failures", "negative", "positive"):
+            for item in s[label]:
+                print(f"    {label:<14} {item}")
+    return 0
+
+
+def cmd_experiment_coverage(args: argparse.Namespace) -> int:
+    manifest = exp_results.load_manifest(args.id, args.run)
+    rows = exp_runner.posthoc_coverage(manifest, _corpus_foz_for,
+                                       fozgraph_mod.device_limits())
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    print(f"{args.id}/{args.run}: device-eligible coverage, recomputed post hoc "
+          "(read-only; the manifest's gate is unchanged)")
+    for r in rows:
+        print(f"  {r['game']:<18} {r['arm']:<24} recorded {r['recorded_status'] or '-':<5} "
+              f"raw {r['raw']:>6.1%}   eligible {r['eligible_replayed']:>9,}/"
+              f"{r['eligible']:<9,} = {r['eligible_coverage']:.1%}")
+    return 0
+
+
+def cmd_experiment_progress(args: argparse.Namespace) -> int:
+    """Progress bars, rates, ETA and dispatch health of a running (or finished) sweep."""
+    from experiment import progress as progress_mod
+
+    run_id = args.run or max(r for _, r in exp_results.list_runs(args.id))
+    sample = progress_mod.snapshot(args.id, run_id, _corpus_foz_for,
+                                   threads=config_mod.load_tcc_config().defaults.replay_threads)
+    print(progress_mod.render(sample))
+    return 0
+
+
+def _lifecycle_plan(args):
+    from experiment import lifecycle
+
+    infos = lifecycle.inventory()
+    summaries = {i.key: lifecycle.title_summary(i) for i in infos}
+    plan = lifecycle.evaluate(infos, summaries, tolerance=args.tolerance)
+    return lifecycle, infos, summaries, plan
+
+
+def cmd_data_plan(args: argparse.Namespace) -> int:
+    """Evaluate every run and show the planned action (never changes anything)."""
+    lifecycle, infos, summaries, plan = _lifecycle_plan(args)
+    done = lifecycle.apply(plan, infos, lifecycle.archive_dir_default(), dry_run=True)
+    out = lifecycle.master_index(done, summaries, paths_mod.data_dir() / "results" / "_master")
+    cols = ["run", "mode", "class", "action", "results_gb", "session_gb", "bulk_removed_gb",
+            "deviation", "duplicate_of", "reason"]
+    print(done[cols].to_string(index=False))
+    print(f"\nwould free ~{done.bulk_removed_gb.sum():.1f} GB locally; master index: {out}")
+    return 0
+
+
+def cmd_data_apply(args: argparse.Namespace) -> int:
+    """Carry out the plan: archive to the archive drive, drop duplicate bulk."""
+    lifecycle, infos, summaries, plan = _lifecycle_plan(args)
+    archive_dir = lifecycle.archive_dir_default()
+    if not args.yes:
+        print("dry run; pass --yes to archive and remove bulk (see `tcc data plan`)")
+        return 1
+    needed = plan.loc[plan.action == "archive", ["results_gb", "session_gb"]].sum().sum()
+    if lifecycle.free_gb(archive_dir.parent) < needed + 20:
+        print(f"refusing: {archive_dir.parent} lacks room for ~{needed:.1f} GB plus a 20 GB margin")
+        return 1
+    done = lifecycle.apply(plan, infos, archive_dir, dry_run=False)
+    out = lifecycle.master_index(done, summaries, paths_mod.data_dir() / "results" / "_master")
+    print(done[["run", "class", "action", "bulk_removed_gb", "archive_path"]].to_string(index=False))
+    print(f"\nfreed {done.bulk_removed_gb.sum():.1f} GB; master index: {out}")
+    return 0
+
+
+def _add_data_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
+    p_data = sub.add_parser("data", parents=[common],
+                            help="evaluate, archive and index experiment runs (experiment.lifecycle)")
+    data_sub = p_data.add_subparsers(dest="data_action", required=True)
+    for name, func, hlp in (("plan", cmd_data_plan, "evaluate runs and show the plan (no changes)"),
+                            ("apply", cmd_data_apply, "archive / drop bulk per the plan (--yes)")):
+        p = data_sub.add_parser(name, parents=[common], help=hlp)
+        p.add_argument("--tolerance", type=float, default=0.005,
+                       help="max relative per-title deviation for a duplicate (default 0.5%%)")
+        if name == "apply":
+            p.add_argument("--yes", action="store_true", help="really archive and remove bulk")
+        p.set_defaults(func=func)
 
 
 def _add_experiment_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
@@ -516,9 +684,45 @@ def _add_experiment_parser(sub: argparse._SubParsersAction, common: argparse.Arg
                    help="skip the control-vs-itself null gate. Same caveat")
     p.add_argument("--allow-unaudited", action="store_true",
                    help="permit arms with no [bite] block; a null from them means nothing")
-    p.add_argument("--exploratory", action="store_true",
-                   help="mark results exploratory: not reportable as confirmatory (R8)")
+    p.add_argument("--iteration", action="store_true",
+                   help="replay only each title's iteration set (every distinct executable, "
+                        "~27%% of pipelines); build with `tcc corpus iteration-set`")
+    p.add_argument("--resume", default=None, metavar="RUN_ID",
+                   help="continue an unfinished run (same replayer, Mesa, definition, device "
+                        "and session, or it is refused)")
     p.set_defaults(func=cmd_experiment_run)
+
+    p = exp_sub.add_parser("review", parents=[common],
+                           help="record a cross-check as positive/negative feedback on a run")
+    p.add_argument("id")
+    p.add_argument("--run", required=True, help="run_id under data/results/<id>/")
+    sign = p.add_mutually_exclusive_group(required=True)
+    sign.add_argument("--positive", action="store_true", help="the cross-check agrees")
+    sign.add_argument("--negative", action="store_true", help="the cross-check contradicts")
+    p.add_argument("--check", required=True, help="what was cross-checked, in one line")
+    p.add_argument("--evidence", default="", help="path or reference to the evidence")
+    p.add_argument("--note", default="", help="why; required with --supersedes")
+    p.add_argument("--supersedes", type=int, default=None,
+                   help="feedback id this entry withdraws")
+    p.set_defaults(func=cmd_experiment_review)
+
+    p = exp_sub.add_parser("status", parents=[common],
+                           help="usage status of every run: recorded / accepted / rejected")
+    p.add_argument("id")
+    p.add_argument("--run", default=None)
+    p.set_defaults(func=cmd_experiment_status)
+
+    p = exp_sub.add_parser("progress", parents=[common],
+                           help="progress bars, rate, ETA and dispatch health of a sweep")
+    p.add_argument("id")
+    p.add_argument("--run", default=None, help="run id (default: the newest)")
+    p.set_defaults(func=cmd_experiment_progress)
+
+    p = exp_sub.add_parser("coverage", parents=[common],
+                           help="recompute a recorded run's device-eligible coverage (read-only)")
+    p.add_argument("id")
+    p.add_argument("--run", required=True)
+    p.set_defaults(func=cmd_experiment_coverage)
 
 
 def cmd_profile_audit(args: argparse.Namespace) -> int:
@@ -601,6 +805,27 @@ def _add_corpus_parser(sub: argparse._SubParsersAction, common: argparse.Argumen
 
     p = corpus_sub.add_parser("show", parents=[common])
     p.set_defaults(func=cmd_corpus_show)
+
+    p = corpus_sub.add_parser("iteration-set", parents=[common],
+                              help="build per-title iteration whitelists from a finished census")
+    p.add_argument("--from", dest="source", required=True, metavar="EXP/RUN",
+                   help="finished full census, e.g. A1.1/20261009-120625")
+    p.add_argument("--game", default=None, help="comma-separated slugs (default: all in the run)")
+    p.add_argument("--budget", type=float, default=35000,
+                   help="compile budget in census core-seconds (default 35000 = ~45 min at 15 "
+                        "threads); 0 keeps every title's full cover")
+    p.set_defaults(func=cmd_corpus_iteration_set)
+
+    p = corpus_sub.add_parser("remap-check", parents=[common],
+                              help="prove the D24->D32 remap is code-identical on twin pipelines")
+    p.add_argument("--game", default="cs2", help="corpus holding D24/D32 twins (default cs2)")
+    p.add_argument("--pairs", type=int, default=200, help="maximum twin pairs to replay")
+    p.set_defaults(func=cmd_corpus_remap_check)
+
+    p = corpus_sub.add_parser("reindex", parents=[common],
+                              help="recompute provenance indexes without re-merging")
+    p.add_argument("--game", default=None, help="comma-separated slugs (default: every built corpus)")
+    p.set_defaults(func=cmd_corpus_reindex)
 
     p = corpus_sub.add_parser("api-detect", parents=[common],
                               help="identify each game's shader toolchain from its SPIR-V generator")
@@ -697,7 +922,16 @@ def cmd_bench_run(args: argparse.Namespace) -> int:
         extra_args=args.args,
         exe_override=args.exe_override,
         exe_match=args.exe_match,
+        capture=args.capture,
+        capture_frames=args.capture_frames,
+        rgp_every=args.rgp_every,
+        no_dxr=args.no_dxr,
     )
+    return 0
+
+
+def cmd_bench_attach(args: argparse.Namespace) -> int:
+    bench_mod.attach(args.session, capture=args.capture)
     return 0
 
 
@@ -734,6 +968,187 @@ def _add_arm_launch_parsers(sub: argparse._SubParsersAction, common: argparse.Ar
     p_launch.set_defaults(func=cmd_launch)
 
 
+def cmd_capture_replay(args: argparse.Namespace) -> int:
+    from launcher import capture as capture_mod
+    session = session_mod.Session.load(args.session)
+    record = capture_mod.replay(session, Path(args.file), args.profile, args.label, rgp_frame=args.rgp_frame,
+                                loop_frame=args.loop_frame, loop_count=args.loop_count,
+                                rgp_every=args.rgp_every, rgp_frames=args.rgp_frames,
+                                screenshots=args.screenshots)
+    t = (record["ledger"] or {}).get("whole") or {}
+    print(f"replay {args.label}: rc={record['returncode']} screenshots={record['screenshots']} "
+          f"rgp={len(record['rgp_files'])} | {t.get('held_s', 0):.1f} s, "
+          f"{(t.get('engine_active_cycles') or 0) / 1e9:.1f} G engine-active cycles, "
+          f"UMC {t.get('mean_umc_activity') or 0:.1f}%, ~{(t.get('dram_bytes') or 0) / 1e9:.1f} GB DRAM, "
+          f"{t.get('energy_j') or 0:.0f} J")
+    return 0
+
+
+def cmd_capture_compare(args: argparse.Namespace) -> int:
+    from launcher import capture as capture_mod
+    result = capture_mod.compare_screenshots(Path(args.a), Path(args.b))
+    for r in result["frames"]:
+        if r["status"] == "compared":
+            print(f"{r['frame_file']}: {100 * r['pixels_differing']:.4f}% pixels differ, max delta {r['max_channel_delta']}")
+        else:
+            print(f"{r['frame_file']}: {r['status']}")
+    print(f"{result['compared']} frame(s) compared; identical={result['identical']}")
+    return 0
+
+
+def cmd_capture_replay_batch(args: argparse.Namespace) -> int:
+    from launcher import capture as capture_mod
+    session = session_mod.Session.load(args.session)
+    files = ([Path(f) for f in args.scenes.split(",")] if args.scenes
+             else sorted(Path(session.root).glob("captures/combo/gfxr/*.gfxr")))
+    if not files:
+        print(f"no combo recordings in {session.root}/captures/combo/gfxr")
+        return 1
+    profiles = [p for p in args.profiles.split(",") if p]
+    if args.detach:
+        import time as time_mod
+
+        from core import provenance
+        log = Path(session.root) / "logs" / f"replay-batch.{time_mod.strftime('%Y%m%d-%H%M%S')}.log"
+        pid = provenance.spawn_detached([a for a in sys.argv if a != "--detach"], log)
+        print(f"detached: pid {pid}, {len(files)} recording(s) x {len(profiles)} profile(s); log {log}")
+        return 0
+    results = capture_mod.replay_batch(session, files, profiles, rgp_every=args.rgp_every,
+                                       screenshots=args.screenshots, cooldown_s=args.cooldown, tag=args.tag)
+    print(json.dumps(results, indent=2) if args.json else
+          "\n".join(f"{r['label']}: {r['state']}" + (" (ran)" if r.get("ran") else "") for r in results))
+    return 0 if all(r["state"] == "done" for r in results) else 1
+
+
+def cmd_capture_inventory(args: argparse.Namespace) -> int:
+    from analysis import replay_inventory
+    from core import paths as paths_mod
+    session = session_mod.Session.load(args.session)
+    out = Path(session.root) / "captures" / "replay" / args.label
+    record = json.loads((out / "replay.json").read_text(encoding="utf-8"))
+    convert = paths_mod.repo_root() / "build/install_gfxr/bin/gfxrecon-convert"
+    scan = replay_inventory.scene_scan(session, Path(record["capture"]), convert)
+    inv = replay_inventory.inventory(session, out, scan)
+    json_path, csv_path = replay_inventory.write(inv, out)
+    session.record_artifact(json_path, kind="replay_inventory", producer="analysis.replay_inventory")
+    session.record_artifact(csv_path, kind="replay_inventory", producer="analysis.replay_inventory")
+    if args.json:
+        print(json.dumps({k: v for k, v in inv.items() if k != "rows"}, indent=2, default=str))
+        return 0
+    for c in inv["captures"]:
+        print(f"{c['file']}: replay frame {c['replay_frame']}, join {'OK' if c['join_accepted'] else 'REFUSED'} "
+              f"({c['rgp_pipelines']} vs {c['gfxr_alive']}, {c['internal_code_objects']} internal), "
+              f"{c['draws']} draws {c['dispatches']} dispatches, submits rgp {c['rgp_cmdbuf_submits']} / "
+              f"recording {c['recording_submitted_cbs']}, GPU busy {c['gpu_busy_ms']:.2f} ms")
+    sm = inv["summary"]
+    print(f"{sm['pipelines_used_in_captured_frames']} of {sm['pipelines_live']} live pipelines ran in the captured frames")
+    print("command share: " + ", ".join(f"{k} {v:.1%}" for k, v in sm["feature_command_share"].items() if v is not None))
+    print(f"wrote {json_path} and {csv_path}")
+    return 0 if all(c["join_accepted"] for c in inv["captures"]) else 1
+
+
+def cmd_capture_inventory_compare(args: argparse.Namespace) -> int:
+    from analysis import replay_inventory
+    session = session_mod.Session.load(args.session)
+    base = Path(session.root) / "captures" / "replay"
+    invs, recs = [], []
+    for label in (args.a, args.b):
+        inv_meta = json.loads((base / label / "inventory.json").read_text(encoding="utf-8"))
+        with open(base / label / "pipelines.csv", encoding="utf-8") as f:
+            import csv
+            rows = []
+            for r in csv.DictReader(f):
+                rows.append({k: (int(v) if v.lstrip("-").isdigit() else (None if v == "" else v)) for k, v in r.items()})
+        invs.append({**inv_meta, "rows": rows})
+        recs.append(json.loads((base / label / "replay.json").read_text(encoding="utf-8")))
+    cmp = replay_inventory.compare(invs[0], invs[1], recs[0], recs[1])
+    out = base / args.b / f"compare_vs_{args.a}.json"
+    out.write_text(json.dumps(cmp, indent=2, default=str), encoding="utf-8")
+    session.record_artifact(out, kind="replay_compare", producer="analysis.replay_inventory.compare")
+    if args.json:
+        print(json.dumps({k: v for k, v in cmp.items() if k != "rows"}, indent=2, default=str))
+        return 0
+    print(f"{args.b} / {args.a}: {cmp['pipelines_compared']} pipelines, {cmp['commands']} commands in the captured frames")
+    print("command-weighted static ratios: " + ", ".join(f"{k} {v:.3f}" for k, v in cmp["command_weighted_ratio"].items() if v))
+    print(f"commands whose pipeline changed wave size: {cmp['wave_changed_commands']:.1%}; lower VGPR capacity: "
+          f"{cmp['capacity_lower_commands']:.1%}")
+    for f in cmp["frames"]:
+        tag = "" if f["same_frame"] else f" (B captured frame {f['frame_b']})"
+        ratio = f"{f['ratio']:.3f}" if f["ratio"] else "not compared"
+        print(f"  frame {f['replay_frame']}: GPU busy {f['busy_ms_a']:.2f} -> {f['busy_ms_b']:.2f} ms ({ratio}){tag}")
+    print("frame-window ledger B/A: " + ", ".join(f"{k} {v:.3f}" for k, v in cmp["frame_window_ratio"].items() if v))
+    print(f"wrote {out}")
+    return 0
+
+
+def cmd_capture_games(args: argparse.Namespace) -> int:
+    from launcher import capture as capture_mod
+    rows = capture_mod.games_status(args.min_scenes)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    print(f"{'game':16} {'api':7} {'inst':5} {'wrap':5} {'policy':9} {'scenes':>6} {'replays':>7}  todo")
+    for r in rows:
+        todo = ("excluded: " + r["anticheat"] if r["policy"] == "excluded"
+                else "install" if not r["installed"]
+                else "set launch options" if not r["wrapper"]
+                else f"record {r['needs_scenes']} scene(s)" if r["needs_scenes"] else "replay/analyse")
+        print(f"{r['game']:16} {r['api']:7} {'yes' if r['installed'] else '-':5} {'yes' if r['wrapper'] else '-':5} "
+              f"{r['policy']:9} {r['scenes']:>6} {r['clean_replays']:>7}  {todo}")
+    return 0
+
+
+def _add_capture_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
+    p_cap = sub.add_parser("capture", parents=[common],
+                           help="option B: replay GFXReconstruct captures under compiler profiles")
+    cap_sub = p_cap.add_subparsers(dest="capture_action", required=True)
+    p = cap_sub.add_parser("replay", parents=[common])
+    p.add_argument("--session", required=True)
+    p.add_argument("--file", required=True, help=".gfxr capture (e.g. from `tcc bench run --capture gfxr`)")
+    p.add_argument("--profile", required=True)
+    p.add_argument("--label", required=True, help="fresh name under <session>/captures/replay/")
+    p.add_argument("--rgp-frame", type=int, default=None, help="also write an RGP capture of this replay frame")
+    p.add_argument("--rgp-every", type=int, default=None,
+                   help="RGP burst from the first frame, every N frames (matches a combo capture's links)")
+    p.add_argument("--rgp-frames", type=int, default=None, help="burst length in frames (default 200)")
+    p.add_argument("--screenshots", default=None,
+                   help="frames to screenshot, e.g. 1,41,81,121,161,200 (default: every frame)")
+    p.add_argument("--loop-frame", type=int, default=None)
+    p.add_argument("--loop-count", type=int, default=None)
+    p.set_defaults(func=cmd_capture_replay)
+    p = cap_sub.add_parser("compare", parents=[common], help="pixel agreement of two replays' screenshots")
+    p.add_argument("--a", required=True, help="screenshots dir of the first replay")
+    p.add_argument("--b", required=True, help="screenshots dir of the second replay")
+    p.set_defaults(func=cmd_capture_compare)
+    p = cap_sub.add_parser("replay-batch", parents=[common],
+                           help="replay every recording x profile, resumable, stops on a GPU reset")
+    p.add_argument("--session", required=True)
+    p.add_argument("--scenes", default=None, help="comma-separated .gfxr files (default: all combo recordings)")
+    p.add_argument("--profiles", default="stock,stock,stock-wave32",
+                   help="repeat a profile for an A/A pair (default stock,stock,stock-wave32)")
+    p.add_argument("--rgp-every", type=int, default=40)
+    p.add_argument("--screenshots", default="1,41,81,121,161,200")
+    p.add_argument("--cooldown", type=float, default=60)
+    p.add_argument("--tag", default="", help="label suffix for a batch under a changed replay configuration")
+    p.add_argument("--detach", action="store_true", help="run in a new session, logging to <session>/logs/")
+    p.set_defaults(func=cmd_capture_replay_batch)
+    p = cap_sub.add_parser("inventory", parents=[common],
+                           help="per pipeline of a replay: compiled code stats and commands per frame (RGP + recording)")
+    p.add_argument("--session", required=True)
+    p.add_argument("--label", required=True)
+    p.set_defaults(func=cmd_capture_inventory)
+    p = cap_sub.add_parser("inventory-compare", parents=[common],
+                           help="B/A for two inventoried replays of one recording: code deltas, GPU busy, frame ledger")
+    p.add_argument("--session", required=True)
+    p.add_argument("--a", required=True, help="baseline replay label")
+    p.add_argument("--b", required=True, help="treatment replay label")
+    p.set_defaults(func=cmd_capture_inventory_compare)
+    p = cap_sub.add_parser("games", parents=[common],
+                           help="per game: installed, wrapper, anti-cheat policy, scenes recorded, clean replays")
+    p.add_argument("--min-scenes", type=int, default=3)
+    p.set_defaults(func=cmd_capture_games)
+
+
 def _add_bench_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
     p_bench = sub.add_parser("bench", parents=[common], help="benchmark capture flow")
     bench_sub = p_bench.add_subparsers(dest="bench_action", required=True)
@@ -749,7 +1164,23 @@ def _add_bench_parser(sub: argparse._SubParsersAction, common: argparse.Argument
     p.add_argument("--exe-match", default=None)
     p.add_argument("--no-wait", action="store_true", help="don't block on game exit")
     p.add_argument("--no-foz", action="store_true", help="skip foz before/after snapshots")
+    p.add_argument("--capture", choices=["rgp", "gfxr", "combo"], default=None,
+                   help="what Ctrl+Shift+F9 captures: rgp = the frame on screen; gfxr = a replayable "
+                        "recording of --capture-frames frames; combo = both, with an RGP capture every "
+                        "--rgp-every frames inside the recording (launcher/capture.py)")
+    p.add_argument("--capture-frames", type=int, default=None,
+                   help="frames recorded per press (default 30 for gfxr, 200 for combo)")
+    p.add_argument("--rgp-every", type=int, default=40, help="combo: RGP capture every N frames of the recording")
+    p.add_argument("--no-dxr", action="store_true",
+                   help="hide D3D12 ray tracing (VKD3D_CONFIG=nodxr); prefer turning RT off in the game's settings")
     p.set_defaults(func=cmd_bench_run)
+
+    p = bench_sub.add_parser("attach", parents=[common],
+                             help="re-attach to a running game from an earlier bench run: telemetry until exit, "
+                                  "then collect its captures")
+    p.add_argument("--session", required=True)
+    p.add_argument("--capture", choices=["rgp", "gfxr", "combo"], default=None)
+    p.set_defaults(func=cmd_bench_attach)
 
     p = bench_sub.add_parser("shaders", parents=[common],
                              help="Metric 3: run the corpus as a GPU workload (native-Vulkan titles)")
@@ -769,6 +1200,22 @@ def _add_bench_parser(sub: argparse._SubParsersAction, common: argparse.Argument
     p = bench_sub.add_parser("summarize", parents=[common])
     p.add_argument("--session", required=True)
     p.set_defaults(func=cmd_bench_summarize)
+
+    p = bench_sub.add_parser("canary", parents=[common],
+                             help="build, compile, validate, qualify or time the BK-001 ADD canary")
+    p.add_argument("--session", required=True)
+    p.add_argument("--arms", required=True, help="numerator,denominator profile labels")
+    p.add_argument("--contrast", required=True, help="fresh artifact label")
+    p.add_argument("--mode", choices=["build", "compile", "validate", "qualify", "time"], default="time")
+    p.add_argument("--control", choices=["normal", "zero-work", "partial-write", "corrupt-output"], default="normal")
+    p.add_argument("--qualification", type=Path)
+    p.add_argument("--calibration", type=Path)
+    p.add_argument("--blocks", type=int, default=10, help="even number of order-balanced blocks")
+    p.add_argument("--count", type=int, default=4096)
+    p.add_argument("--iterations", type=int, default=100)
+    p.add_argument("--warmup", type=int, default=10)
+    p.add_argument("--repetitions", type=int, default=10)
+    p.set_defaults(func=cmd_bench_canary)
 
 
 def cmd_isa_extract(args: argparse.Namespace) -> int:
@@ -938,6 +1385,449 @@ def _add_compare_parser(sub: argparse._SubParsersAction, common: argparse.Argume
     p.set_defaults(func=cmd_compare)
 
 
+# ---------------------------------------------------------------------------
+# gpu clock control and canary timing (core.gpuclock / benchmark.canary)
+# ---------------------------------------------------------------------------
+
+
+def cmd_gpu_clock_status(args: argparse.Namespace) -> int:
+    dev = gpuclock_mod.find_amd_device()
+    state = gpuclock_mod.read_state(dev)
+    state["lease"] = str(gpuclock_mod.lease_path())
+    if args.json:
+        print(json.dumps(state, indent=2))
+    else:
+        active = state["sclk"]["active_index"]
+        print(f"{dev.card} {dev.device_id}: level={state['level']} writable={state['writable']} "
+              f"active_sclk={state['sclk']['states'][active]['clock'] if active is not None else '?'} "
+              f"temp={state.get('edge_temp_c')}C")
+        if not state["writable"]:
+            print("gate 4 (clock control) is unmet for this user: run `tcc gpu clock setup --print`")
+    return 0 if state["writable"] else 1
+
+
+def cmd_gpu_clock_check(args: argparse.Namespace) -> int:
+    session = session_mod.Session.load(args.session)
+    record = gpuclock_mod.check(session)
+    print(json.dumps(record if args.json else {"card": record["card"],
+          "pinned_level": record["pinned"]["level"],
+          "restored_level": record["restored"]["level"]}, indent=2))
+    return 0
+
+
+def cmd_gpu_clock_setup(args: argparse.Namespace) -> int:
+    print(gpuclock_mod.setup_text(), end="")
+    return 0
+
+
+def cmd_gpu_env(args: argparse.Namespace) -> int:
+    """Preflight the machine, and optionally prove the pin holds.
+
+    Exit 1 when the machine is not fit to time on. That is the point: this is
+    meant to gate a script, not to be read and ignored.
+    """
+    dev = gpuclock_mod.find_amd_device()
+    report = gpuenv_mod.preflight(dev)
+    proof = None
+    if args.prove:
+        if not args.session:
+            raise TccError("--prove records device state changes and needs --session")
+        if not report.passed:
+            raise TccError("refusing to pin: the read-only preflight failed "
+                           f"({', '.join(g.id for g in report.failed)}); fix those first")
+        session = session_mod.Session.load(args.session)
+        proof = gpuenv_mod.prove_control(session, dev, dwell_s=args.dwell,
+                                        samples=args.samples)
+        path = session.subdir("bench") / "gpuenv" / f"control-proof-{args.label or 'proof'}.json"
+        if path.exists():
+            raise TccError(f"refusing to overwrite an existing proof: {path}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"preflight": report.to_dict(), "proof": proof}
+        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        session.record_artifact(path, kind="gpu_control_proof", producer="tcc gpu env",
+                                confidence="exact")
+        proof["artifact_path"] = str(path)
+    if args.json:
+        print(json.dumps({"preflight": report.to_dict(), "proof": proof}, indent=2))
+    else:
+        print(gpuenv_mod.format_report(report, proof))
+    if not report.passed:
+        return 1
+    return 0 if proof is None or proof["held"] else 1
+
+
+def _add_gpu_parser(sub, common) -> None:
+    p_gpu = sub.add_parser("gpu", parents=[common], help="recorded GPU device/clock control")
+    gpu_sub = p_gpu.add_subparsers(dest="gpu_command")
+    p_clock = gpu_sub.add_parser("clock", parents=[common])
+    clock_sub = p_clock.add_subparsers(dest="clock_command")
+    clock_sub.add_parser("status", parents=[common],
+                         help="device, level, active sclk, sensors, and whether pinning is possible"
+                         ).set_defaults(func=cmd_gpu_clock_status)
+    p = clock_sub.add_parser("check", parents=[common],
+                             help="pin, verify and restore once, recording both steps")
+    p.add_argument("--session", required=True)
+    p.set_defaults(func=cmd_gpu_clock_check)
+    p = clock_sub.add_parser("setup", parents=[common],
+                             help="print (never run) the one-time privilege grant for gate 4")
+    p.add_argument("--print", action="store_true",
+                   help="default and only behavior; this command never applies the grant")
+    p.set_defaults(func=cmd_gpu_clock_setup)
+    p = gpu_sub.add_parser("env", parents=[common],
+                           help="is this machine fit to time on right now? (gates E1-E9)")
+    p.add_argument("--check", action="store_true",
+                   help="default and only read-only behavior; changes nothing on the device")
+    p.add_argument("--prove", action="store_true",
+                   help="additionally pin, hold and sample the clock, then restore (needs --session)")
+    p.add_argument("--session", help="required with --prove; records pin/dwell/restore")
+    p.add_argument("--label", help="artifact name for the recorded proof")
+    p.add_argument("--dwell", type=float, default=gpuenv_mod.DWELL_S,
+                   help="seconds to hold the pin while sampling")
+    p.add_argument("--samples", type=int, default=gpuenv_mod.DWELL_SAMPLES,
+                   help="sclk samples taken during the dwell")
+    p.set_defaults(func=cmd_gpu_env)
+
+
+def cmd_bench_canary(args: argparse.Namespace) -> int:
+    session = session_mod.Session.load(args.session)
+    arms = [a.strip() for a in args.arms.split(",")]
+    if len(arms) != 2 or not all(arms):
+        raise TccError("--arms takes two explicit profile labels")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", args.contrast):
+        raise TccError("--contrast must be a simple artifact name")
+    out = session.subdir("bench") / "canary" / f"{args.contrast}_summary.json"
+    if out.exists():
+        raise TccError(f"refusing to overwrite an existing summary: {out}")
+    if args.mode == "build":
+        result = canary_mod.build_canary(session)
+    elif args.mode == "qualify":
+        result = canary_mod.qualify_canary(session, arms, args.contrast)
+    else:
+        cfg = canary_mod.CanaryConfig(count=args.count, iterations=args.iterations,
+                                      warmup=args.warmup, repetitions=args.repetitions,
+                                      mode=args.mode, control=args.control)
+        if args.mode == "time":
+            result = canary_mod.run_timed_contrast(session, arms[0], arms[1], args.contrast,
+                        num_blocks=args.blocks, cfg=cfg, qualification=args.qualification,
+                        calibration=args.calibration)
+        else:
+            result = {"mode": args.mode, "records": [
+                canary_mod.run_canary_dispatch(session, profile, f"{args.contrast}_{i}", cfg)
+                for i, profile in enumerate(arms)]}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    session.record_artifact(out, kind="canary_summary", producer="tcc bench canary", confidence="exact")
+    print(json.dumps({"mode": args.mode, "summary": str(out),
+                      **{k: result[k] for k in ("correctness_passed", "effect_passed", "median_ratio")
+                         if k in result}}, indent=2))
+    return 1 if result.get("effect_passed") is False else 0
+
+
+# ---------------------------------------------------------------------------
+# microbenchmarks (src/microbench/<name>/): each one owns its shader, oracle,
+# runner and gates. This router only dispatches into the folder; it must never
+# grow benchmark logic, and it must never call another benchmark's code.
+# ---------------------------------------------------------------------------
+
+
+def _add_microbench_parser(sub, common) -> None:
+    p_mb = sub.add_parser("microbench", parents=[common],
+                          help="self-contained microbenchmarks (one folder each)")
+    mb_sub = p_mb.add_subparsers(dest="microbench")
+    p = mb_sub.add_parser("vopd-operands", parents=[common],
+                          help="A1 VOPD operand fixtures and exact-output kernel qualification")
+    p.add_argument("--session", required=True)
+    p.add_argument("--mode", choices=["audit-fixtures", "generate", "qualify", "validate", "explore", "compare-backends", "bank-probe"], required=True)
+    p.add_argument("--label", required=True)
+    p.add_argument("--manifest", type=Path)
+    p.add_argument("--qualification", type=Path)
+    p.add_argument("--profile", default="stock-wave32")
+    p.add_argument("--subgroup-size", type=int, choices=(32,), default=32)
+    p.add_argument("--qualifications", help="explore: profile=report,... (first profile is the reference)")
+    p.add_argument("--cases", help="explore: comma-separated manifest cases")
+    p.add_argument("--profiles", help="compare-backends: profile slots with @32")
+    p.add_argument("--geometries", default="full,low", help="explore: full,low")
+    p.add_argument("--blocks", type=int, default=6)
+    p.set_defaults(func=cmd_microbench_vopd_operands)
+    p = mb_sub.add_parser("pattern-attack", parents=[common],
+                          help="corpus-informed exact-oracle kernels (compile/validate; exploratory timing via explore)")
+    p.add_argument("--session", required=True)
+    p.add_argument("--mode", required=True, choices=["spec", "generate", "qualify", "validate", "explore", "compare-backends"])
+    p.add_argument("--label", required=True, help="fresh simple artifact label")
+    p.add_argument("--spec", type=Path, help="frozen descriptive pattern spec for generate")
+    p.add_argument("--manifest", type=Path, help="generated kernel manifest")
+    p.add_argument("--qualification", type=Path, help="compile-only qualification for validate")
+    p.add_argument("--profile", default="stock-wave32")
+    p.add_argument("--subgroup-size", type=int, choices=(32, 64), default=0)
+    p.add_argument("--qualifications", help="explore: profile@N=report,... (first slot is the reference)")
+    p.add_argument("--cases", help="explore: comma-separated manifest cases")
+    p.add_argument("--profiles", help="compare-backends: profile slots with @32 or @64")
+    p.add_argument("--geometries", default="full,low")
+    p.add_argument("--blocks", type=int, default=6)
+    p.set_defaults(func=cmd_microbench_pattern_attack)
+    p = mb_sub.add_parser("mechanisms", parents=[common],
+                          help="MB-013..020 mechanism ladders (exploratory, telemetry, A/A twin)")
+    p.add_argument("--session", default=None)
+    p.add_argument("--mode", choices=["build", "list", "static", "explore", "compare-backends", "select-fault", "address-fault", "address-observe", "probe-fault", "probe-fault-volatile", "pointer-fault", "permutation-fault", "integer-fault", "nonlinear-fault", "fp32-chain-fault", "fp16-chain-fault", "fma-chain-fault", "transuse-fault", "transuse-gap-fault", "transuse-marker-fault", "lds-private-fault", "lds-ordered-fault", "lds-exchange-fault", "lds-fixed-fault", "branch-select-fault", "clock-twin-pilot", "clock-twin-fault", "quiet-plan", "quiet-step", "quiet-load", "quiet-report"], default="explore",
+                   help="static: compile, signature gate, controls and exact validation, no timing")
+    p.add_argument("--ladder", default=None, help="ladder id from src/microbench/mechanisms/ladders.json")
+    p.add_argument("--label", default=None)
+    p.add_argument("--blocks", type=int, default=None)
+    p.add_argument("--profiles", help="compare-backends and fault checks: profile slots, optionally @32 or @64")
+    p.add_argument("--values", help="compare-backends: comma-separated subset of ladder values")
+    p.add_argument("--validation-iterations", type=int, help="compare-backends: untimed iterations, divisible by ladder step")
+    p.add_argument("--unit", default=None, help="quiet-step: unit id (e.g. MB-039.full)")
+    p.add_argument("--units", default=None, help="quiet-plan: comma-separated unit ids")
+    p.add_argument("--seconds", type=float, default=10.0, help="quiet-load: load duration in seconds")
+    p.set_defaults(func=cmd_microbench_mechanisms)
+    p = mb_sub.add_parser("fp32-vopd", parents=[common],
+                          help="two independent FP32 add chains: build, qualify or time B/C")
+    p.add_argument("--session", required=True)
+    p.add_argument("--mode", required=True,
+                   choices=["build", "compile", "validate", "qualify", "pilot",
+                            "calibrate", "time", "explore", "cache-sweep", "report", "compare-backends"])
+    p.add_argument("--label", help="fresh artifact label; required except for --mode build")
+    p.add_argument("--case", default="primary", help="frozen case name from experiment.json")
+    p.add_argument("--control", default="normal",
+                   choices=["normal", "zero-work", "partial-write", "corrupt-output"])
+    p.add_argument("--arm", help="single profile for compile/validate/pilot/calibrate")
+    p.add_argument("--qualification", type=Path, help="recorded qualification JSON")
+    p.add_argument("--calibration", type=Path, help="recorded independent A/A JSON")
+    p.add_argument("--blocks", type=int, default=20,
+                   help="even number of order-balanced blocks (explore: default from explore.json)")
+    p.add_argument("--profiles", help="explore: subset of explore.json profiles; compare-backends: two or more profiles")
+    p.add_argument("--cases", help="explore: comma-separated subset of explore.json cases")
+    p.add_argument("--unroll", type=int, default=1,
+                   help="explore: loop body written out U times (kernel_unroll.comp; 1 = kernel.comp)")
+    p.add_argument("--mix", type=int, choices=[1, 2, 3, 4, 5, 6],
+                   help="explore: opcode ladder kernel_mix.comp (1 fma, 2 mul, 3 int, 4 trans, "
+                        "5 Armored Core VI's dense mix, 6 the same with its memory share)")
+    p.add_argument("--wset", type=int,
+                   help="explore --mix 6: log2 of the probe working set in vec4 (16 B) elements")
+    p.add_argument("--memory", choices=["host", "vram"], default="host",
+                   help="explore: buffer placement (host = system RAM over PCIe, as qualified)")
+    p.set_defaults(func=cmd_microbench_fp32_vopd)
+
+
+def cmd_microbench_mechanisms(args: argparse.Namespace) -> int:
+    from microbench.mechanisms import explore as mech_explore
+    from microbench.mechanisms import run as mech_run
+    if args.validation_iterations is not None and args.mode != "compare-backends":
+        raise mech_run.MechanismsError("--validation-iterations requires --mode compare-backends")
+    if args.mode == "list":
+        for k, v in mech_explore.definition()["ladders"].items():
+            print(f"{k}: {v['question']}")
+        return 0
+    if args.mode in ("quiet-plan", "quiet-step", "quiet-load", "quiet-report"):
+        from microbench.mechanisms import quiet
+        if args.mode == "quiet-report":
+            if not args.label:
+                raise mech_run.MechanismsError("quiet-report requires --label")
+            res = quiet.report(args.label)
+            print(json.dumps({"units": len(res["units"]), "rows": len(res["rows"]), "output": str(quiet.root(args.label) / "report" / "summary.json")}, indent=2))
+            return 0
+        if not args.session:
+            raise mech_run.MechanismsError(f"{args.mode} requires --session")
+        session = session_mod.Session.load(args.session)
+        if args.mode == "quiet-plan":
+            if not args.label:
+                raise mech_run.MechanismsError("quiet-plan requires --label")
+            only = [u.strip() for u in args.units.split(",")] if args.units else None
+            res = quiet.plan(session, args.label, only=only)
+            print(json.dumps({"planned": len(res["units"]), "output": str(quiet.root(args.label) / "plan.json")}, indent=2))
+            return 0
+        if args.mode == "quiet-step":
+            if not args.label or not args.unit:
+                raise mech_run.MechanismsError("quiet-step requires --label and --unit")
+            res = quiet.step(session, args.label, args.unit)
+            print(json.dumps({"unit": args.unit, "block": res["block"], "elapsed_s": res["elapsed_s"], "rows": len(res["rows"])}, indent=2))
+            return 0
+        if args.mode == "quiet-load":
+            res = quiet.load(session, float(args.seconds))
+            print(json.dumps(res, indent=2))
+            return 0
+    if not args.session:
+        raise mech_run.MechanismsError(f"{args.mode} requires --session")
+    session = session_mod.Session.load(args.session)
+    if args.mode == "build":
+        print(json.dumps(mech_run.build(session), indent=2))
+        return 0
+    if args.mode in ("clock-twin-pilot", "clock-twin-fault"):
+        from microbench.mechanisms import clock_twin
+        owner = clock_twin.pilot if args.mode == "clock-twin-pilot" else clock_twin.fault_pilot
+        result = owner(session, args.label, [p.strip() for p in args.profiles.split(",")])
+        print(json.dumps({"cases": len(result["rows"]), "timing": result["timing"]}))
+        return 0
+    if args.mode in ("select-fault", "address-fault", "address-observe", "probe-fault", "probe-fault-volatile", "pointer-fault", "permutation-fault", "integer-fault", "nonlinear-fault", "fp32-chain-fault", "fp16-chain-fault", "fma-chain-fault", "transuse-fault", "transuse-gap-fault", "transuse-marker-fault", "lds-private-fault", "lds-ordered-fault", "lds-exchange-fault", "lds-fixed-fault", "branch-select-fault"):
+        from microbench.mechanisms import (
+            address_fault,
+            address_observe,
+            fp32_chain_fault,
+            integer_fault,
+            nonlinear_fault,
+            probe_fault,
+            select_fault,
+        )
+
+        if not args.label or not args.profiles:
+            raise mech_run.MechanismsError(f"{args.mode} needs --label and --profiles")
+        owner = {"select-fault": select_fault, "address-fault": address_fault,
+                 "address-observe": address_observe, "probe-fault": probe_fault,
+                 "probe-fault-volatile": probe_fault, "pointer-fault": probe_fault,
+                 "permutation-fault": probe_fault, "integer-fault": integer_fault,
+                 "nonlinear-fault": nonlinear_fault, "fp32-chain-fault": fp32_chain_fault,
+                 "fp16-chain-fault": fp32_chain_fault, "fma-chain-fault": fp32_chain_fault,
+                 "transuse-fault": fp32_chain_fault, "transuse-gap-fault": fp32_chain_fault,
+                 "transuse-marker-fault": fp32_chain_fault, "lds-private-fault": fp32_chain_fault,
+                 "lds-ordered-fault": fp32_chain_fault, "lds-exchange-fault": fp32_chain_fault,
+                 "lds-fixed-fault": fp32_chain_fault, "branch-select-fault": fp32_chain_fault}[args.mode]
+        slots = [p.strip() for p in args.profiles.split(",")]
+        if args.mode == "probe-fault-volatile":
+            result = owner.check(session, args.label, slots, volatile=True)
+        elif args.mode == "pointer-fault":
+            result = owner.check(session, args.label, slots, pointer=True)
+        elif args.mode == "permutation-fault":
+            result = owner.check(session, args.label, slots, permuted=True)
+        elif args.mode == "fp16-chain-fault":
+            result = owner.check(session, args.label, slots, fp16=True)
+        elif args.mode == "fma-chain-fault":
+            result = owner.check(session, args.label, slots, fma=True)
+        elif args.mode == "transuse-fault":
+            result = owner.check(session, args.label, slots, transuse=True)
+        elif args.mode == "transuse-gap-fault":
+            result = owner.check(session, args.label, slots, transuse_gap=True)
+        elif args.mode == "transuse-marker-fault":
+            result = owner.check(session, args.label, slots, transuse_marker=True)
+        elif args.mode == "lds-private-fault":
+            result = owner.check(session, args.label, slots, lds=True)
+        elif args.mode == "lds-ordered-fault":
+            result = owner.check(session, args.label, slots, lds_ordered=True)
+        elif args.mode == "lds-exchange-fault":
+            result = owner.check(session, args.label, slots, lds_exchange=True)
+        elif args.mode == "lds-fixed-fault":
+            result = owner.check(session, args.label, slots, lds_fixed=True)
+        elif args.mode == "branch-select-fault":
+            result = owner.check(session, args.label, slots, branch=True)
+        else:
+            result = owner.check(session, args.label, slots)
+        print(json.dumps(result, indent=2) if args.json else json.dumps({
+            "output": str(mech_run.artifacts_root() / args.mode.replace("-", "_") / args.label / "summary.json"),
+            "cases": len(result["results"]), "timing": result["timing"]}, indent=2))
+        return 0
+    if not args.ladder or not args.label:
+        raise mech_run.MechanismsError("explore needs --ladder and --label")
+    if args.mode == "compare-backends":
+        from microbench.mechanisms import backend_compare
+
+        if not args.profiles:
+            raise mech_run.MechanismsError("compare-backends needs --profiles")
+        try:
+            values = [int(v) for v in args.values.split(",")] if args.values else None
+        except ValueError as exc:
+            raise mech_run.MechanismsError("--values must contain integers") from exc
+        result = backend_compare.compare(session, args.ladder, args.label,
+                                         [p.strip() for p in args.profiles.split(",")], values,
+                                         validation_iterations=args.validation_iterations)
+        headline = {
+            "output": str(mech_run.artifacts_root() / "backend_compare" / args.label / "summary.json"),
+            "cases": len(result["results"]),
+            "signatures_passed": sum(row["signature_passed"] for row in result["results"]),
+            "timing": result["timing"],
+        }
+        if any("work_loop_passed" in row for row in result["results"]):
+            headline["work_loops_passed"] = sum(bool(row.get("work_loop_passed")) for row in result["results"])
+        print(json.dumps(result, indent=2) if args.json else json.dumps(headline, indent=2))
+        return 0
+    result = mech_explore.explore(session, args.ladder, args.label, blocks=args.blocks,
+                                  timing=args.mode == "explore")
+    print(json.dumps(result, indent=2, default=str) if args.json else mech_explore.format_summary(result))
+    return 0
+
+
+def cmd_microbench_pattern_attack(args: argparse.Namespace) -> int:
+    from microbench.pattern_attack import command
+
+    print(json.dumps(command.execute(args), indent=2))
+    return 0
+
+
+def cmd_microbench_vopd_operands(args: argparse.Namespace) -> int:
+    from microbench.vopd_operands import command
+
+    print(json.dumps(command.execute(args), indent=2))
+    return 0
+
+
+def cmd_microbench_fp32_vopd(args: argparse.Namespace) -> int:
+    if args.mode == "report":
+        # Read-only over recorded runs; --label is a comma-separated list.
+        if not args.label:
+            raise TccError("--label names the recorded run(s) to report")
+        print(fp32_vopd_report.format_report([fp32_vopd_report.report(x) for x in args.label.split(",")]))
+        return 0
+    session = session_mod.Session.load(args.session)
+    if args.mode == "build":
+        result = fp32_vopd_mod.build(session)
+    else:
+        if not args.label:
+            raise TccError("--label is required for every mode except build")
+        summary = fp32_vopd_mod.artifacts_root() / "summaries" / f"{args.label}.json"
+        if summary.exists():
+            raise TccError(f"refusing to overwrite an existing summary: {summary}")
+        arm_b, arm_c = fp32_vopd_mod.arms()
+        if args.mode == "compare-backends":
+            from microbench.fp32_vopd import backend_compare
+
+            if not args.profiles:
+                raise TccError("compare-backends requires --profiles with at least two profile names")
+            result = backend_compare.compare(session, args.label, args.case,
+                                             [p.strip() for p in args.profiles.split(",")])
+        elif args.mode == "cache-sweep":
+            result = fp32_vopd_cache_sweep.sweep(session, args.label)
+            print(fp32_vopd_cache_sweep.format_summary(result))
+        elif args.mode == "explore":
+            result = fp32_vopd_explore.explore(
+                session, args.label,
+                profiles=args.profiles.split(",") if args.profiles else None,
+                cases=args.cases.split(",") if args.cases else None,
+                blocks=args.blocks if args.blocks != 20 else None, unroll=args.unroll, memory=args.memory, mix=args.mix,
+                wset_log2=args.wset)
+            print(fp32_vopd_explore.format_summary(result))
+        elif args.mode == "qualify":
+            result = fp32_vopd_mod.qualify(session, args.label)
+        elif args.mode in ("compile", "validate"):
+            count, iterations = fp32_vopd_mod.case(args.case)
+            result = fp32_vopd_mod.dispatch(session, args.arm or arm_b, args.label, count,
+                                            iterations, mode=args.mode, control=args.control)
+        elif args.mode == "pilot":
+            count, iterations = fp32_vopd_mod.case(args.case)
+            timing = fp32_vopd_mod.experiment()["timing"]
+            result = fp32_vopd_mod.pilot(session, args.arm or arm_b, args.label, count,
+                                         iterations, timing["warmup"], timing["repetitions"])
+        elif args.mode == "calibrate":
+            arm = args.arm or arm_b
+            result = fp32_vopd_mod.timed_contrast(session, arm, arm, args.label, args.blocks,
+                                                  qualification=args.qualification)
+        else:
+            result = fp32_vopd_mod.timed_contrast(session, arm_b, arm_c, args.label, args.blocks,
+                                                  qualification=args.qualification,
+                                                  calibration=args.calibration)
+        summary.parent.mkdir(parents=True, exist_ok=True)
+        summary.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        session.record_artifact(summary, kind="fp32_vopd_summary",
+                                producer="tcc microbench fp32-vopd", confidence="exact")
+        result["summary_path"] = str(summary)
+    headline = {"mode": args.mode, **{k: result[k] for k in
+                ("summary_path", "correctness_passed", "effect_passed", "resolution_ok")
+                if k in result}}
+    if "statistics" in result and isinstance(result["statistics"], dict):
+        headline.update({k: result["statistics"][k] for k in
+                         ("median_ratio", "ci_95_lower", "ci_95_upper", "verdict")
+                         if k in result["statistics"]})
+    print(json.dumps(headline, indent=2))
+    return 1 if result.get("effect_passed") is False else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="emit machine-readable JSON")
@@ -954,11 +1844,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_stats_parser(sub, common)
     _add_mine_parser(sub, common)
     _add_collect_parser(sub, common)
+    _add_gpu_parser(sub, common)
     _add_corpus_parser(sub, common)
     _add_experiment_parser(sub, common)
+    _add_data_parser(sub, common)
     _add_profile_parser(sub, common)
     _add_arm_launch_parsers(sub, common)
     _add_bench_parser(sub, common)
+    _add_capture_parser(sub, common)
+    _add_microbench_parser(sub, common)
     _add_ledger_parser(sub, common)
     _add_chart_parser(sub, common)
     _add_isa_parser(sub, common)

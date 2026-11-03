@@ -1,127 +1,148 @@
-# ONGOING — current research state
+# ONGOING — one-screen research state
+**2026-11-02 clock twin:** MB-039's CPU-tested stamp analyzer, clocked/empty
+variants and untimed runner passed 16 ACO/LLVM cases; AMD ISA §3.2.2 states EXEC
+does not mask scalar ops, and `mb039exit01_s1_c5_p3` (`dc=46`, `dr=0`, 4-tick
+realtime quantum) showed post-loop `r0..r1` spans are too short. `CLOCK=6`
+(explicit-exit measured bracket) and `CLOCK=7` (post-loop control with
+loop-spanning `r0..r1`) passed 32/32 untimed cases (`mb039bracket67`, `dr=44..84`
+ticks), 32/32 extra-FMA faults (`mb039fault67`), and 8/8 owner-local
+`clock_twin.bracket_audit` checks against same-session `CLOCK=0` (`GUARD=1`) in
+`mb039qualify01` (0 VGPR renames in 8/8 loop blocks; [evidence](docs/findings/rdna3-behavior/INCREMENTS.md#mb-039-clocked-twin--owner-local-bracket-audit--untimed-qualification-2026-11-02)). Next: extend clocked twins to MB-036/037/035.
+**2026-11-02 timing environment (docs, rules, scripts; nothing run as root):** no HIP.
+Timed microbenchmarks run only inside the user-run quiet run (`scripts/gpu_quiet_run.py`): it
+closes network apps (browsers stay), detaches the desktop, keeps ≤120 s of work, and a
+watchdog restores everything. Clock profiles: `standard`, the `standard-od` control, and
+`sclk6`/`mclk6`/`both6` at ≤+6%, applied per step or via `scripts/clock/<profile>.sh`. The
+optional passwordless helper is `scripts/install_gpu_clock_helper.sh`, the user's action. Rules
+([GPU_CLOCKS](.rules/GPU_CLOCKS.md)): ≥10 runs per case and a [clocked twin](docs/plans/CYCLE_COUNTER_INSTRUMENTATION.md).
+OverDrive is off, so only `standard` can run; battery orchestrator is `scripts/run_quiet_battery.sh` (`scripts/run_quiet_battery.py`): plans, calibrates and runs 10 quiet runs per unit. Next: user runs battery.
+**2026-11-02 representation correction:** LLVM assembly hashes identify the
+driver-reported listing, not a captured uploaded shader. MB-047 has symbolic
+branches with zero encoded offsets; Mesa separately uploads relocated code.
+Do not claim exact executed bytes from those hashes. Next: establish whether
+supported capture of the uploaded binary is available. [Evidence](docs/findings/rdna3-behavior/INCREMENTS.md#correction--reported-llvm-assembly-versus-uploaded-code-2026-11-02).
+**2026-11-02 MB-047:** Branch/select pilot passed 30/30 outputs; ten
+alternating-predicate tail faults were caught. A pilot-informed block census
+passes 24/30 and refuses six LLVM branch layouts with multiple backward edges;
+the single-block work gate cannot establish the multi-block paths. Timing is
+blocked. Next: control-flow-aware loop/path audit and fresh qualification.
+[Evidence](docs/findings/rdna3-behavior/INCREMENTS.md#mb-047--predicate-observable-branchselect-pilot-2026-11-02).
 
-Updated **2026-09-07**. Branch `main`, reviewed head `d6a1de3`; changes remain
-uncommitted. Start with [currentResearch](docs/currentResearch.md).
+**2026-11-02 MB-046:** Fixed-allocation cross-lane LDS sweep passes 35/35
+output/work cases and reports 16 KiB in each; all five stride-1 partial-tail
+wrong-address controls fail as intended. Compared with MB-045, code changes
+and entry work increase. All 35 NIR dumps preserve checked lane addresses,
+barriers and load-to-output dependencies; final-ISA dataflow remains open.
+No timing or bank mapping is established. [Evidence](docs/findings/rdna3-behavior/INCREMENTS.md#mb-046--fixed-allocation-cross-lane-lds-control-2026-11-02).
 
-## Current decision
+**2026-11-02 MB-045:** Synchronized nonzero cross-lane LDS exchange passed
+35/35 stride/profile work-loop and exact-output cases. A wrong-neighbor fault
+was caught on all 65 valid outputs in five partial-workgroup tests; this fault
+still passes the instruction-count gate. Timing remains NOT RUN. Next: audit
+address/dataflow and design fixed-allocation controls. [Evidence](docs/findings/rdna3-behavior/INCREMENTS.md#mb-045--synchronized-cross-lane-lds-control-2026-11-02).
 
-One topic: **when does enabling wave32 VOPD improve GPU time, and when do other
-wave-size effects outweigh that benefit?**
+**2026-11-02 MB-044:** Per-lane LDS control passed exact readback and
+loop gates in 70/70 barrier/stride/profile cases; a 65-invocation tail and
+fault controls passed in ten stride-1 cases. Wave32 emits different barrier
+encodings; wave64 results depend on compiler. Changed waits, shared-memory
+ordering and LDS allocation limit interpretation. Timing was not run.
+The old MB-015b barrier-cost claim is **withdrawn**: its barrier-off neighbor
+reads are unsynchronized. [Evidence and correction](docs/findings/rdna3-behavior/INCREMENTS.md#mb-015b-correction--unsynchronized-neighbor-access-2026-11-02).
+Next: synchronized cross-lane control with a nonzero, address-sensitive oracle.
 
-ARM1 uses one frozen production corpus and three profiles:
-A=`stock`, B=`stock-wave32`, C=`stock-wave32-novopd`.
-B/C isolates the VOPD-pass intervention at fixed actual wave size; A/B estimates
-the total wave-preference intervention. Static output does not measure time.
-ARM2 validates a compute workload's inputs/outputs and then times these contrasts.
-A compiler patch is a later, evidence-gated choice.
+**2026-11-02 MB-042:** 12/12 profile/order cases passed eight-exp/80-FMA
+loop and exact-output gates; all 12 extra-step faults failed as expected.
+LLVM wave64 now has an all-close/wait grouped case and all-long/no-wait
+interleaved case, with equal output but 28/24 VGPRs, 1,116/1,036 code bytes
+and changed filler dependencies. [Evidence](docs/findings/rdna3-behavior/INCREMENTS.md#mb-042--post-consumer-marker-for-transuse-spacing).
+Next: reduce or bound these confounders before attributing timing effects.
+The latest preflight fails E3/E4 clock grants and E6 competing GPU clients.
 
-## Latest prompt — agent delegation plans
+**2026-11-02 MB-041:** all 12 compiler/wave/order cases passed eight-exp/80-FMA
+loop and exact-output gates; all 12 extra-step faults were detected. LLVM's
+interleaved case has eight vector instructions and no dependency wait on all
+eight paths; ACO's is close/wait. LLVM's grouped case has a long final path,
+so no same-profile all-close/all-long pair qualifies. [Evidence](docs/findings/rdna3-behavior/INCREMENTS.md#mb-041--longer-same-count-transuse-spacing).
+Next: constrain grouped filler behind the final exp while checking changed
+dataflow and equal FMA counts. Timing remains blocked by E3/E4.
 
-Prepared [three plans and the shared contract](docs/AGENT_RESEARCH_PLANS.md):
-current study C1–C4, ARM1 expansion P1–P3, ARM2 mechanisms M1–M4. Each assignment
-requires a Markdown findings report and tool inventory for later integration or
-skill review. The two deferred routes use a provisional interpretation of the
-request; confirm their scope before activating them if different routes were meant.
+**2026-11-02 MB-040:** grouped/interleaved TransUse source passed 12/12
+compiler/wave/order loop signatures and exact-output checks; all 12 extra-step
+faults were rejected. Static `va_vdst=0` waits were ACO stock 7/8, scheduler
+off 8/8, forced waits 66/65, and LLVM 7/8 at each tested wave size. These are
+encodings, not measured stalls. See [MB-040](docs/findings/rdna3-behavior/INCREMENTS.md#mb-040--same-work-transuse-placement).
+Dataflow review: stock ACO emits interleaved filler before each exp, while LLVM
+leaves four vector instructions in each interval; the grouped final exp has
+eight intervening instructions and no wait in stock ACO/LLVM. The subsequent
+[MB-041](docs/findings/rdna3-behavior/MB-041-DESIGN.md) result is above.
+The resumed goal is active; the microbenchmark-only suite remains the current
+research scope.
 
-I-001 remains the only OPEN increment; no new replay/timing, compiler build,
-source change, commit or skill creation. C1 closes its static record; timing is
-successive work. Source review found join/missing-arm checks, profile ISA CLI,
-timing artifact identity and guarded-execution provenance gaps; concrete owners
-and required validation are in the plans. These are not reproduced GPU failures.
+**User-directed focus, 2026-11-01:** Build the microbenchmark-only battery in [RDNA3_MICROBENCH_SUITE_GOAL](docs/plans/RDNA3_MICROBENCH_SUITE_GOAL.md), with reusable compiler comparisons and stress/remedy controls. The earlier replay plan remains preserved; game captures, replays and corpus studies are outside this goal. The [inventory](docs/findings/rdna3-behavior/MICROBENCH_SUITE_INVENTORY.md) maps existing families and gaps. `mechanisms` enforces `work_loop_gate` over backward-branch loop blocks (expanding repeat markers and splitting VOPD slots) before validation/timing and records it in `compare-backends`. MB-037 (`kernel_fp16_chains.comp`, exact binary16 bound `< 2048`) passed 10/10 normal and 10/10 extra-add fault cases across ACO/novopd/LLVM at wave32/64. MB-038 (`kernel_fma_chains.comp`, addend-accumulated `fma(zw, one, acc)`) passed 5/5 independent slots (`4 x v_dual_fmac_f32` under `stock-wave32@32`) but failed 5/5 serial slots (`2 != 8` FMAs) and the fault gate because `glslangValidator` omits `NoContraction` on `OpExtInst ... Fma` and `nir_opt_algebraic.py:240` factors sequential addend-accumulated `ffma` ops; MB-039 (`kernel_fma_multiplicand.comp`, `fma(acc, one, zw)`) passed 10/10 normal (`8 x v_fma_f32`) and 10/10 extra-FMA fault cases (`10 != 8`). In `vopd_operands` (`--mode bank-probe`), `bank0_blocked` (`v0`) and `bank1_blocked` (`v1`) block all 8 loop VOPD pairs past ACO's commutative swap (`loop_vopd = 0`, `loop_bank_conflict = 11`, identical code to `stock-wave32-novopd@32`), while `bank2_remedy` nudges `step_z` into `v2` (bank 2) and restores all 8 `v_dual_add_f32` loop pairs (`12/12` normal slot/variant pairs qualified and validated, `3/3` `bank1_fault` arms rejected). Timing remains blocked; E3/E4 still fail. Next: audit and qualify a same-work `TransUse` / scheduler placement control in `mechanisms`.
 
-Baseline: 11 pytest tests passed; repository lint clean. Planning documents have
-checked local links. Existing whitespace errors in `mental_notes.txt` are outside
-this edit. GPU readiness and current corpus completeness were not revalidated.
+Updated 2026-10-27. Start at [currentResearch](docs/currentResearch.md). Original pre-rearrangement text is in `docs/attic/2026-10-06/track-a-rework/`; the 2026-10-25 state is in `docs/attic/2026-10-26/pattern-attack-start/`.
 
-## Completed in this consolidation
+**Active goal:** [replay microbenchmark plan](docs/plans/REPLAY_MICROBENCH_GOAL.md), Track A (attack RDNA3/ACO weak spots, then remedies); Track B replays; join last. **Measured weak spots and remedies (2026-10-26/27, [INCREMENTS](docs/findings/rdna3-behavior/INCREMENTS.md)):** (1) MB-022: a second distinct literal blocks a VOPD pair (~2%); hoisting it to an SGPR restores it (DiD 0.988). (2) MB-021: at each wave32 allocation step (144/168/192 VGPRs) ACO leaves the allocator no slack and latency-exposed time doubles; the ACO patch `slack` (give up a wave when <16 VGPRs spare) is 1.86–1.88x faster there and 3–7% at full occupancy, other kernels identical. (3) Worst-title patterns: scalar loads/waits are paid per wave, so wave32 runs them 27–35% slower at full occupancy. (4) MB-023: wave64 reuses `vcc` for lane masks and gets `s_waitcnt_depctr` waits, but they cost nothing measurable (MB-023b without waits shows the same gap). Wave32 runs select-heavy code 28–58% faster at low occupancy from wave64's dependent-chain cost; the `maskvcc` patch is a negative result (up to 23% slower). (5) A3: `nir_opt_licm` never hoists from a top-tested loop body, so invariant descriptor loads reload every pass (11–27% of sampled shaders in four titles); the `licm` patch v2 removes that in 71% (eldenring) and 93% (sottr) of affected shaders; vkd3d titles mostly index the descriptor heap with a loop-varying value. Timed: hoisting saves 0–3%; the real cost is the loop test left in its own block (counted loops are never rotated). The `rotate` patch matches hand rotation: 4–6% at low occupancy, 1–2% at full, 22–27% on a short ALU loop; one open +8% regression (wave32, full). (6) Lead: TransUse `va_vdst` waits (after a transcendental) are on stages with 37.5% of AC6's recorded commands; MB-024: ACO is not hazard-aware (fills few trans→use gaps even with independent work); filled gaps save 3–6% on latency-bound transcendental loops, nothing at full occupancy.
+**Open increment (2026-10-27, logs in `data/sessions/microbench/20261026-210627_microbench_pattern-attack-explore/logs/`):** A5.1 aborted at the bite gate (`stock-rotate` changes 0.06% of Elden Ring stages; slack 9.7%, licm 8.3% passed); A5.2 aborted at the stock-wave32 bite (96.6% vs 99%); A5.3 (default policy) ACCEPTED: slack is not a worst-title pattern (Cyberpunk 25.5% vs Elden Ring 11.5%, AC6 9.5%) and barely moves ACO latency; licm lowers it 0.4–1.6% on 1–12% of stages. A5.4 (forced wave32) aborted: wave32 slack touches 0.1% of Elden Ring; A5.5 (licm under forced wave32) ACCEPTED, same as default policy. MB-025 (vkd3d heap index): cheap while descriptors stay cached, 1.4–2.2× a fixed index past the scalar cache; pipelining recovers 7–21% at low occupancy, costs 7–9% at full. Queue empty. MB-024/MB-024b timed (session `20261027-105823_microbench_mechanisms-transuse`). Session `20261025-182359_microbench_mechanisms`'s truncated registry was rebuilt (user decision: 20,998 files re-registered as weak). Variant drivers: `scripts/build_mesa_aco_variant.sh <name>` with `scripts/aco-patches/<name>/`; profiles `stock[-wave32]-{slack,licm,rotate}`, `stock-maskvcc`. Track B join owner: `src/analysis/weakspot_join.py`. Nothing committed.
+**Result use (since 2026-10-05):** every run is a result; it is used only after cross-checks recorded with `tcc experiment review`, and never past a failed bite/null/join/sweep gate. See [WORKFLOW](.rules/WORKFLOW.md).
 
-- Preserved all 38 original docs files, including proposal v5, under
-  [2026-09-07](docs/attic/2026-09-07/), with SHA-256/size/path manifest.
-  Six operational snapshots preserve the previous root/config state.
-- Replaced the active research layer with nine documents: two arms, premise,
-  methodology, metrics, glossary, bibliography, corpusToResearch and currentResearch.
-- Added a tenth on 2026-09-07 during the cross-check: [WORKFLOW](docs/WORKFLOW.md),
-  which owns procedure (one open increment, six phases, the increment log).
-- Checked central claims against AMD manuals, pinned Mesa/LLVM source, paper
-  sections/abstracts, bibliographic records and recorded CSVs. The
-  [audit](docs/attic/2026-09-07/RESEARCH_AUDIT.md) states each verification limit.
-- Narrowed the existing E2.2 definition to three profiles, removing an arbitrary
-  80% VOPD-prevalence prediction and separating static from runtime conclusions.
-- Updated root navigation and the research queue. No GPU experiment, compiler
-  rebuild or application-code change was made during this consolidation.
-
-## Evidence that is usable now
-
-The recorded exploratory E2.6 run `data/results/E2.6/20260902-215918/` has
-410 ACO executables and 110 LLVM executables, with **26.83% joined coverage**.
-Exactly 150 vertex and 150 fragment executables are missing under LLVM.
-The A/A null records 410 unchanged rows and the code-size positive control differs
-on all 110 joined rows. All emitted rows in both CSVs are wave64. Four compute
-executables exist in this snapshot, but they are not yet validated timing cases.
-
-This establishes a coverage problem, not a whole-game backend winner. Historical
-300-stage Sol Cesto totals used different input and are not confirmatory evidence.
-The current inventory showed five corpus metadata directories; old completeness
-claims for 18 games were not revalidated.
-
-## Corrections future work must retain
-
-- RDNA3 retains hardware dependency handling. `S_DELAY_ALU` is an optional timing
-  hint; its count is not stalled cycles or a fixed instruction cost.
-- RADV selects subgroup size before backend compilation. Wave32 flags are
-  preferences subject to application, stage and workgroup constraints.
-- `max_waves` is wave32-equivalent capacity in the pinned RADV; divide by
-  `subgroup_size/32` for physical waves. ACO inverse throughput is already
-  wave64-normalized and remains a model, not game time.
-- ACO VOPD runs after RA; LLVM 18.1.3 also uses post-RA pairing. `nosched`
-  disables VOPD as well as the other schedulers and cannot isolate its window.
-- The adjacent-pair analyzer has legality/coverage limitations and is not a
-  proven lower bound. Bank-only opportunity and runtime benefit need validation.
-
-## Built versus still needed
-
-| Component | Current interpretation |
+| Completed investigation | Reviewed status |
 |---|---|
-| Experiment registry, runner, profile/null/coverage checks | Exists; E2.6 demonstrates a run and its failed coverage gate |
-| Static replay and ISA/statistics tools | Exists; metric meanings and cross-backend missing values need the documented care |
-| Compute timing harness | Exists; synthesized resources, batch timing and default trimming require explicit validation |
-| Authored compute experiment with output oracle | Not implemented as a complete path; build only if existing compute candidates fail prerequisites |
-| Graphics timing harness, allocator patch, isolated delay-hint intervention | Deferred; not prerequisites for the static pilot |
+| P1 static | 410 emitted executable identities; 3,513 VOPD in 328. Corrected raw totals accepted |
+| P1 timing | Historical arithmetic reproduces; A/A invalid, clocks uncontrolled, provenance incomplete. Runtime conclusion withdrawn |
+| P2 hints | Source mechanism and descriptive encodings useful; five live programs separated from 60 mixed archive records |
+| P3 LLVM | 110/410 emitted coverage; capability/filter confound supported, residual per-pipeline attribution qualified |
+| BK-002 canary qualification | Exact outputs on 2 cases × 2 profiles, 3 negative controls detected per profile, actual wave 32, VOPD 1 → 0; clock pin refused, timing NOT RUN |
+| BK-003 compiled case | Legal pair `v_dual_add_f32 v5,v5,v7 :: v4,v4,v6` formed in B, two VOP2 in C, no other final-code difference |
+| MB-001 `fp32_vopd` instrument | Independent copy implemented and output-qualified: 10 dispatches, 18 bit-exact readbacks under two oracles, wave 32, 4 controls rejected per arm, pair 1 → 0. Timing NOT RUN, clock pin still refused |
+| MB-003 Track A rearrangement | Commit→exploratory rule replaced by definition hashing + cross-check review; 4 wave32 ablation profiles audited on Sol Cesto (46.8% / 80.0% / 98.8% / 100%); model revision 2 adds BH-004–006 (documentary); A1.2/A1.3 drafted, not run; session-id collision bug fixed |
+| MB-002 clock-control environment gate | `core/gpuenv.py` + `tcc gpu env` + `scripts/install_gpuclock_grant.sh`; 8 gates enforced at the timing entry point. Machine currently NOT READY (E3 grant, E4 udev, E6 eight GPU clients) |
 
-Passing repository tests is not a certification of all scientific instruments.
-Validation results for this edit are in
-[validation.json](docs/attic/2026-09-07/validation.json).
+[Review and tool decisions](docs/findings/review-2026-09-08/FINDINGS.md) · [RDNA3 architecture audit](docs/rdna3-architeture/README.md) · [Behavioral model, revision 1](docs/findings/rdna3-behavior/MODEL.md) · [Shared rules](.rules/README.md) · [Metrics](.rules/METRICS.md).
 
-## How to work
+**Instrument status (2026-09-08):** `tcc bench canary` (`build`, `compile`, `validate`, `qualify`, `time`) and `core/gpuclock.py` are integrated, CPU-tested (55 tests) and GPU-exercised for build, compile and validate modes in session `20260908-181115_canary_bk002-qualification` (closed). The C++ runner checks every `VkResult`, selects the device by vendor/device id, bounds each fence wait, poisons output before every dispatch, validates every readback bit-exactly against an integer closed form, and records executable statistics and IR. Timing mode is code-gated on a matching qualification summary, an independent ≥20-block A/A calibration, and a held/pinned/verified/restored clock; none of that has run because `power_dpm_force_performance_level` is not writable for this user. [BK-002-AUDIT.json](docs/findings/rdna3-behavior/BK-002-AUDIT.json) rechecks the retained bytes offline.
 
-One open increment at a time, six phases, recorded in
-[WORKFLOW](docs/WORKFLOW.md). Pick from [corpusToResearch](docs/corpusToResearch.md)
-only at phase 1; while an increment is open that backlog is closed for selection.
-The current increment is **I-001** on that file's board.
+**Corpus inputs (2026-09-08, user request):** four extensively played titles are collected, sha256/`--deep` verified and merged — `onimusha` (vkd3d, 27,874 graphics + 847 compute), `007firstlight` (vkd3d, 37,188 + 1,168), `armoredcore6` (vkd3d, 3,197 + 68 + 1 raytracing, **from a couple of minutes of play; re-collect after more**) and `sottr` (native Vulkan/glslang, 72,344 + 1,060, **precache/whitelist only, 0 run_recorded** — unusable as local-compile evidence). Archive: 22 titles, 30.73 GB. Input availability only; corpus-wide replay stays gated, nothing was replayed or timed against them. See [ARM1 corpus](docs/ARM1_CORPUS.md).
 
-## Next action
+**MB-001 (2026-09-09):** `src/microbench/fp32_vopd/` is implemented and **output-qualified on the device** — its own shader, two independent oracles (C++ in-process and Python over the retained `.output.bin`), Vulkan runner, gates, 90 CPU regressions and `tcc microbench fp32-vopd` (`build`/`compile`/`validate`/`qualify`/`pilot`/`calibrate`/`time`). Session `20260909-112825_microbench_fp32-vopd-build`, build `data/microbench/fp32_vopd/build/1f96babd48b95a1fd804/`: 10 dispatches, 18 readbacks bit-exact under both oracles, wave 32 in every record, all four negative controls rejected per arm, and `v_dual_add_f32 v5, v5, v7 :: v_dual_add_f32 v4, v4, v6` present under `stock-wave32` and absent under `stock-wave32-novopd`. `kernel.spv` hashes identically to the canary's, so this is the same specimen rather than a similar one, and it reproduces BK-002's pair through independently written code. **No duration was recorded:** the pilot, an uncalibrated B/C, a stale-orchestration qualification and a short block count were each exercised and each refused. Nothing was propagated to `benchmark/canary.py`; artifacts live under `data/microbench/fp32_vopd/`, not inside `src/`, because the lint's CONTEXT.md rule forbids program-created directories there. See [MB-001](docs/findings/rdna3-behavior/INCREMENTS.md) and [microbench](src/microbench/CONTEXT.md).
 
-```bash
-rtk proxy ./build/venv/bin/tcc experiment show E2.2
-```
+**MB-002 (2026-09-09) — clock control is now a gate, not a permission check.** Reading the machine showed gate 4 was only part of the problem: **13 processes held a `/dev/dri` node** (steam, librewolf, Discord, VS Code, a Proton `explorer.exe`, plus the compositor), and a pinned clock does not partition the device. The previously printed grant also targeted a sysfs file recreated at boot, so without a udev rule it would silently lapse. New owner `core/gpuenv.py` (`tcc gpu env --check | --prove`) enforces eight gates — device, `auto` baseline, write grant, grant persistence, free lease, no avoidable GPU client, idle, thermal headroom — and `prove_control()` samples that the pin **holds** across a dwell rather than was accepted once. `fp32_vopd`'s timing path runs the preflight itself and refuses on failure with no override; `experiment.json`'s `environment_preflight` cannot be switched off. 25 CPU regressions, `.rules/METHODOLOGY.md` and the `bench-deterministic` skill updated. Current reading: **NOT READY** — E3, E4, E6 fail; E1/E2/E5/E7/E8 pass. `benchmark/canary.py` deliberately untouched (changing it would invalidate BK-002). See [MB-002](docs/findings/rdna3-behavior/INCREMENTS.md).
 
-Delegate [C1](docs/plans/CURRENT_STUDY.md) with the shared contract. The command
-currently shows an uncommitted definition and no registered E2.2 runs.
-Review/freeze the definition before a confirmatory run. The next measurement is
-`./build/venv/bin/tcc experiment run E2.2 --session-game solcesto`; uncommitted
-runs remain exploratory. Do not bypass failed checks. Then select one checkable
-compute case before interpreting M3 timing. The protocol and decision criteria
-are in [METHODOLOGY](docs/METHODOLOGY.md) and [ARM2](docs/ARM2_COMPILER.md).
+**Two user actions unblock all timing, in this order, and neither is an agent's to take:** (1) review and run `sudo bash scripts/install_gpuclock_grant.sh` (has `--dry-run` and `--revoke`; it selects an existing DPM level and does not touch voltage, power limits or thermal protection); (2) close the avoidable GPU clients. Then `tcc gpu env --check` should say READY.
 
-## Navigation and deferred work
+**Built versus validated:** Python slot identity, hash parsing/reloads, instruction counting, driver-environment recording and clock control are code with CPU tests. Output validation and the B/C compiler-effect control are GPU-validated on the BK-001 specimen. Timing resolution, overhead, A/A equivalence and any B/C ratio are **not validated**. Historical campaign completion does not authorize another parallel campaign; all other routes remain in the backlog.
 
-[ARM1](docs/ARM1_CORPUS.md) · [ARM2](docs/ARM2_COMPILER.md) ·
-[PREMISE](docs/PREMISE.md) · [METHODOLOGY](docs/METHODOLOGY.md) ·
-[METRICS](docs/METRICS.md) · [WORKFLOW](docs/WORKFLOW.md) ·
-[GLOSSARY](docs/GLOSSARY.md) ·
-[BIBLIOGRAPHY](docs/BIBLIOGRAPHY.md) · [corpusToResearch](docs/corpusToResearch.md).
+**User decisions (2026-10-06):** result-use rule kept as written; A1.2 widened to five titles (adds 007firstlight); building every merged corpus approved for A1.1. **MB-004 (2026-10-06):** replay coverage fixed with a patched replayer (`fossilize-replay-tcc`): Sol Cesto 211 → 1,655 graphics pipelines, 410 → 2,619 executables, the shared 410 identical. **A1.3 recorded and ACCEPTED.** A1.2 and A1.1 **finished** (all gates passed, r6siege crashed) but are **REJECTED** by a coverage cross-check: replay coverage per title runs 0%–100% (remnant2 100%, solcesto 88%; mechabellum 0.2%, onimusha/007 3%, cs2 11%, r6siege 0%). Remaining causes: SPIR-V newer than the recorded apiVersion; graphics pipelines filtered by an unrecorded feature in vkd3d titles; a RADV SPIR-V parser abort killing the replay. Earlier Sol Cesto results describe a 15.7% subset. Run logs moved to ignored `data/run-logs/`. **Open decision:** `data/results/` is versioned and now holds 3.7 GB (A1.1 3.2 GB, A1.2 448 MB).
+**Coverage (2026-10-07):** patches 0002–0005 (API version/FSR, restarted children, stats append, mesh/task) plus a 300 s per-pipeline timeout and 15 threads; final A1.1 running (session `20261007-120554`). The gate now divides by **device-eligible** pipelines (`shader_extractor/fozgraph.py`): pipelines whose libraries are absent from the database or that need a D24 depth format RDNA3 lacks cannot be built here by anyone. Raw coverage stays recorded. Eligible coverage, first 9 titles: 99.0–100% (cs2 52.5% raw → 99.7%, kh3 78.1% → 99.0%). `tcc experiment coverage` recomputes it read-only for runs recorded before the change; their manifests keep the raw gate. **Provenance bug found by the same check:** `collect.classify` called Steam's download inside `steamapprun_*/` run-recorded (no local recording contains a D24 pipeline; the downloads hold 193k in re6). Fixed; `tcc corpus reindex` runs after A1.1 ends, then ARM1_CORPUS and the llvm-coverage provenance table get re-derived numbers. Parsing hot paths vectorized by measurement (stats loader 3.5x, sweep no longer reloads its output); pandas `.str` is slower than plain Python without pyarrow, so string parsing uses regex/comprehensions.
+**A1.1 final census (2026-10-08):** the 10-07 run replayed all 22 titles, then the machine shut down at 21:41 while it wrote summaries (manifest unfinished, so rejected as `run did not finish`). Post hoc, every title is ≥96.9% device-eligible (solcesto 96.9%, mechabellum 98.4%, peak 98.8%, kh3 99.0%, all others ≥99.3%). Provenance reindexed (19 corpora) and cyberpunk2077/mechabellum/remnant2 rebuilt from the current archive (remnant2 13,126 → 43,595 pipelines). A fresh A1.1 under the eligible gate is running: PID 165286, session `20261008-231356_corpus_experiment-a1-1`, log `data/run-logs/A1.1-20261008-231356.log`. **Open user decision:** accept or reverse the eligible-denominator gate.
+**2026-10-09:** the 10-08 A1.1 died at cs2 when the machine rebooted (08:34). Replayer rebuilt with 0001–0006, `tcc corpus remap-check --game cs2` passed 78/78 on the installed binary, `replay_remap_d24 = true`, runs are now resumable (`--resume`). A1.1 relaunched with the remap: PID 141364, session `20261009-090625_corpus_experiment-a1-1`, log `data/run-logs/A1.1-20261009-090625.log`.
+**Uplift dissection (2026-10-10):** [ledger](docs/findings/uplift-dissection/LEDGER.md) UD-001..006. Coarse counters and FP32 share do not separate low-uplift sottr from cyberpunk2077; wave32 pairing (UD1, 22 titles) does not either (sottr pairs more). What differs: sottr and peak pixel shaders are large, latency-bound in ACO's model, and use 3–17× more buffer/global loads with more integer address math (H-UD6a). Graded labels need a manual read of TechPowerUp/TechSpot/PCGH (403 to automation). Data lifecycle: `tcc data plan|apply` (skill data-lifecycle) archived 7 superseded runs to /mnt/SataSSD/tcc-archive, 42 GB free locally.
+**Corpus refresh (2026-10-24):** the user's new play sessions were collected (wukong with HDR: graphics 28,131→57,014 and compute 24,966→50,455 pipelines; cyberpunk2077 graphics 23,541→29,899, RT 228→307; also 007firstlight, armoredcore6, mechabellum, onimusha). Those six corpora were rebuilt (`tcc corpus build --force`). The previous corpus.foz/corpus.json are kept in `data/archive/corpus-before-2026-10-24/` so earlier runs (census A1.1, UD1, isa_structure n1000) stay reproducible. Analyses made before this date used the old corpora.
+**New title (2026-10-24):** Resident Evil Requiem (appid 3764200, RE Engine/vkd3d) had a live cache but no `config/games/` profile, so `tcc collect` never saw it -- collect only walks profiles. Added `config/games/re-requiem.toml`; collected 78.7 MB (sha256-verified, CURRENT) and built its corpus: 21,770 graphics pipelines. Deadlock (appid 1422450, Source 2 on Proton, api inferred dxvk) was added the same way: 1.92 GB collected (CURRENT), corpus 622,403 graphics pipelines -- about 10x wukong, so budget it before any full census. Still without a profile: five installed games with under 10 MB of cache each.
+**Step 1 + step 2 (2026-10-25, user goal):** **A1.2 re-run ACCEPTED** (run `20261025-023843`, coverage ≥96.8%, join 100%). Default A is 97.9–100% wave64 in all five titles. Forced wave32 (B) pairs on 87–98% of stages (D/V 0.16–0.32). B costs +25–43% VGPRs and halves lane capacity (×0.50–0.62); B/C saves 5–13% instructions in ACO's model ([MB-005](docs/findings/rdna3-behavior/INCREMENTS.md)). **Timing without the grant:** `--mode explore` reads each ~100 ms repetition against sysfs clock/activity/power telemetry, with an A/A twin and null controls; run x1 is recorded as [MB-006](docs/findings/rdna3-behavior/INCREMENTS.md). At low occupancy each loop instruction costs exactly 1 cycle: VOPD −4%, and stock ACO's in-loop `s_waitcnt` +4%. At full occupancy VOPD does nothing and wave64 takes 33% fewer cycles. The specimen is loop-control bound, so the next specimen is an unroll/ILP ladder. Plan: [TIMING_TELEMETRY_PLAN](docs/plans/TIMING_TELEMETRY_PLAN.md). Counters (patched RADV, `scripts/build_mesa_perf.sh`) no longer crash, but the SQ counters read 0 on gfx1101: unusable. **Ladder ([MB-007](docs/findings/rdna3-behavior/INCREMENTS.md)):** with the loop body unrolled 32× and buffers in VRAM, VOPD saves 1.77–1.88× in cycles and 1.6–1.7× in energy when VALU-bound (ACO's model: 1.99). Time shows only 1.5× because the firmware clocks the slower code 20% higher. Default wave64 equals wave32+VOPD. No cache-hit counter passes its known-answer test. Host-RAM buffer placement confounded x1/x2 at full occupancy; use `--memory vram`. **Cache hierarchy from time ([MB-008](docs/findings/rdna3-behavior/INCREMENTS.md)):** a dependent-load working-set sweep steps exactly at 64 KB, 512 KB, 8 MB and 128 MB (L0, GL1, L2, MALL, VRAM; about 197, 275, 400, 638 and 830 cycles per iteration). gpu_metrics UMC activity is 0% until the working set leaves the 64 MB MALL, then 7–74%: a validated root-free DRAM-miss signal. Static census: 39–84% of A1.2 stages are VALU-dense. **Opcode ladder ([MB-009](docs/findings/rdna3-behavior/INCREMENTS.md)):** wave64 (the default) equals wave32+VOPD on add and beats it by 6–26% in cycles on FMA, mul+add and integer. Transcendentals reverse it (wave64 6–21% slower). The UMC-derived on-chip hit rate matches the capacity model (128 MB: 56%/54% vs 50%). **[MB-010](docs/findings/rdna3-behavior/INCREMENTS.md):** L0/L1/L2 hit-ratio counters are VALID. MB-007's verdict is withdrawn: it was confounded by inter-dispatch cache invalidation. The whole-run ledger (`--mode report`) sums engine-active cycles, DRAM bytes, on-chip hit share and energy for any run. Census: transcendentals are 3–8% of VALU in dense code in all 22 titles, so forced wave32 should not beat the default except possibly slaythespire2. Next: replay chosen real pipelines under A/B. **AC6 end to end ([MB-011](docs/findings/rdna3-behavior/INCREMENTS.md)):** A1.2 and A1.3 on armoredcore6 ACCEPTED (99.9% coverage). AC6's own dense mix timed: default wave64 is 36–38% fewer cycles than forced wave32, and ACO's model predicted 0.639, so it is calibrated. Static B/A ×1.353 on AC6 then predicts forced wave32 costs about 26%. VOPD is the smallest lever; the scheduler matters more. **[MB-012](docs/findings/rdna3-behavior/INCREMENTS.md):** AC6 mix with memory traffic. Whole-run on-chip share: ≥99.8% (1 MB), ≥99.6% (16 MB, L2 hit 25%), 50% (256 MB, 11.6 TB from DRAM). Default wave64 wins at L2 and DRAM (−7 to −15% time; ~20% less DRAM), loses 2–4% at Infinity-Cache latency. `force-waitcnt` and the unscheduled build flip from +3–11% (L2) to −5–11% (Infinity Cache). **Incident:** two gfx ring resets from an oversized sizing batch (06:06/06:07). Fixed: the reset guard reads the journal, and sizing probes one dispatch. **AC6 compute pipelines:** all 132 are extracted to SPIR-V and manifests (`src/microbench/gamecompute/extract.py`, spirv-val clean). No executor was built: extraction only. Real AC6 numbers come from the game itself: `tcc bench run` now records sysfs telemetry for the whole session (`bench/telemetry_ledger.*.json`: engine-active cycles, DRAM traffic, energy, per second and in total). It needs a repeatable AC6 scene played under each profile. **Options B and C set up ([runbook](docs/plans/CAPTURE_RUNBOOK.md), 2026-10-25):**
+- RGP capture on the mark hotkey Ctrl+Shift+F9;
+- GFXReconstruct capture on F10, with `tcc capture replay|compare`;
+- both verified inside Steam's container with `vkcube`.
 
-The old implementation/human task lists remain in
-[the TODO snapshot](docs/attic/2026-09-07/operational-snapshots/TODO.md).
-Recheck installation, download and Steam configuration status only when needed.
-Do not act on historical deletion suggestions or claim the old environment is current.
+Game launches now use the telemetry driver (identical code on all of AC6), because the stock driver cannot load in the container. Pending: AC6's Steam launch options must include `bin/tcc-launch.sh %command%`. **Combo mode (`--capture combo`):** one Ctrl+Shift+F9 press gives a 200-frame replayable recording plus 4 RGP captures (every 40 frames), linked by frame. Replays capture the same frames under any profile. Verified on vkcube in the container. **AC6 combo session `20261025-164014` (3 scenes: garage menu + 2 training):** after GFXR patches 0002/0003 and a capture-matching replay env (perf ICD + `MESA_VK_TRACE=rgp`), every scene replays all 200 frames with RGP of frames 41/81/121/161 under stock and stock-wave32. Training scenes are near bit-exact (±1 on one pixel); the menu's particles vary run to run, so it is unfit for pixel comparison. One sdma0 ring reset (17:09:54) ended the desktop session; the reruns were clean ([runbook](docs/plans/CAPTURE_RUNBOOK.md)).
+**Uplift dissection, reference comparison (2026-10-10, UD-013..015):** the user's frame is RX 7900 XTX vs RX 6950 XT (AMD's 1.7× claim vs reality). Three launch reviews: best corpus title **cyberpunk2077** (1.106 of mean, all three agree), lowest **eldenring 0.908, sottr 0.935, guardians-galaxy 0.946**. New `analysis.isa_structure` (1,000 pipelines × 22 titles): cyberpunk's compute has about half the scalar loads and fewer waits, with denser VALU dependency chains; its pixel shaders have no export waits and half the load-to-use distance. Held-out control and metro-ee agree; the independent 7800 XT labels do not. Purchase list of five engine-matched high/low pairs in LEDGER UD-015. UD-017: GameGPU (158 games, 7900 XTX vs 6950 XT) confirms eldenring and cs2 low, but the UD-014 score does **not** predict held-out titles (ρ −0.18, n=7; cs2 is the counterexample). The purchases are the real test. **Closed 2026-10-10 with [the summary and spreadsheet](docs/findings/uplift-dissection/RX7900XTX_UPLIFT_SUMMARY.md).**
+**Uplift dissection, graded (2026-10-10, later):** UD-001 comparator corrected: the same-CU RDNA2 card is the **RX 6800** (the RX 6800 XT has 72 CUs). Grade-A labels come from three TechPowerUp reviews (read via Wayback or their CDN; values in `data/analysis/uplift/`, test-retest ρ 0.85) and Phoronix Linux/RADV charts (`scripts/phoronix_uplift_labels.py`). Low: cs2 on Windows/DX11 (near average on Linux/Vulkan) and guardians-galaxy; high: cyberpunk2077; mid: eldenring, remnant2, wukong, sottr. Labels fall with frame rate (ρ −0.36..−0.49, UD-008). **No static code feature separates low from high; H-UD6a not supported** (UD-007 check, UD-009 guardians-galaxy is RT-dominated at compile time with unremarkable raster code, UD-010 wave32 refuted). Synthesis: review-level uplift is dominated by non-shader effects; measuring RDNA3 effects on our own bench beats inferring them from Windows reviews.
+**Fast batch (2026-10-10):** 22-title iteration batch in **46.6 min** (run `A1.1/20261010-123950`, all gates pass) vs ~10 h census, via per-replay RADV shader cache (stat-identical), iteration sets (every distinct executable, budgeted at 35k core-s), single-process cs2 and cheapest-title gates. Guide: [docs/REPLAY_PIPELINE.md](docs/REPLAY_PIPELINE.md). Next: uplift dissection ledger, [docs/findings/uplift-dissection/LEDGER.md](docs/findings/uplift-dissection/LEDGER.md).
+**Coverage goal closed (2026-10-09):** user accepted the documented ceilings for cs2 (raw 72.7%, eligible 99.7%) and peak (raw 84.7%, eligible 98.8%); every other title ≥95.6% raw. Report raw and eligible together for those two.
+**A1.1 census DONE (2026-10-09 19:09, run `20261009-120625`, RECORDED, every gate passed):** raw coverage ≥95.6% in 20 of 22 titles (re6 99.4, sottr 98.4, kh3 95.8, helldivers2 98.4 thanks to the D24 remap); cs2 72.7% and peak 84.7% are data-bounded (REPLAY_COVERAGE §7); eligible 96.8–100% everywhere. Replayer now 0001–0007 (`a1061f01`, both checks pass); 007firstlight re-run alone on it (run `20261009-221213`): raw 100.0%.
+**Progress + dispatch (2026-10-09):** `tcc experiment progress` (bars, rate, ETA, busy children, compile efficiency) with a detached 10-min logger. A1.1 at 14/22: every title compile-bound (84–98% efficiency) except **cs2, 34% — ~190 of its 292 min are dispatch waste**; the dispatch rewrite targets graphics-pipeline-library titles only (plan in REPLAY_COVERAGE §6b). Raw so far: cs2 72.7%, kh3 95.8%, helldivers2 98.4%, all others ≥97%.
+**Patch 0007 (2026-10-09):** a child dying before its first progress report made the master drop its whole range (007: −2.1% in the running census). Retry-same-range patch verified (kill test 2,741 → 5,367 rows, identical stats); installed only after the running A1.1 finishes.
+**Replay knowledge base (2026-10-09):** [docs/REPLAY_COVERAGE.md](docs/REPLAY_COVERAGE.md) — every replay failure and fix, per-title raw/eligible table, ceilings, rejected options. Patch 0006 (D24→D32 remap) proven code-identical on 78/78 cs2 twins; install after the running A1.1, then `replay_remap_d24 = true`. User direction 2026-10-08: keep pushing **raw** coverage toward 90%; not a rush. Projected raw ceilings with the remap: all titles ≥95% except cs2 (≈73%, 15 missing fragment-output libraries) and peak (≈86%, NVIDIA-only modules).
+**Superseded next action:** fix replay coverage first. `fossilize-replay` enables only one recorded application's device features, so in multi-application databases (21 of 22 corpora) it silently drops most pipelines: Sol Cesto replays 211 of 1,820. Then the A1.3 pilot (≈1 min), A1.2 (≈0.7 h), A1.1 (≈9 h at 4 threads, ≈2–3 h at 16). Cross-check each run with `tcc experiment review` before using it. **API (2026-10-06):** every title now has an `api` value; the user's statements are recorded beside the shader evidence, and kh3/mechabellum are set to dxvk where the evidence disagreed with "DX12". Track B stays parked: it needs the user to run `sudo bash scripts/install_gpuclock_grant.sh` and close the GPU clients; `fp32_vopd` is re-qualified as `qual3` and ready.
+
+**Corpus (2026-10-06):** four stale titles re-collected and deep-verified; armoredcore6 now 8,828 graphics (8,640 run_recorded), 139 compute, 12 raytracing; sottr 81,430 graphics; onimusha 875 compute. Archive 22 titles, 31.47 GB, all current; **all 22 merged corpora built** (27 GB; disk now 70 GB free, 92%).
+
+**Coursework review (2026-09-09):** ATV2 v5 restores the user's original primary motivation: investigate the contrast between AMD's RDNA3 launch expectations and independent Hardware Unboxed/GamersNexus reviews. Open-compiler analysis is the investigative route; VOPD is one first case. Accuracy and concise summaries retained. [Review and checks](docs/findings/atv2-review-2026-09-09/REVIEW.md). Next coursework action: user reviews v5 before submission; research timing status is unchanged.
+
+**Mental-notes review (2026-09-09, MN-001):** [findings and study path](docs/findings/mental-notes-2026-09-09/FINDINGS.md) review all six notes sources; bibliography R15 updated, R20–R24 added. The first proposed independent context is `src/microbench/fp32_vopd/`, with intentional duplication of benchmark-specific code and colocated tests/artifacts, recorded in `.rules/PROJECT.md`. MN-001 itself was design only; the implementation followed the same day and is recorded separately as MB-001 below. The CPU re-audit of retained BK-002 records passes (10 records, 16 dispatches, 18 readbacks, zero timed dispatches); it does not qualify a new copy. Cache algorithms remain gated follow-ups.
+
+**ATV3 coursework (2026-09-17):** the directed-study answers are prepared in Portuguese using the supplied lecture slides and article. [PDF](docs/faculdade/atv3/ATV3_v1.pdf) and editable LaTeX: exactly three pages including cover, explicit AI-use declaration, and source references. The paper’s applied nature is a justified interpretation, not an explicit author classification. Build/page/layout checks are in `ATV3_v1.validation.json`. Next coursework action: the user reviews the answers before submission. GPU/research state above is unchanged.
+
+**AA02 coursework (2026-09-24):** methodology characterization of Zhang et al. (PPoPP 2017) and Shobaki et al. (CGO 2024), both read from full text, plus the proposed four-phase methodology (review/documentary → static characterization → controlled B/C experiment → integrated analysis) in Portuguese. [PDF v2](docs/faculdade/atv4/ATV4_v2.pdf), 5 pages, condensed at the user's request (no status paragraph, no separate procedures field; v1 kept); AI-use declared; checks in `ATV4_v2.validation.json`. Next coursework action: the user reviews it before submitting. GPU/research state above is unchanged.
+
+**AA03 coursework (2026-10-08):** Resumo (250 words) and Introdução (≈1.6 pages) in Portuguese, abnTeX2 article model with cover and SBC-style identification, derived from pre-project v5 with the `docs/PREMISE.md` corrections applied and the AA02 methodology. [PDF](docs/faculdade/atv7/ATV7_v1.pdf), checks in `ATV7_v1.validation.json`. Next coursework action: the user reviews it before submission and brings the printed copy. Research state above is unchanged.

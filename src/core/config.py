@@ -58,6 +58,8 @@ class Paths:
     tools_dir: Path
     steam_root: Path
     wrapper: Path
+    # Where `experiment.lifecycle` moves archived runs (another drive; 2026-10-10).
+    archive_dir: Path = Path("/mnt/SataSSD/tcc-archive")
 
 
 @dataclass
@@ -65,6 +67,11 @@ class Defaults:
     gpu_arch: str
     replay_threads: int
     replay_timeout_s: int
+    replay_remap_d24: bool = False
+    replay_shader_cache: bool = False
+    replay_module_cache_mb: int = 0
+    replay_single_process_games: tuple[str, ...] = ()
+    min_free_disk_gb: int = 20
 
 
 @dataclass
@@ -84,11 +91,17 @@ def load_tcc_config() -> TccConfig:
             tools_dir=_resolve_repo_path(p.get("tools_dir", "tools")),
             steam_root=Path(p.get("steam_root", "~/.local/share/Steam")).expanduser(),
             wrapper=_resolve_repo_path(p.get("wrapper", "bin/tcc-launch.sh")),
+            archive_dir=Path(p.get("archive_dir", "/mnt/SataSSD/tcc-archive")).expanduser(),
         ),
         defaults=Defaults(
             gpu_arch=d.get("gpu_arch", "gfx1101"),
             replay_threads=d.get("replay_threads", 4),
             replay_timeout_s=d.get("replay_timeout_s", 30),
+            replay_remap_d24=bool(d.get("replay_remap_d24", False)),
+            replay_shader_cache=bool(d.get("replay_shader_cache", False)),
+            replay_module_cache_mb=int(d.get("replay_module_cache_mb", 0)),
+            replay_single_process_games=tuple(d.get("replay_single_process_games", ())),
+            min_free_disk_gb=int(d.get("min_free_disk_gb", 20)),
         ),
     )
 
@@ -126,6 +139,18 @@ class FozSection:
 
 
 @dataclass
+class CaptureSection:
+    # ok | offline (capture only in an offline mode, with `args` added) | excluded.
+    # Why (2026-10-25): the capture overlay loads the GFXReconstruct layer and a
+    # non-system driver into the game; in an online anti-cheat title that risks
+    # the user's account, so those titles are refused or kept offline.
+    policy: str = "ok"
+    anticheat: str = ""
+    args: list[str] = field(default_factory=list)
+    note: str = ""
+
+
+@dataclass
 class Scene:
     id: str
     kind: str  # benchmark | manual
@@ -138,6 +163,7 @@ class GameConfig:
     benchmark: BenchmarkSection
     foz: FozSection
     scenes: list[Scene]
+    capture: CaptureSection = field(default_factory=CaptureSection)
 
 
 def games_dir() -> Path:
@@ -184,7 +210,16 @@ def load_game_config(slug: str) -> GameConfig:
         ),
         foz=FozSection(cache_glob=f.get("cache_glob", "")),
         scenes=scenes,
+        capture=_capture_section(path, raw.get("capture", {})),
     )
+
+
+def _capture_section(path: Path, c: dict) -> CaptureSection:
+    policy = c.get("policy", "ok")
+    if policy not in ("ok", "offline", "excluded"):
+        raise ConfigError(f"{path}: [capture] policy must be ok, offline or excluded, not {policy!r}")
+    return CaptureSection(policy=policy, anticheat=c.get("anticheat", ""),
+                          args=list(c.get("args", [])), note=c.get("note", ""))
 
 
 # ---------------------------------------------------------------------------

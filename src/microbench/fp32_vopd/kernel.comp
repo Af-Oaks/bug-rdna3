@@ -1,0 +1,27 @@
+// fp32_vopd: two independent FP32 addition chains per invocation.
+//
+// This benchmark's own shader. It is a copy of the reviewed BK-001 specimen and
+// from here it is owned by this directory: a fix here is NOT propagated to
+// shaderlab/harness/canary_fp32.comp, and a fix there is not propagated here.
+//
+// The two chains (x += z and y += w) are independent by construction, which is
+// what gives ACO a legal VOPD pairing opportunity to form under wave32. The
+// `precise` qualifier keeps the compiler from contracting or reassociating the
+// additions into something that is no longer the arithmetic the oracle checks.
+// The `gid >= count` guard is load-bearing: count is not required to be a
+// multiple of the local size, so the last workgroup starts invocations that
+// must write nothing.
+#version 450
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0; i < pc.iterations; ++i)
+        sum = sum + input_value.zw;
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

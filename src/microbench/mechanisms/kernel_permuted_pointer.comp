@@ -1,0 +1,67 @@
+// MB-033: a stored full-cycle permutation with an independent reference path.
+#version 450
+#ifndef DEPENDENT
+#error "DEPENDENT must be defined"
+#endif
+#ifndef WSET_LOG2
+#error "WSET_LOG2 must be defined"
+#endif
+#ifndef FAULT
+#error "FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly buffer Probe { uvec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint MASK = (1u << uint(WSET_LOG2)) - 1u;
+const uint SALT = 0xa5a5a5a5u;
+
+uint successor(uint index) {
+    return (1664525u * index + 1013904223u) & MASK;
+}
+
+void one_read(uint expected_index, uint expected_next, inout uint dependent_index, inout uint mismatch) {
+#if DEPENDENT
+    uint index = dependent_index;
+#else
+    uint index = expected_index;
+#endif
+#if FAULT
+    uvec2 actual = probe.data[index ^ 1u].xy;
+#else
+    uvec2 actual = probe.data[index].xy;
+#endif
+    mismatch |= uint(any(notEqual(actual, uvec2(expected_next, expected_index ^ SALT))));
+#if DEPENDENT
+    dependent_index = actual.x & MASK;
+#endif
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint expected = (gid * 64u) & MASK;
+    uint current = expected;
+    uint mismatch = 0u;
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+        uint e0 = expected;
+        uint e1 = successor(e0);
+        uint e2 = successor(e1);
+        uint e3 = successor(e2);
+        uint e4 = successor(e3);
+        one_read(e0, e1, current, mismatch);
+        one_read(e1, e2, current, mismatch);
+        one_read(e2, e3, current, mismatch);
+        one_read(e3, e4, current, mismatch);
+        expected = e4;
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+    }
+    sum.x += float(mismatch);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

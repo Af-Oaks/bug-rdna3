@@ -12,7 +12,9 @@ both of which already happened:
 
 An experiment file fixes both. It names the arms, the games, the join key, the
 primary metric and -- the point of the exercise -- the acceptance criteria,
-*before* the run. It is committed before its results are.
+*before* the run. Every run records the exact content it ran under
+(`definition_identity`), so a definition edited after the numbers land is
+visible as a different hash rather than hidden behind a git status.
 
 The profile `[bite]` block is the other half. REPOCONTEXT's standing rule says
 prove a profile changes the emitted code before trusting a null from it; that
@@ -28,7 +30,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import config, paths
+from core import config, paths, provenance
 from core.errors import TccError
 
 # Join key for every ablation A/B. Never `Hash`: the shader hash changes when
@@ -38,6 +40,11 @@ DEFAULT_JOIN_KEY = ["pipeline_hash", "stage"]
 # A join that loses more than this fraction of rows is an error, not a smaller
 # sample. A shrinking denominator looks exactly like an improvement.
 DEFAULT_MIN_JOIN_RATE = 0.95
+# Fraction of a title's replayable pipelines (those with a payload) that must
+# produce stats. The join rate only says the arms agree with each other; it was
+# 100% while the replayer silently dropped 97% of a title (2026-10-06). The user
+# set ~90% as the bar for data that can be used.
+DEFAULT_MIN_PIPELINE_COVERAGE = 0.90
 
 
 class ExperimentError(TccError):
@@ -135,7 +142,9 @@ class Experiment:
     metrics: list[str] = field(default_factory=list)
     join_key: list[str] = field(default_factory=lambda: list(DEFAULT_JOIN_KEY))
     min_join_rate: float = DEFAULT_MIN_JOIN_RATE
+    min_pipeline_coverage: float = DEFAULT_MIN_PIPELINE_COVERAGE
     null_arm: bool = True
+    pilot: str | None = None      # title for the bite/null gates (default: first; iteration: cheapest)
     notes: str = ""
     path: Path | None = None
 
@@ -182,7 +191,9 @@ def load(experiment_id: str) -> Experiment:
         metrics=list(e.get("metrics", [])),
         join_key=list(e.get("join_key", DEFAULT_JOIN_KEY)),
         min_join_rate=float(e.get("min_join_rate", DEFAULT_MIN_JOIN_RATE)),
+        min_pipeline_coverage=float(e.get("min_pipeline_coverage", DEFAULT_MIN_PIPELINE_COVERAGE)),
         null_arm=bool(e.get("null_arm", True)),
+        pilot=e.get("pilot"),
         notes=e.get("notes", ""),
         acceptance=Acceptance(
             primary_metric=_require(a, "primary_metric", str(path)),
@@ -212,22 +223,45 @@ def list_experiments() -> list[str]:
     return sorted(p.stem for p in d.glob("*.toml"))
 
 
-def is_committed(exp: Experiment) -> bool:
-    """Pre-registration check: has this definition been committed to git?
+def definition_identity(exp: Experiment) -> dict:
+    """The exact inputs this run is defined by, recorded as provenance, never a verdict.
 
-    An experiment whose definition is still dirty in the working tree can be
-    edited after the numbers land, which is exactly what pre-registration
-    exists to prevent. This reports; the runner decides what to do about it.
+    Replaced `is_committed()` on 2026-10-05 at the user's direction. The old check
+    labelled any run whose definition file was not committed as "exploratory, not
+    reportable". That was wrong in both directions:
+
+    * too strict -- it withheld valid data from use purely because of git state;
+    * too weak -- it checked only the experiment file, only at that moment, and
+      stored a boolean. Which definition and which profile files produced a
+      result was never recorded, so a run with edited profiles passed as
+      "committed".
+
+    Now every run is a result. This function records the sha256 of the definition
+    and of every arm's profile, the repository HEAD, and which of those files had
+    uncommitted changes. Whether a result is *used* is decided afterwards by
+    cross-checking (`experiment.review`), not by this record.
     """
     import subprocess
-    if exp.path is None:
-        return False
+    root = paths.repo_root()
+    files: dict[str, Path] = {}
+    if exp.path is not None:
+        files["definition"] = exp.path
+    for arm in exp.resolved_arms():
+        files[f"profile:{arm}"] = config.profiles_dir() / f"{arm}.toml"
+    hashes = {name: provenance.sha256_file(path) for name, path in files.items()
+              if path.is_file()}
+    rel = {name: str(path.resolve().relative_to(root.resolve())) for name, path in files.items()}
+    head, dirty = "unknown", []
     try:
-        out = subprocess.run(
-            ["git", "-C", str(paths.repo_root()), "status", "--porcelain", "--", str(exp.path)],
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                             capture_output=True, text=True, timeout=15)
+        if out.returncode == 0 and out.stdout.strip():
+            head = out.stdout.strip()
+        status = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain", "--", *rel.values()],
             capture_output=True, text=True, timeout=15)
+        if status.returncode == 0:
+            dirty = sorted(line[3:] for line in status.stdout.splitlines() if line.strip())
     except (OSError, subprocess.SubprocessError):
-        return False
-    if out.returncode != 0:
-        return False
-    return out.stdout.strip() == ""
+        pass
+    return {"files": rel, "sha256": hashes, "git_head": head, "uncommitted": dirty}

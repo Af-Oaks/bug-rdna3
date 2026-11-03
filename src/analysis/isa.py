@@ -13,19 +13,9 @@ three concatenated sections:
 Only the last is real gfx1101 machine code. NIR and ACO IR are compiler
 intermediates; counting mnemonics in them would measure the wrong thing.
 
-Why this exists
----------------
-The RDNA3 hypothesis is about instructions the compiler was *forced to insert*.
-RDNA3 removed the hardware interlocks that RDNA2 used for VALU data hazards, so
-ACO must emit `s_delay_alu` to tell the hardware how long to wait. That
-instruction is pure overhead — it computes nothing — and its density is the
-closest static proxy the thesis has for hazard-handling cost.
-
-The honest limit, which must travel with every number this module produces:
-**a count is not a cost.** An `s_delay_alu` added on a path where the wave was
-already stalled on memory costs nothing. Static instruction deltas say what
-changed in the code; only shaderbench (Metric 3) or SQTT can say what it cost.
-Nothing here should ever be reported as a performance result on its own.
+Delay hints are optional for correctness on RDNA3. Their density describes
+emitted code, not elapsed stalled cycles or unavoidable overhead. Only final
+assembly is counted; compiler IR and archive bundles are different populations.
 """
 
 from __future__ import annotations
@@ -47,7 +37,7 @@ _SECTION_RE = re.compile(r"^Representation:\s*(.+?)\s*$", re.M)
 #   s_delay_alu instid0(VALU_DEP_1)                       ; 0xbf870001
 # Leading offsets/labels vary between builds, so anchor on the mnemonic: the
 # first token that starts with a known instruction prefix.
-_MNEMONIC_RE = re.compile(r"^\s*(?:[0-9a-fA-F]{4,}:\s*)?([svb][a-z0-9_]+)\b")
+_MNEMONIC_RE = re.compile(r"^\s*(?:[0-9a-fA-F]{4,}:\s*)?((?:s_|v_|buffer_|image_|global_|scratch_|flat_|tbuffer_|ds_|exp\b)[a-z0-9_]*)\b")
 
 #: Instruction classes. Order matters: the first match wins, so the specific
 #: dual-issue and hazard prefixes are tested before the generic v_/s_ buckets.
@@ -65,9 +55,7 @@ _CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("salu",        re.compile(r"^s_")),
 )
 
-#: Instructions that exist only to make the hardware wait. RDNA3 moved VALU
-#: hazard handling from hardware interlocks into these, so their share of the
-#: instruction stream is the hypothesis-1 signal.
+# Legacy field name: these counts describe hints/waits/NOP density, not stall time.
 STALL_CLASSES = ("s_delay_alu", "s_waitcnt", "s_nop")
 
 
@@ -82,9 +70,7 @@ class ShaderIsa:
     stage: str
     total_instructions: int
     counts: dict[str, int] = field(default_factory=dict)
-    #: s_delay_alu operands, e.g. "VALU_DEP_1" -> how many. RDNA3 encodes the
-    #: required wait distance in the operand, so the distribution says whether
-    #: ACO is inserting cheap 1-cycle waits or expensive long ones.
+    # Dependency classes describe producer distance, not measured cycles.
     delay_kinds: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -95,8 +81,7 @@ class ShaderIsa:
 
     @property
     def vopd_ratio(self) -> float:
-        """Dual-issue instructions per VALU instruction. Not per *total*: VOPD
-        replaces VALU work, so VALU is the population that could have paired."""
+        """Encoded VOPD fraction, not optimal-pair capture efficiency."""
         valu = self.counts.get("valu", 0) + self.counts.get("vopd", 0)
         return self.counts.get("vopd", 0) / valu if valu else 0.0
 
@@ -146,8 +131,7 @@ def parse_text(text: str, pipeline_hash: str = "", stage: str = "",
         line = line.split(";")[0]  # strip the hex encoding comment
         if not line.strip() or line.lstrip().startswith("Representation"):
             continue
-        # A dual-issue line encodes two operations separated by "::"; both are
-        # real instructions and both are counted, but the line is one VOPD.
+        # One VOPD encoding represents two operations but is one instruction.
         m = _MNEMONIC_RE.match(line)
         if not m:
             continue

@@ -1,0 +1,121 @@
+// fp32_vopd opcode ladder (exploratory; `explore.py --mix OP`).
+//
+// Why (MB-007/MB-008, 2026-10-25): on FP32 adds, wave64 already matches
+// wave32+VOPD, so whether the default wave policy costs throughput depends on
+// the opcode mix game shaders use. Each variant keeps kernel_unroll.comp's 32
+// dependent steps per iteration but computes every step through another
+// instruction family. Every variant reduces exactly to `sum += zw`, so the
+// unchanged oracle checks every output. The 1.0, 0.0 and all-ones operands are
+// built from the bits of `pc.iterations >> 31`, which is 0 at run time
+// (iterations <= 2^20) but unknown to the compiler. A first version took them
+// from float(bool), which NIR knows is 0 or 1, and exp2 of a loop invariant was
+// hoisted. NIR also factors a shared multiplicand, fma(a, b, fma(a, c, d)) ->
+// fma(a, b + c, d), even under `precise`, so OP 1 alternates two FMAs that share
+// no operand: (zw, one) and (zw * one_c, one_b), the product formed once before
+// the loop (2026-10-25: the first builds had collapsed 32 FMAs into one).
+//
+//   OP 1  fma:   sum = fma(zw, one, sum)                    v_fma / v_dual_fmac_f32
+//   OP 2  mul:   sum = sum + zw * one                       v_mul_f32 + v_add_f32
+//   OP 3  int:   isum = (isum + step) & ones                v_add_nc_u32 + v_and_b32
+//   OP 4  trans: sum = sum + zw * exp2(sum * zero)          v_mul + v_exp_f32 (transcendental)
+//   OP 5  ac6:   Armored Core VI's VALU-dense mix (MB-010 census of 536 dense
+//                shaders: FP32 77% + moves 8%, transcendental 7.7%, integer,
+//                compare and convert 7.1%). Per step: the OP 4 chain (2 mul, 2 exp,
+//                2 fma), 8 identity FMAs on two decoy vec2 chains and a 2-op decoy
+//                integer chain, i.e. 20 FP32 : 2 transcendental : 2 integer
+//                (83% / 8.3% / 8.3%). The decoys enter the output only as
+//                `* zero` and `& 0`, so it stays exact. 8 steps per iteration.
+//   OP 6  ac6mem: OP 5 plus AC6's memory share. Each step issues two independent
+//                loads at scattered addresses of a zero-filled probe buffer of
+//                16 << WSET_LOG2 bytes (binding 2, `runner --probe-bytes`), as
+//                stand-ins for texture fetches. The decoy chains consume them, so
+//                the compiler must wait on them; the address arithmetic (add,
+//                xor, and) replaces OP 5's decoy integer chain. 8 steps per
+//                iteration; the loaded +0.0 keeps the output exact.
+//
+// OP 4 relies on exp2(0.0) == 1.0 exactly; if the hardware rounds it, the
+// oracle fails the run, which is itself the answer.
+#version 450
+#ifndef OP
+#error "OP must be 1 (fma), 2 (mul), 3 (int) or 4 (trans)"
+#endif
+#if OP == 1
+#define STEP sum = fma(input_value.zw, one, sum); sum = fma(zw_b, one_b, sum);
+#elif OP == 2
+#define STEP sum = sum + input_value.zw * one;
+#elif OP == 3
+#define STEP isum = (isum + step) & ones;
+#elif OP == 4
+#define STEP sum = sum + input_value.zw * exp2(sum * zero);
+#elif OP == 6
+#define STEP sum = fma(input_value.zw, exp2(sum * zero), sum); \
+    state += 0x9E3779B9u; \
+    p0 = probe.data[state & MASK]; p1 = probe.data[(state ^ 0x5bd1e995u) & MASK]; \
+    d1 = fma(d1, one, p0.xy); d2 = fma(d2, one_b, p1.xy); d1 = fma(d1, one_b, z0); d2 = fma(d2, one, z0); \
+    d1 = fma(d1, one, z0); d2 = fma(d2, one_b, z0); d1 = fma(d1, one_b, z0); d2 = fma(d2, one, z0);
+#elif OP == 5
+#define STEP sum = fma(input_value.zw, exp2(sum * zero), sum); \
+    d1 = fma(d1, one, z0); d2 = fma(d2, one_b, z0); d1 = fma(d1, one_b, z0); d2 = fma(d2, one, z0); \
+    d1 = fma(d1, one, z0); d2 = fma(d2, one_b, z0); d1 = fma(d1, one_b, z0); d2 = fma(d2, one, z0); \
+    idec = (idec + istep) & ones.x;
+#else
+#error "OP must be 1, 2, 3, 4, 5 or 6"
+#endif
+#if OP == 1
+#define S2 STEP
+#else
+#define S2 STEP STEP
+#endif
+#define S4 S2 S2
+#define S8 S4 S4
+#define S16 S8 S8
+#define S32 S16 S16
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if OP == 6
+#ifndef WSET_LOG2
+#error "OP 6 needs WSET_LOG2 (log2 of the probe working set in vec4 elements)"
+#endif
+layout(std430, set = 0, binding = 2) readonly buffer Probe { vec4 data[]; } probe;
+const uint MASK = (1u << WSET_LOG2) - 1u;
+#endif
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint opaque = pc.iterations >> 31;               // 0 at run time
+    vec2 one = vec2(uintBitsToFloat(0x3f800000u + opaque));
+    vec2 one_b = vec2(uintBitsToFloat(0x3f800000u + (pc.count >> 31)));
+    vec2 zw_b = input_value.zw * vec2(uintBitsToFloat(0x3f800000u + (gid >> 31)));
+    float zero = uintBitsToFloat(opaque);
+    uvec2 ones = uvec2(~opaque);
+    uvec2 isum = uvec2(input_value.xy);
+    uvec2 step = uvec2(input_value.zw);
+#if OP == 5
+    vec2 d1 = input_value.xy, d2 = input_value.zw, z0 = vec2(zero);
+    uint idec = gid, istep = step.x;
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        S8
+    }
+    sum = sum + (d1 + d2) * zero + vec2(float(idec & opaque));
+#elif OP == 6
+    vec2 d1 = input_value.xy, d2 = input_value.zw, z0 = vec2(zero);
+    vec4 p0, p1;
+    uint state = gid * 2654435761u;
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        S8
+    }
+    sum = sum + (d1 + d2) * zero;
+#else
+    for (uint i = 0; i < pc.iterations; i += 32u) {
+        S32
+    }
+#endif
+#if OP == 3
+    sum = vec2(isum);
+#endif
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

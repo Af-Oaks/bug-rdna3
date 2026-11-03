@@ -1,0 +1,21 @@
+--- a/src/amd/compiler/aco_live_var_analysis.cpp	2026-10-26 22:44:24.699285756 -0300
++++ b/src/amd/compiler/aco_live_var_analysis.cpp	2026-10-26 22:44:24.715545938 -0300
+@@ -689,6 +689,18 @@
+ 
+       /* Adjust for LDS, workgroup multiples and callee ABI, and calculate max_reg_demand */
+       program->num_waves = max_suitable_waves(program, program->num_waves);
++
++      /* tcc aco-slack (2026-10-26, MB-021): the budget below is the full allocation of the
++       * highest wave count the demand fits. When the demand sits just under an allocation
++       * step, the allocator has almost no spare VGPRs for temporaries, recycles them at
++       * once, and the false dependencies leave post-RA scheduling nothing to reorder
++       * (measured: 2x latency-exposed time at 144/168/192 VGPRs in wave32). Give up one
++       * wave when fewer than 16 VGPRs would be spare. */
++      if (!program->is_callee && program->num_waves > program->min_waves) {
++         RegisterDemand budget = get_addr_regs_from_waves(program, program->num_waves);
++         if (budget.vgpr - new_demand.vgpr < 16)
++            program->num_waves = max_suitable_waves(program, program->num_waves - 1);
++      }
+       if (program->is_callee) {
+          /* Decrease waves to reduce the chances of needing preserved VGPRs. */
+          std::pair<int, unsigned> best(INT_MIN, program->num_waves);

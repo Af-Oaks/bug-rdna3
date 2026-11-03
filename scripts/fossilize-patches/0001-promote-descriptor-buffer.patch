@@ -1,0 +1,39 @@
+diff --git a/cli/device.cpp b/cli/device.cpp
+index 8f5de60..42013f6 100644
+--- a/cli/device.cpp
++++ b/cli/device.cpp
+@@ -385,6 +385,7 @@ bool VulkanDevice::init_device(const Options &opts)
+ 	VkPhysicalDeviceFeatures2 replacement_pdf2;
+ 	VkPhysicalDeviceRobustness2FeaturesEXT replacement_robustness2;
+ 	VkPhysicalDeviceFragmentShadingRateFeaturesKHR replacement_fragment_shading_rate;
++	VkPhysicalDeviceDescriptorBufferFeaturesEXT replacement_descriptor_buffer;
+ 
+ 	const auto begin_replacement = [&](void *pnext) {
+ 		if (&replacement_pdf2 != requested_pdf2)
+@@ -422,6 +423,26 @@ bool VulkanDevice::init_device(const Options &opts)
+ 			begin_replacement(&replacement_fragment_shading_rate);
+ 			reset_features(replacement_fragment_shading_rate, VK_TRUE);
+ 		}
++
++		// TCC patch (2026-10-06), same rationale as the robustness2 workaround above:
++		// application infos recorded by older capture layers carry no
++		// VkPhysicalDeviceDescriptorBufferFeaturesEXT, yet the same databases contain
++		// descriptor set layouts created with DESCRIPTOR_BUFFER_BIT_EXT. Without the
++		// feature, the replayer's intersection disables the extension, rejects those
++		// layouts and silently drops every pipeline built on them. Promote the
++		// feature when it was not recorded; filter_feature_enablement() still ANDs it
++		// with what the GPU supports. Only applied when the recording lacks the struct,
++		// so an application that explicitly recorded descriptorBuffer = VK_FALSE keeps it.
++		if (find_pnext<VkPhysicalDeviceDescriptorBufferFeaturesEXT>(
++				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT,
++				requested_pdf2->pNext) == nullptr)
++		{
++			replacement_descriptor_buffer = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT };
++			begin_replacement(&replacement_descriptor_buffer);
++			replacement_descriptor_buffer.descriptorBuffer = VK_TRUE;
++			replacement_descriptor_buffer.descriptorBufferPushDescriptors = VK_TRUE;
++			LOGI("TCC patch: application info did not record descriptor buffer features; promoting.\n");
++		}
+ 	}
+ 
+ 	size_t active_extension_count = active_device_extensions.size();

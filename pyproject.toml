@@ -8,6 +8,9 @@ version = "0.1.0"
 description = "RDNA3 gain-variability investigation toolkit: shader extraction, compiler stats, runtime and shader benchmarks."
 requires-python = ">=3.12"
 dependencies = [
+    # numpy is imported directly (benchmark/canary.py, microbench analyze, the sweep
+    # accumulator); it used to arrive only transitively through pandas.
+    "numpy",
     "pandas",
     "jsonschema",
     "ruff>=0.16.1",
@@ -20,7 +23,10 @@ tcc = "cli:main"
 # Contextual top-level packages under src/ (no umbrella `tcc` package).
 [tool.setuptools]
 package-dir = { "" = "src" }
-packages = ["core", "core.schemas", "shader_extractor", "analysis", "benchmark", "launcher"]
+packages = ["core", "core.schemas", "shader_extractor", "analysis", "benchmark",
+            "launcher", "microbench", "microbench.fp32_vopd",
+            "microbench.mechanisms", "microbench.pattern_attack",
+            "microbench.vopd_operands"]
 py-modules = ["cli"]
 
 [tool.setuptools.package-data]
@@ -56,5 +62,9 @@ select = [
 ignore = ["E501", "B008", "RUF001"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# Each microbenchmark under src/microbench/ owns its own tests and must be named
+# here explicitly: `testpaths = ["tests"]` alone does not reach a nested folder,
+# so a new microbenchmark's regressions would silently never run.
+testpaths = ["tests", "src/microbench/fp32_vopd/tests", "src/microbench/mechanisms/tests",
+             "src/microbench/pattern_attack/tests", "src/microbench/vopd_operands/tests"]
 pythonpath = ["src"]

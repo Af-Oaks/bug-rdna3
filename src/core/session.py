@@ -99,8 +99,22 @@ class Session:
         game_slug = slugify(game)
         scene_slug = slugify(scene)
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        session_id = f"{timestamp}_{game_slug}_{scene_slug}"
-        root = paths.session_root(game_slug, session_id)
+        # Claim the directory atomically. Ids have one-second resolution, and two
+        # sessions created in the same second used to share a directory: the
+        # second save() silently overwrote the first session.json, losing its
+        # recorded steps and environments (found 2026-10-06, when two fast
+        # `tcc profile audit` runs collided). A collision now gets a suffix.
+        attempt = 1
+        while True:
+            stamp = timestamp if attempt == 1 else f"{timestamp}-{attempt}"
+            session_id = f"{stamp}_{game_slug}_{scene_slug}"
+            root = paths.session_root(game_slug, session_id)
+            root.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                root.mkdir()
+                break
+            except FileExistsError:
+                attempt += 1
         for name in SESSION_SUBDIRS:
             util.ensure_dir(root / name)
 

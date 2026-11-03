@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "scope": "gfx1101 VOPD fixed-register design fixtures; not emitted shader observations",
+  "compiler_source": "lib/mesa/src/amd/compiler/aco_scheduler_ilp.cpp",
+  "model_source": "src/analysis/pairing.py",
+  "cases": {
+    "legal": {
+      "instructions": ["v_add_f32 v0, v2, v3", "v_add_f32 v1, v4, v5"],
+      "expected": "would_pair"
+    },
+    "destination_parity": {
+      "instructions": ["v_add_f32 v0, v2, v3", "v_add_f32 v2, v4, v5"],
+      "expected": "dst_parity"
+    },
+    "source_bank_conflict": {
+      "instructions": ["v_add_f32 v0, v2, v2", "v_add_f32 v1, v6, v6"],
+      "expected": "bank_conflict"
+    },
+    "shared_literal": {
+      "instructions": ["v_add_f32 v0, v2, 0x43808000", "v_add_f32 v1, v4, 0x43808000"],
+      "expected": "would_pair"
+    },
+    "conflicting_literals": {
+      "instructions": ["v_add_f32 v0, v2, 0x43808000", "v_add_f32 v1, v4, 0x43818000"],
+      "expected": "literal_conflict"
+    },
+    "sgpr_and_literal": {
+      "instructions": ["v_mul_f32 v0, s1, 0x43808000", "v_add_f32 v1, v4, v5"],
+      "expected": "sgpr_and_literal"
+    }
+  }
+}

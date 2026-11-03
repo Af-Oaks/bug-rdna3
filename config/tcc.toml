@@ -10,13 +10,32 @@ mesa_custom = "build/install_custom"
 tools_dir = "tools"
 steam_root = "~/.local/share/Steam"
 wrapper = "bin/tcc-launch.sh"
+# Archived runs go to another drive (experiment.lifecycle, user 2026-10-10): 136 GB free there.
+archive_dir = "/mnt/SataSSD/tcc-archive"
 # The armed profile path is NOT configurable: it is hardcoded in
 # paths.armed_profile_path() because it MUST stay under $HOME -- pressure-vessel
 # (Steam's sandbox) mounts $HOME but not /tmp, so an armed profile anywhere else
 # is invisible to the game. It used to be a key here that nothing read.
 
 [defaults]
-replay_threads = 4
-replay_timeout_s = 30
+replay_threads = 15  # 16-thread machine; one left free so the desktop stays responsive (user, 2026-10-06)
+replay_timeout_s = 300  # per pipeline; heavy vkd3d pipelines exceed 30 s, and with patch 0003 a timeout costs only that pipeline (2026-10-06)
+# Patch 0006 (2026-10-08): replay recorded D24 depth formats as their aspect-equivalent D32
+# format. Installed 2026-10-09; current binary a1061f01 (0001-0007); `tcc corpus remap-check --game cs2`
+# passed 78/78 twin pairs on it (data/verification/). Rows compiled this way carry the
+# covariate format_remapped. An unpatched binary with this on is refused by
+# foz.remap_d24_active().
+replay_remap_d24 = true
+# Replay speed (2026-10-09/10, docs/REPLAY_PIPELINE.md). RADV's shader cache in a fresh
+# directory per replay label: sottr 159,325/159,325 executables identical to the nocache
+# census, 2.2x faster. The replayer's own module cache, split between master-mode
+# children (256 MB default = 17 MB each; cs2 evicted ~115k modules per child).
+# Single-process replay for graphics-pipeline-library titles: each library compiled once
+# instead of once per child (cs2 iteration set: 37.5 min, 204,662/204,665 executables).
+replay_shader_cache = true
+replay_module_cache_mb = 4096
+replay_single_process_games = ["cs2"]
+# Runs stop before a title when free disk falls under this (user rule 2026-10-10).
+min_free_disk_gb = 20
 # consumed by: nothing yet -- rga.py / isa.py (Phase 4) need it as RGA's --asic
 gpu_arch = "gfx1101"

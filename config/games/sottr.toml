@@ -1,0 +1,45 @@
+# Shadow of the Tomb Raider -- appid 750920, cache verified present in
+# /mnt/ChinaDemocracy/SteamLibrary on 2026-09-08 (played extensively by the
+# user; added to the corpus on their request).
+#
+# Runtime is NOT Proton: Steam's CompatToolMapping pins 750920 to
+# "steamlinuxruntime" and the install ships ShadowOfTheTombRaider.sh, i.e. the
+# native Linux (Feral) port talking to Vulkan directly. Its DXVK_state_cache
+# directory is empty, consistent with no D3D translation layer. That makes this a
+# native-Vulkan contrast against the translated vkd3d/dxvk majority -- the second
+# such configured title after cs2, and the first AAA-scale one.
+# `tcc corpus api-detect` confirmed it: 24/24 sampled modules carry
+# the "Khronos Glslang Reference Front End" SPIR-V generator, i.e. shaders
+# compiled from GLSL/HLSL by glslang rather than emitted by a D3D translator.
+#
+# Evidence limit: the live fozpipelinesv6/ holds no steamapprun_* directory, so
+# collect() classifies every file here as steam_precache/whitelist. The 245 MB
+# steam_pipeline_cache.foz is usable shader material but is NOT evidence that
+# this machine's GPU/driver compiled it.
+[game]
+slug = "sottr"
+name = "Shadow of the Tomb Raider"
+kind = "steam"
+appid = 750920
+runtime = "steam-linux-runtime"
+engine = "unknown"  # TODO verify (vendor calls it Foundation; not measured here)
+api = "vulkan"  # detected from SPIR-V generator, tcc corpus api-detect
+# cohort NOT yet measured -- set only after a real gen-over-gen A/B.
+cohort = "unclassified"
+
+[benchmark]
+type = "manual-scene"
+trigger = "menu"
+launch_args = []
+duration_hint_s = 180
+instructions = """
+Corpus source only: this entry exists so the recorded pipeline cache can be
+collected and replayed. No capture protocol has been defined for this title.
+The game does ship a builtin benchmark; using it would require defining and
+freezing a scene protocol first.
+"""
+
+[foz]
+# Matches both layouts (flat fozpipelinesv6/*.foz and the nested
+# steamapprun_pipeline_cache.<hex>/ directories). Files only.
+cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"

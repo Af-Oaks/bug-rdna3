@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from core import util
@@ -53,6 +54,24 @@ def _numeric_columns(df: pd.DataFrame) -> list[str]:
             if c not in _NON_METRIC and pd.api.types.is_numeric_dtype(df[c])]
 
 
+def _json_numbers(s: pd.Series) -> list:
+    """Integral values as JSON ints, the rest rounded to 4 places, without a
+    per-value Python loop."""
+    values = s.to_numpy(dtype="float64")
+    integral = np.isfinite(values) & (values == np.floor(values))
+    out = np.round(values, 4).astype(object)
+    out[integral] = values[integral].astype("int64")
+    return out.tolist()
+
+
+def _json_text(df: pd.DataFrame, column: str, default: str) -> list[str]:
+    if column not in df.columns:
+        return [default] * len(df)
+    # pandas 3 keeps a missing value missing through astype(str); NaN would
+    # reach the page as invalid JSON, so a missing cell takes the default.
+    return df[column].astype(str).fillna(default).tolist()
+
+
 def build_payload(df: pd.DataFrame, max_rows: int = 20000) -> dict:
     """Columnar JSON: one array per column, not one object per row. At 17,736
     rows the row-object form is roughly 6x larger for identical content."""
@@ -68,15 +87,14 @@ def build_payload(df: pd.DataFrame, max_rows: int = 20000) -> dict:
     metrics = _numeric_columns(df)
     cols: dict[str, list] = {}
     for c in metrics:
-        s = pd.to_numeric(df[c], errors="coerce").fillna(0)
-        cols[c] = [int(v) if float(v).is_integer() else round(float(v), 4) for v in s]
+        cols[c] = _json_numbers(pd.to_numeric(df[c], errors="coerce").fillna(0))
 
     return {
         "n": len(df),
-        "hash": [str(h) for h in df.get("pipeline_hash", pd.Series([""] * len(df)))],
-        "stage": [str(s) for s in df.get("stage", pd.Series(["?"] * len(df)))],
-        "driver": [str(s) for s in df.get("driver", pd.Series(["?"] * len(df)))],
-        "provenance": [str(s) for s in df.get("provenance", pd.Series(["unknown"] * len(df)))],
+        "hash": _json_text(df, "pipeline_hash", ""),
+        "stage": _json_text(df, "stage", "?"),
+        "driver": _json_text(df, "driver", "?"),
+        "provenance": _json_text(df, "provenance", "unknown"),
         "metrics": metrics,
         "cols": cols,
         "defaults": {k: {"weight": w, "sign": sgn} for k, (w, sgn) in DEFAULT_TERMS.items()

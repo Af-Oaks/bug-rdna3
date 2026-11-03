@@ -15,9 +15,10 @@ import read `tcc.tcc.something` and told you nothing about what the module did.
 | `core/` | plumbing: where files go, what environment a run gets, what happened | [core/CONTEXT.md](core/CONTEXT.md) |
 | `shader_extractor/` | getting shaders out of games without instrumenting them | [shader_extractor/CONTEXT.md](shader_extractor/CONTEXT.md) |
 | `analysis/` | turning compiler output into numbers you can defend (Metric 1) | [analysis/CONTEXT.md](analysis/CONTEXT.md) |
-| `benchmark/` | what the player actually sees (Metric 2), later Metric 3 | [benchmark/CONTEXT.md](benchmark/CONTEXT.md) |
+| `benchmark/` | game timing and compute orchestration (Metrics 2/3); BK-001 canary build/qualify/time owner | [benchmark/CONTEXT.md](benchmark/CONTEXT.md) |
 | `launcher/` | forcing a chosen driver into a game you do not control | [launcher/CONTEXT.md](launcher/CONTEXT.md) |
 | `experiment/` | a run you decided on **before** you saw the numbers: definition, gates, results store | [experiment/CONTEXT.md](experiment/CONTEXT.md) |
+| `microbench/` | one folder per mechanism, deliberately duplicated rather than shared; `pattern_attack/` owns the 32-case corpus-pattern generator and `vopd_operands/` owns A1 literal/pressure kernels | [microbench/CONTEXT.md](microbench/CONTEXT.md) |
 | `../shaderlab/harness/` | the Metric 3 C++ executor (outside `src/`, built by `build.sh`) | [../shaderlab/CONTEXT.md](../shaderlab/CONTEXT.md) |
 | `core/schemas/` | the written-down shape of files that outlive a session | [core/schemas/CONTEXT.md](core/schemas/CONTEXT.md) |
 | `../tests/` | tripwires on the functions whose failure produces plausible wrong numbers | [../tests/CONTEXT.md](../tests/CONTEXT.md) |
@@ -78,6 +79,30 @@ tcc isa pairing --dir <isa>     # why each VOPD-eligible pair did not form
 `core` underlies every step; `launcher` owns the third; `shader_extractor`
 feeds the fourth; `analysis` owns the last two.
 
+Microbenchmarks are a separate path with their own gates, not a step in that flow:
+
+```
+tcc gpu env --check                                       # is the machine fit to time on?
+tcc microbench fp32-vopd --session <id> --mode build      # source-addressed build
+tcc microbench fp32-vopd --session <id> --mode qualify    # untimed: outputs, controls, emitted pair
+tcc microbench fp32-vopd --session <id> --mode calibrate  # independent A/A, clock pinned
+tcc microbench fp32-vopd --session <id> --mode time       # the frozen B/C contrast
+tcc microbench pattern-attack --session <id> --mode qualify --label <fresh> --manifest <file>  # compile-only final-ISA gate
+tcc microbench vopd-operands --session <id> --mode qualify --label <fresh> --manifest <file>  # actual A1 wave32 code
+tcc microbench vopd-operands --session <id> --mode bank-probe --label <fresh> --profiles stock-wave32@32,stock-wave32-novopd@32,stock-llvm@32  # untimed VOPD bank-conflict + bank-nudge remedy matrix
+tcc microbench mechanisms --session <id> --mode address-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-028 fault control
+tcc microbench mechanisms --session <id> --mode address-observe --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-029 cancellation control
+tcc microbench mechanisms --session <id> --mode probe-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-030 indexed-probe control
+tcc microbench mechanisms --session <id> --mode compare-backends --ladder MB-031 --validation-iterations 256 --label <fresh> --profiles stock@32,stock-llvm@32  # untimed full offset cycle
+tcc microbench mechanisms --session <id> --mode pointer-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-032 address control
+tcc microbench mechanisms --session <id> --mode permutation-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-033 address control
+tcc microbench mechanisms --session <id> --mode integer-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-034 multiplier control
+tcc microbench mechanisms --session <id> --mode nonlinear-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-035 wrong-shift control
+tcc microbench mechanisms --session <id> --mode fp32-chain-fault --label <fresh> --profiles stock-wave32@32,stock-llvm@32  # untimed MB-036 extra-add control
+tcc microbench mechanisms --session <id> --mode fp16-chain-fault --label <fresh> --profiles stock-wave32@32,stock-llvm@32  # untimed MB-037 extra-add control
+tcc microbench mechanisms --session <id> --mode fma-chain-fault --label <fresh> --profiles stock-wave32@32,stock-llvm@32  # untimed MB-039 extra-FMA control
+```
+
 ## Known problems, costs, and things I would flag
 
 1. ~~`bin/tcc-launch.sh` is gitignored.~~ **Fixed 2026-09-02**: `.gitignore` now
@@ -85,13 +110,14 @@ feeds the fourth; `analysis` owns the last two.
    armed-profile contract that runs inside pressure-vessel is versioned with the
    half that does not. `.claude/skills/` and `data/results/` were un-ignored in
    the same change, for the same reason.
-2. **The test suite is eleven tripwires, not coverage.** Added 2026-09-02 over
-   the two functions whose failure produces plausible wrong numbers rather than
-   a crash — `config.profile_env()` and `stats._classify_column()`. See
-   [../tests/CONTEXT.md](../tests/CONTEXT.md). Everything else in `src/` is
-   still untested, and the GPU-facing half cannot be tested here at all.
+2. **CPU regression coverage is scoped.** Hash parsing/reloads, effective recorded environments, ISA denominators, canary pairing and shared rules are checked. See [tests](../tests/CONTEXT.md); Vulkan output validation is GPU-qualified only for the BK-001 specimen, and timing is not. `microbench/fp32_vopd/` adds 90 of its own CPU regressions and is output-qualified on the device (MB-001, 2026-09-09); its timing stage is blocked on the clock grant and no duration exists.
+4. **Three Vulkan compute runners now exist by design.** `shaderlab/harness/canary_runner.cpp`, `src/microbench/fp32_vopd/runner.cpp` and `src/microbench/mechanisms/runner.cpp` (2026-10-25, adds `--subgroup-size`) are near-copies, and fixes do not propagate between them. See [microbench/CONTEXT.md](microbench/CONTEXT.md) for why duplication was chosen over a shared runner.
 3. **`--help` is honest now, but the planned surface lives only in prose.**
    Deleting the stub parsers removed the lie that `tcc` could do six things it
    could not; the cost is that the intended command surface is now discoverable
    only by reading `docs/`. That was the trade, and it is the right one, but it
    is a trade.
+
+## September 8 review
+
+Shared rules and research skills now resolve through [`.rules/README.md`](../.rules/README.md). The [findings review](../docs/findings/review-2026-09-08/FINDINGS.md) distinguishes integrated parser/provenance/helper repairs from the C++ canary, which the later [BK-002 increment](../docs/findings/rdna3-behavior/INCREMENTS.md) qualified for outputs but not for timing.

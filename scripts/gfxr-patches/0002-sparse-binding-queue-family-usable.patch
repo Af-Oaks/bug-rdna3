@@ -1,0 +1,16 @@
+diff -ru a/framework/decode/vulkan_replay_consumer_base.cpp b/framework/decode/vulkan_replay_consumer_base.cpp
+--- a/framework/decode/vulkan_replay_consumer_base.cpp	2026-10-25 16:52:46.865355047 -0300
++++ b/framework/decode/vulkan_replay_consumer_base.cpp	2026-10-25 16:52:46.877354934 -0300
+@@ -4534,7 +4534,11 @@
+ {
+     // queue-families that cannot run graphics, compute or transfer work are no substitute for a captured family,
+     // even when the replay-device happens to provide the same family-index (e.g. compute -> video-decode).
+-    constexpr VkQueueFlags usable_queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
++    // tcc patch (2026-10-25): a sparse-binding-only family (RADV family 4) is usable too. vkd3d-proton binds
++    // tiled resources on it and orders it against the other queues with timeline semaphores; remapping it onto
++    // the graphics queue put a wait behind its own signal and deadlocked every Armored Core VI replay.
++    constexpr VkQueueFlags usable_queue_flags =
++        VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_SPARSE_BINDING_BIT;
+ 
+     constexpr uint32_t no_substitute = std::numeric_limits<uint32_t>::max();
+ 

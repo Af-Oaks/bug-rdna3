@@ -1,6 +1,6 @@
 # Glossary — terms used in the active research
 
-**Updated: 2026-09-07.** Definitions explain the English terminology; Portuguese equivalents help connect it to the proposal. Add a term here when it first appears in the active documents. Exact formulas belong to [METRICS](METRICS.md); source metadata belongs to [BIBLIOGRAPHY](BIBLIOGRAPHY.md).
+**Updated: 2026-09-07.** Definitions explain the English terminology; Portuguese equivalents help connect it to the proposal. Add a term here when it first appears in the active documents. Exact formulas belong to [METRICS](../.rules/METRICS.md); source metadata belongs to [BIBLIOGRAPHY](BIBLIOGRAPHY.md).
 
 ## Thesis and evidence
 
@@ -82,6 +82,10 @@
 | Spill / derramamento | Move a value out of registers when allocation cannot keep it there; may introduce memory traffic |
 | Scratch | Per-thread private backing memory used for spills and other private storage |
 | LDS | Local Data Share: explicitly addressed shared memory; can have bank conflicts |
+| Workgroup barrier / barreira de grupo | Synchronization point that all participating workgroup invocations must reach; coordinates shared-memory exchange |
+| Shared-memory ordering / ordenação da memória compartilhada | Constraints on the order of an invocation's shared-memory accesses; `memoryBarrierShared()` alone does not make the workgroup rendezvous |
+| Stride / espaçamento | Difference between neighboring lanes' source element indices; its value alone does not reveal physical LDS bank mapping |
+| Partial workgroup / grupo parcialmente ativo | Final workgroup with fewer valid data items than invocations; invalid-data lanes may still need to participate in barriers |
 
 ## Compiler, tools and memory
 
@@ -162,3 +166,38 @@
 | Bottleneck / gargalo | Resource or dependency actually limiting execution; static instruction mix alone does not prove it |
 | Steady state / regime estável | Measurement after warmup with a defined stable workload and cache policy |
 | Scope gate / condição de avanço | Evidence prerequisite that must be met before starting a deferred research route |
+
+## Behavioral reconstruction
+
+| Term / Portuguese equivalent | Meaning here |
+|---|---|
+| Behavioral model / modelo comportamental | Compact description predicting observable behavior under explicit conditions; not a recovered physical circuit |
+| Datapath / caminho de dados | Route through operand storage/reads, execution and result delivery; distinguish documented functions from inferred wiring |
+| Expected / Observed (A/B) / esperado / observado | Knowledge-card columns for a documented or explicitly derived expectation and the encountered evidence; separate from A/B/C experiment profiles |
+| Preconditions / pré-condições | Conditions that must hold before a claim applies, such as legal encoding, wave size and floating-point mode |
+| Falsifier / condição de refutação | A possible observation inconsistent with a precise claim when its preconditions and measurement checks hold |
+| Identifiability / identificabilidade | Whether the available observations can distinguish competing explanations; a timing ratio can fit more than one internal mechanism |
+| Discrepancy / discrepância | Difference between expectation and observation; initially permits instrument, compiler, assumption and hardware explanations |
+| Compiler adaptation / adaptação do compilador | Implementation choice responding to constraints or goals; classify as policy, heuristic, correctness workaround or measured optimization only with evidence |
+| Model update / atualização do modelo | Add, retain, narrow or retract a scoped statement with evidence; a failed gate can justify no change |
+| Held-out case / caso reservado | Case withheld from model fitting/selection and used to test a prediction fixed before its result is inspected |
+
+## Microbenchmark and cache reading (2026-09-09)
+
+| Term / Portuguese equivalent | Meaning here |
+|---|---|
+| Self-contained microbenchmark / microbenchmark autocontido | One context directory owns its shader, host code, oracle, analysis, tests and artifacts; benchmark-specific code is intentionally duplicated |
+| Cache set / conjunto de cache | Group of candidate storage positions selected by an address mapping |
+| Cache way / via de cache | One candidate line position within a set; partitioning ways differs from allocating a byte buffer |
+| Cache partitioning / particionamento de cache | Restricting cache capacity available to competing workloads; requires an actual allocation mechanism |
+| Cache bypassing / desvio de cache | A request avoids a specified cache level; distinguish this from a replacement/retention hint |
+| MSHR | Miss Status Holding Register: tracks an outstanding cache miss; finite tracking capacity can limit concurrent requests |
+| Reuse distance / distância de reúso | Intervening accesses or distinct data between uses; the unit and reference stream must be specified |
+| Arithmetic intensity / intensidade aritmética | Useful FLOPs per byte transferred at a named memory boundary; source-level loads are not necessarily DRAM traffic |
+| Marginal utility / utilidade marginal | Additional objective value obtained by allocating one more resource unit |
+| Diminishing returns / retornos decrescentes | Successive resource increments provide no greater marginal benefit; stronger than monotonic total benefit |
+| Weighted speedup / aceleração ponderada | Sum of each concurrent workload's progress rate relative to its own alone baseline; not average FPS or one kernel's time ratio |
+| Integer linear programming / programação linear inteira | Optimization with linear objective/constraints and integer variables; abbreviated ILP in R22, distinct from instruction-level parallelism |
+
+The [mental-notes findings](findings/mental-notes-2026-09-09/FINDINGS.md) connect these
+terms to exercises and the proposed first independent microbenchmark.

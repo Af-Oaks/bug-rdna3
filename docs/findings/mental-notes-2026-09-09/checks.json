@@ -1,0 +1,50 @@
+{
+  "session": "20260909-110050_research_mental-notes-checks",
+  "checks": [
+    {
+      "argv": [
+        "rtk",
+        "proxy",
+        "./build/venv/bin/python",
+        "-m",
+        "ruff",
+        "check",
+        "src",
+        "tests",
+        "scripts"
+      ],
+      "returncode": 0,
+      "stdout": "/home/methos/Documents/faculdade/TCC_bug_amd/data/sessions/research/20260909-110050_research_mental-notes-checks/logs/check_0.stdout.log",
+      "stderr": "/home/methos/Documents/faculdade/TCC_bug_amd/data/sessions/research/20260909-110050_research_mental-notes-checks/logs/check_0.stderr.log"
+    },
+    {
+      "argv": [
+        "rtk",
+        "proxy",
+        "./build/venv/bin/python",
+        "scripts/lint_repo.py"
+      ],
+      "returncode": 0,
+      "stdout": "/home/methos/Documents/faculdade/TCC_bug_amd/data/sessions/research/20260909-110050_research_mental-notes-checks/logs/check_1.stdout.log",
+      "stderr": "/home/methos/Documents/faculdade/TCC_bug_amd/data/sessions/research/20260909-110050_research_mental-notes-checks/logs/check_1.stderr.log"
+    }
+  ],
+  "new_code_tests": "N/A: documentation-only changes",
+  "gpu_runs": 0,
+  "document_checks": {
+    "local_targets_checked": 18,
+    "missing_targets": [],
+    "preserved_documents_verified": 6,
+    "mental_notes_unchanged": true,
+    "illustrative_cache_utilities": {
+      "best_both_cached": 1.6,
+      "B_bypass": 1.9
+    },
+    "oracle_exercise": [
+      24,
+      72,
+      3,
+      5
+    ]
+  }
+}

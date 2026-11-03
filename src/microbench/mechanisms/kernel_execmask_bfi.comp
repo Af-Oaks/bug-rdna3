@@ -1,0 +1,37 @@
+// MB-023b lane-mask hazard remedy: the MB-023 selects built from bits, with no lane mask.
+//
+// Why (Track A line A5, 2026-10-27): MB-023 showed wave64 paying s_waitcnt_depctr when a
+// compare rewrites VCC that a v_cndmask just read (1.28-1.58x slower than wave32 at low
+// occupancy). Here the condition bit b = (...) & 1 gives an all-ones word when b == 0
+// (b - 1u), and the select is (add & mask) | (alt & ~mask): VALU bit operations on VGPRs
+// (v_bfi_b32 when ACO forms it), no compare and no SGPR mask. Same values and order as
+// kernel_execmask.comp, so the exact oracle is unchanged.
+#version 450
+#ifndef MASKS
+#error "MASKS (selects per step) must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint opaque = pc.iterations >> 31;
+    vec2 one_b = vec2(uintBitsToFloat(0x3f800000u + opaque));
+    precise vec2 alt = input_value.zw * one_b;
+    uvec2 alt_bits = floatBitsToUint(alt);
+    for (uint i = 0; i < pc.iterations; i += 4u) {
+        for (uint s = 0; s < 4u; ++s) {
+            uvec2 add = floatBitsToUint(input_value.zw);
+            for (uint m = 0; m < uint(MASKS); ++m) {
+                uint mask = ((gid + i + s * 7u + m * 13u) & 1u) - 1u;
+                add = (add & uvec2(mask)) | (alt_bits & ~uvec2(mask));
+            }
+            sum = sum + uintBitsToFloat(add);
+        }
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

@@ -6,11 +6,7 @@
 
 ## Why this package exists
 
-This is **Metric 1: what the compiler emitted**. It is the only one of the three
-measurements that is fully deterministic and needs no game running — the same
-`.foz` replayed twice under the same driver produces the same numbers, every
-time. That determinism is what makes it the foundation: if a compiler change
-does not move anything here, there is nothing for the other two metrics to find.
+This is **Metric 1: what the compiler emitted**. It needs no game running; repeatability must still be checked on the frozen input and build. Identical reported counters do not imply identical code or runtime.
 
 The data source is `fossilize-replay --enable-pipeline-stats`, which reports the
 driver's own per-stage figures — VGPRs, SGPRs, spills, code size, waves per SIMD
@@ -43,6 +39,74 @@ dual-issue and neither `compare.py` nor `mine.py` can see inside the `extra`
 blob. Each row also carries `provenance` (`run_recorded` / `steam_precache`),
 joined from the corpus index — merging every `.foz` for a game buys coverage but
 erases the file boundary that distinguished them, so it is reattached here.
+
+**Replay speed options (2026-10-10).** `run_profile` honours `replay_shader_cache` (a fresh
+`MESA_SHADER_CACHE_DIR` per label instead of `nocache`, deleted afterwards; proven
+stat-identical on sottr), `replay_module_cache_mb` (`--shader-cache-size`) and
+`replay_single_process_games` (one multithreaded process for library titles like cs2), and
+passes an iteration whitelist through to `foz.replay_stats`. See docs/REPLAY_PIPELINE.md.
+
+**Parsing is vectorized (2026-10-07).** cs2 alone yields over a million stage
+rows, so the loader is pandas end to end: one C-engine `read_csv` with the
+identifier columns forced to `str` and every numeric column parsed natively,
+provenance mapped through `foz.normalize_hash_series`, the unclassified columns
+serialized to `extra` in one `to_json(lines=True)` call, and exact repeats
+dropped with `DataFrame.duplicated`. Only columns the C parser left as text fall
+back to the per-value `_coerce`. It produced byte-identical tables to the old
+per-row loader on cyberpunk2077 (49,286 rows) and cs2 (265,025 rows) and is
+3.5–3.7x faster. A short row is refused (`StatsError`) rather than padded with NaN.
+Exact repeats (a restarted replay child writing the same executable twice) are
+collapsed; two different rows for one `(pipeline_hash, stage)` are kept, because
+ray-tracing pipelines legitimately emit several executables of the same stage.
+
+### `mix.py` — what each title's code is made of (2026-10-10)
+
+Per title and stage, from census tidy tables: VALU/SALU/VMEM/SMEM/branch/copy shares of
+instructions (ratios of sums), wave64 and VOPD shares, register pressure, occupancy
+(`max_waves`, share under 8), spills, scratch, LDS, and ACO's own latency/throughput model
+per instruction. Two weightings: `prevalence` (every compiled executable) and `distinct`
+(identical statistics collapse). `contrast()` compares a low-uplift group with a
+high-uplift group for the uplift dissection. Static: what was emitted, not what ran.
+
+### `isa_mix.py` — the VALU split RADV's counters cannot see (2026-10-10)
+
+RADV counts VALU as one number; RDNA3 only doubled **32-bit float** VALU issue. This
+classifies every final-ISA instruction of a sampled set of pipelines into f32, integer/bitwise,
+transcendental, conversion, move/select, compare, packed/16-bit, dot/WMMA, image, buffer/global,
+LDS, scalar, branch, wait/delay and VOPD (encoding suffixes `_e32/_e64/_dpp` stripped first).
+`sample_title()` replays a seeded per-title sample through a hash-only whitelist with
+`RADV_DEBUG=asm` on **one** thread (parallel dumps interleave) and parses the dump; upstream
+`fossilize-disasm` segfaults on cyberpunk2077 and writes nothing until it ends, so it is not used.
+
+### `isa_structure.py` — how each shader is organized (2026-10-10)
+
+Per shader of the same `RADV_DEBUG=asm` dump: basic blocks (`BBn:`), branches and
+which go backward (loops), `s_cbranch_execz` and exec writes (divergence handling),
+`s_waitcnt` by counter and full `vmcnt(0)` drains, `s_clause`, `s_delay_alu` by
+dependency kind, VMEM/SMEM loads, interpolation, lane moves, DPP, VOPD, exports, the
+`isa_mix` classes, and the **load-to-use distance** (instructions from each VMEM load
+to the first wait on vmcnt). `per100()` adds densities per the shader's own length.
+`sample_structure()` samples and replays exactly like `isa_mix.sample_title`. Every
+count is static (a loop body counts once); every column exists in every row
+(`COUNTS`), so titles concatenate.
+`loop_pointer_loads` (2026-10-26, Track A3) counts `s_load*` pointer/descriptor loads (not
+`s_buffer_load` data) in blocks between a backward branch's target and the branch: invariant
+descriptor loads that `nir_opt_licm` left in a top-tested loop body. Tables written before that
+date lack the column. The stock vs `stock-licm` census is in
+`data/analysis/isa_structure/loop_reload/` with the script that wrote it.
+
+### `weakspot_join.py` — Track A weak spots in replayed pipelines (2026-10-27)
+
+Join prep for docs/plans/REPLAY_MICROBENCH_GOAL.md. For one replay directory, it disassembles
+every distinct RGP code object with llvm-objdump and tags each `pipelines.csv` stage, joined by
+(pipeline_hash, entry_point), with:
+- `loop_pointer_loads` and `top_tested_loops` (A3);
+- `s_waitcnt_depctr` waits decoded by field (`va_vcc` in wave64 is MB-023's lane-mask wait);
+- `at_allocation_step` (MB-021's squeeze candidates; a candidate only).
+
+`summarize()` gives stage counts and the share of recorded commands per signature. Commands are
+draws + dispatches, never time. Results and the script that wrote them are in
+`data/analysis/weakspot_join/`.
 
 ### `mine.py` — who are the worst offenders
 
@@ -157,6 +221,42 @@ Duplicate `(hash, stage)` rows are collapsed to force a 1:1 join, and the count
 is **reported** — if the two sides collapse different amounts the comparison is
 not like-for-like, and that has to be visible.
 
+### `rgp.py`, `gfxr_frames.py`, `replay_inventory.py` — what a replayed scene ran (2026-10-25)
+
+The replay-first decision (docs/plans/REPLAY_MICROBENCH_GOAL.md) needs to know which
+pipelines a recorded scene actually runs and what the compiler made of them.
+
+- `rgp.py` reads the RGP files RADV writes during a replay. It parses the chunk table,
+  one ELF per live pipeline (code plus PAL metadata: VGPR/SGPR, LDS, scratch, wave
+  size), the PSO-correlation names, the per-submission GPU timestamps and the
+  counters-over-time table (cache hits, LDS bank conflicts, memory busy).
+  Instruction counts come from `llvm-objdump --mcpu=gfx1101` and reuse
+  `isa.classify`, plus extra families: transcendental, barrier, lane exchange,
+  lane read, VMEM load/store, atomic, sample, clause. **The SQTT stream is not
+  decoded**: no GFX11 decoder exists here, so there is no per-draw GPU time.
+- `gfxr_frames.py` streams `gfxrecon-convert` JSONL and never writes it to disk. It
+  records pipeline creation and destruction in file order (library-linked
+  pipelines take their libraries' stages) and counts binds, draws and dispatches
+  per handle. A command buffer's commands count in the frame where it is
+  submitted, not where it was recorded.
+- `join_rgp` maps recording handles to RGP code objects **by position**, because
+  RADV's identifiers (pointers, internal hashes) appear nowhere in the
+  recording. It accepts the join only on full element-by-element agreement of
+  kind and stage set. Three adjustments are made, each from a measured case:
+  - driver meta pipelines are set aside, named `radv-internal` by perf-build
+    patch 0005 (AC6: 28 of 3,302);
+  - consecutive ray-tracing records are collapsed into one pipeline;
+  - a vertex shader merged into hull or geometry is not compared.
+- `replay_inventory.py` caches the scan beside the recording
+  (`<recording>.scan.json`, keyed by recording size and mtime, converter hash and
+  scanner hash). It writes per pipeline stage (`pipelines.csv`) and per capture
+  (`inventory.json`): join verdict, draws and dispatches, GPU busy time (the union
+  of submission intervals), and counter means. `compare` gives B/A for two
+  replays of one recording, with command-weighted code ratios, wave and capacity
+  changes, busy-time ratios and the frame-window ledger.
+
+Weights are recorded commands, never time.
+
 ## What this package is currently missing
 
 `hazards.py` (the RAW-dependency DAG, for theoretical stall cycles where
@@ -165,7 +265,7 @@ The formula is recoverable from `git show a7f0d75:_attic/prototypes/hazards.py`;
 it used `networkx`, which is no longer a declared dependency.
 
 Also missing: the statistics layer METHODOLOGY promises. With 18 metrics across
-18 games, uncorrected p-values will manufacture findings. Benjamini-Hochberg FDR
+22 games, uncorrected p-values will manufacture findings. Benjamini-Hochberg FDR
 across the metric family and clustered inference for shaders nested in titles
 are both specified in the docs and implemented nowhere.
 
@@ -179,24 +279,25 @@ are both specified in the docs and implemented nowhere.
 
 ## Known problems, costs, and things I would flag
 
+- **Replay inventory frame mapping is assumed, not proven per capture.** RGP labels
+  its queue events with RADV's frame counter, and the inventory maps it to
+  gfxrecon-convert frame `frame_index - 1` (the vkcube self-test offset).
+  Submission counts cannot confirm it: neighbouring frames differ by only 1–3
+  command buffers, and the capture window spans two presents. Neighbouring
+  frames' draw counts are nearly equal, so the weights barely move under a
+  one-frame shift.
+- **The position join depends on the replayer creating nothing through the API.**
+  Driver meta pipelines are named by patch 0005. An unnamed extra creation would
+  make the join refuse, never mis-map.
+
 1. **The offender-score weights are a judgement call with no calibration.** The
    `3×` on spills and the equal weighting of the other three terms are
    reasonable priors, not measured. Nothing has yet checked whether high-score
    shaders correlate with anything Metric 2 sees. Until that check exists, the
    score ranks candidates for inspection and must not be described as a severity
    measure. This is the one to fix with data, not code.
-2. **The wave32/VOPD finding is still n = 1 game.** It reproduces cleanly
-   (98.4% vs 0.0%) but on Remnant II alone — one vkd3d-translated,
-   compute-heavy title. Metro EE is the opposite shape (102,393 graphics / 213
-   compute). Until the corpus replay runs across several games grouped by
-   `cohort` and `api`, the safe phrasing is: *"In one vkd3d-translated title,
-   VOPD emission was confined to wave32 shaders, which were 1.4% of the
-   sample."*
-3. **`vopd_ratio` divides by VALU, which is a choice, not a fact.** VOPD per
-   *instruction* would give a different denominator and a different ranking.
-   VALU was chosen because dual-issue pairs are VALU operations, so it measures
-   "of the work that could have been paired, how much was" — but this should be
-   stated wherever the number appears.
+2. **Static population and runtime conclusions are separate.** The current raw Sol Cesto A/B/C result covers 410 emitted executables; it is not full requested-corpus coverage or measured performance. See the September 8 review.
+3. **`vopd_ratio` is an encoded fraction.** `D/VALU` does not measure the fraction of all legally pairable opportunities captured; use the shared metrics definition.
 4. **`mine.py` writes the full ranked table to `offenders.csv` every run**,
    which for the merged corpus is 17k+ rows — the top-N is only what gets
    returned for display. Harmless, but the file name implies a shortlist.
@@ -207,3 +308,9 @@ are both specified in the docs and implemented nowhere.
 6. **`chart.py` embeds the whole table in the HTML** — 2.1 MB for 17,736 rows.
    Fine locally; it is not something to attach to an email, and above ~20,000
    rows it truncates to the worst-scoring rows rather than the first N.
+
+## September 8 parser correction
+
+`stats.load_stats_csv()` reads hash fields and executable names as strings (`_is_text_column`) before numeric conversion. `stats.read_stats_table()` owns string-preserving tidy reloads, used by session loading, comparison and experiment readers. This prevents scientific-notation-looking and leading-zero identifiers from changing across serialization.
+
+`isa.py` now recognizes image/global/flat/scratch/tbuffer/buffer/LDS/export families in its mnemonic denominator. These remain static counts of the selected final assembly, not execution frequencies or stall costs. The separate P2 decoder is a research tool, not an integrated hint optimizer. Its incomplete proposed metric patch was not adopted.

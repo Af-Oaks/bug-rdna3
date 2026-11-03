@@ -1,0 +1,41 @@
+// MB-028: address-sensitive companion to MB-027. The runner's input buffer
+// contains deterministic nonzero values, so a wrong read can change output.
+// count must be a power of two: all selected benchmark geometries enforce it.
+#version 450
+#ifndef STRIDE
+#error "STRIDE must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+
+uint intended_index(uint gid, uint iteration) {
+    return (gid * uint(STRIDE) + iteration * 67u) & (pc.count - 1u);
+}
+
+vec2 expected_value(uint index) {
+    return vec2(float(1u + index % 3u), float(1u + (7u * index) % 5u));
+}
+
+vec2 correction(uint index) {
+    return src.data[index].zw - expected_value(index);
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0; i < pc.iterations; i += 4u) {
+        vec2 p0 = correction(intended_index(gid, i));
+        vec2 p1 = correction(intended_index(gid, i + 1u));
+        vec2 p2 = correction(intended_index(gid, i + 2u));
+        vec2 p3 = correction(intended_index(gid, i + 3u));
+        sum = (sum + input_value.zw) + p0;
+        sum = (sum + input_value.zw) + p1;
+        sum = (sum + input_value.zw) + p2;
+        sum = (sum + input_value.zw) + p3;
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

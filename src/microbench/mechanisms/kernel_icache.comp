@@ -1,0 +1,51 @@
+// MB-018 instruction-cache pressure: one loop body larger than the 32 KB L0 I-cache.
+//
+// Why: MB-007's unroll ladder stopped at 32 steps (a few hundred bytes). Here the
+// body holds BODY steps on four independent chains (throughput, not latency),
+// from ~1 KB to ~100 KB of code depending on the encoding; the work per
+// iteration of `pc.iterations` is the same for every BODY. Each step adds zw
+// exactly once: chain c adds zw * one_c, and the chains are summed at the end
+// after subtracting their starting values, all exact integers.
+#version 450
+#ifndef BODY
+#error "BODY (steps per loop iteration, a multiple of 4) must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define Q c0 = fma(input_value.zw, one0, c0); c1 = c1 + input_value.zw * one1; \
+          c2 = fma(input_value.zw, one2, c2); c3 = c3 + input_value.zw * one3;
+#define Q4 Q Q Q Q
+#define Q16 Q4 Q4 Q4 Q4
+#define Q64 Q16 Q16 Q16 Q16
+#define Q256 Q64 Q64 Q64 Q64
+#define Q1024 Q256 Q256 Q256 Q256
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    uint opaque = pc.iterations >> 31;
+    vec2 one0 = vec2(uintBitsToFloat(0x3f800000u + opaque));
+    vec2 one1 = vec2(uintBitsToFloat(0x3f800000u + (pc.count >> 31)));
+    vec2 one2 = vec2(uintBitsToFloat(0x3f800000u + (gid >> 31)));
+    vec2 one3 = vec2(uintBitsToFloat(0x3f800000u + (opaque << 1)));
+    precise vec2 c0 = vec2(0.0), c1 = vec2(0.0), c2 = vec2(0.0), c3 = vec2(0.0);
+    for (uint i = 0; i < pc.iterations; i += uint(BODY)) {
+#if BODY == 64
+        Q16
+#elif BODY == 256
+        Q64
+#elif BODY == 1024
+        Q256
+#elif BODY == 4096
+        Q1024
+#elif BODY == 8192
+        Q1024 Q1024
+#else
+#error "BODY must be 64, 256, 1024, 4096 or 8192"
+#endif
+    }
+    precise vec2 sum = input_value.xy + c0 + c1 + c2 + c3;
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

@@ -1,0 +1,61 @@
+{
+  "date": "2026-10-26",
+  "files": [
+    {
+      "original": "ONGOING.md",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/ONGOING.md",
+      "sha256": "ef19eb100090802bddc3286edefdb001ea11023fbace5f76623a8daed988f703",
+      "bytes": 28764,
+      "reason": "Preserve active state and package context before opening MB-021 pattern-attack work"
+    },
+    {
+      "original": "docs/findings/rdna3-behavior/INCREMENTS.md",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/docs/findings/rdna3-behavior/INCREMENTS.md",
+      "sha256": "61b875b2b5a7258edb94a1a89d17369127f4d568c5ff28a2fff1d13048631ff8",
+      "bytes": 93097,
+      "reason": "Preserve active state and package context before opening MB-021 pattern-attack work"
+    },
+    {
+      "original": "src/microbench/CONTEXT.md",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/src/microbench/CONTEXT.md",
+      "sha256": "3ee0d1a97280cd6d1f7ef70f24bcb0a919196eb6d2a66886c6ce6f597f86d3d6",
+      "bytes": 5920,
+      "reason": "Preserve active state and package context before opening MB-021 pattern-attack work"
+    },
+    {
+      "original": "src/CONTEXT.md",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/src/CONTEXT.md",
+      "sha256": "13ab99483b7d3e29aae18541d9b03a42ad723c845141afe1928c51551c6096cf",
+      "bytes": 7121,
+      "reason": "Preserve active state and package context before opening MB-021 pattern-attack work"
+    },
+    {
+      "original": "pyproject.toml",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/pyproject.toml",
+      "sha256": "d40afc000b01652efc7a1aeca3112d895038eee2ab2fc11aa16001be091df532",
+      "bytes": 2642,
+      "reason": "Preserve active state and package context before opening MB-021 pattern-attack work"
+    },
+    {
+      "original": "docs/plans/REPLAY_MICROBENCH_GOAL.md",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/docs/plans/REPLAY_MICROBENCH_GOAL.md",
+      "sha256": "e5f9e70382bda83f8e00acbb9c429c0564d7567478a123518e53b58daebf8fb5",
+      "bytes": 10178,
+      "reason": "Preserve before pattern-source and static-occupancy corrections"
+    },
+    {
+      "original": "docs/findings/rdna3-behavior/MODEL.md",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/docs/findings/rdna3-behavior/MODEL.md",
+      "sha256": "602844335fdb037c75c1bb54feb4eaa5156c1d43c9234632ff2c07f9f8068b6d",
+      "bytes": 24882,
+      "reason": "Preserve before pattern-source and static-occupancy corrections"
+    },
+    {
+      "original": "docs/currentResearch.md",
+      "archived": "docs/attic/2026-10-26/pattern-attack-start/docs/currentResearch.md",
+      "sha256": "b786dde21c67d68efec156b0853b7b82e7c0476777e6641eeea1b4d43f25b4bd",
+      "bytes": 6571,
+      "reason": "Preserve before pattern-source and static-occupancy corrections"
+    }
+  ]
+}

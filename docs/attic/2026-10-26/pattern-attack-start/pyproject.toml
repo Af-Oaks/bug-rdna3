@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tcc"
+version = "0.1.0"
+description = "RDNA3 gain-variability investigation toolkit: shader extraction, compiler stats, runtime and shader benchmarks."
+requires-python = ">=3.12"
+dependencies = [
+    # numpy is imported directly (benchmark/canary.py, microbench analyze, the sweep
+    # accumulator); it used to arrive only transitively through pandas.
+    "numpy",
+    "pandas",
+    "jsonschema",
+    "ruff>=0.16.1",
+    "pytest>=8",
+]
+
+[project.scripts]
+tcc = "cli:main"
+
+# Contextual top-level packages under src/ (no umbrella `tcc` package).
+[tool.setuptools]
+package-dir = { "" = "src" }
+packages = ["core", "core.schemas", "shader_extractor", "analysis", "benchmark",
+            "launcher", "microbench", "microbench.fp32_vopd"]
+py-modules = ["cli"]
+
+[tool.setuptools.package-data]
+"core" = ["schemas/*.schema.json"]
+
+# ---------------------------------------------------------------------------
+# Lint. ruff was a declared dependency with no configuration and nothing running
+# it; .ruff_cache/ shows it had been run by hand. The rule set is deliberately
+# narrow -- it encodes conventions the code already follows, so enabling it is
+# not a refactor. Repo-specific rules that ruff cannot express (every Vulkan env
+# comes from profile_env, every thesis-bound subprocess goes through
+# run_recorded, no stubs) live in scripts/lint_repo.py.
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["lib", "build", "_attic", "data", ".venv"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes -- unused imports/names, the real bug class
+    "I",        # import ordering
+    "B",        # bugbear
+    "UP",       # pyupgrade (py312 idioms)
+    "C4",       # comprehensions
+    "RUF",
+]
+# E501 is handled by the formatter's line-length; long explanatory comments in
+# this repo are deliberate and carry the reasoning that CONTEXT.md files expand on.
+# RUF001: this project deliberately writes typographic characters -- x, ->, --
+# -- into user-facing output and generated HTML. Flagging them is noise.
+ignore = ["E501", "B008", "RUF001"]
+
+[tool.pytest.ini_options]
+# Each microbenchmark under src/microbench/ owns its own tests and must be named
+# here explicitly: `testpaths = ["tests"]` alone does not reach a nested folder,
+# so a new microbenchmark's regressions would silently never run.
+testpaths = ["tests", "src/microbench/fp32_vopd/tests", "src/microbench/mechanisms/tests"]
+pythonpath = ["src"]

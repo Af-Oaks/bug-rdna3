@@ -1,0 +1,37 @@
+// MB-038: equal source-level FP32 FMA work in serial and independent chains.
+#version 450
+#ifndef SERIAL
+#error "SERIAL must be defined"
+#endif
+#ifndef FAULT
+#error "FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    vec2 one = vec2(uintBitsToFloat(0x3f800000u + (pc.iterations >> 31)));
+    precise vec2 a = input_value.xy;
+    precise vec2 b = vec2(0.0), c = vec2(0.0), d = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+#if SERIAL
+        a = fma(input_value.zw, one, a); a = fma(input_value.zw, one, a);
+        a = fma(input_value.zw, one, a); a = fma(input_value.zw, one, a);
+#else
+        a = fma(input_value.zw, one, a); b = fma(input_value.zw, one, b);
+        c = fma(input_value.zw, one, c); d = fma(input_value.zw, one, d);
+#endif
+#if FAULT
+        a = fma(input_value.zw, one, a);
+#endif
+    }
+#if !SERIAL
+    a = ((a + b) + c) + d;
+#endif
+    dst.data[gid] = vec4(a, input_value.zw);
+}

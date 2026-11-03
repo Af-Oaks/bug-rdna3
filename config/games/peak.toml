@@ -6,8 +6,9 @@ name = "PEAK"
 kind = "steam"
 appid = 3527290
 runtime = "proton"
-engine = "unknown"  # TODO verify
-api = "unknown"  # TODO verify
+engine = "Unity"  # user-stated 2026-10-06
+api = "mixed"  # user (2026-10-06): Unity on Proton. Evidence: 153/200 "Khronos" (DXVK tag), 33/200 vkd3d-proton (D3D12), 14/200 glslang; ships D3D12Core.dll but has no vkd3d-proton.cache.
+# api evidence source: SPIR-V generator sample of ~200 modules from the merged corpus (tcc corpus api-detect --sample 200) plus a search for vkd3d-proton.cache in the install, 2026-10-06.
 # cohort NOT yet measured -- set only after a real gen-over-gen A/B.
 cohort = "unclassified"
 

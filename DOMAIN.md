@@ -1,7 +1,7 @@
 # Domain — what is measured, how, and what the words mean
 
 The mechanism, end to end. Per-package detail is in `src/**/CONTEXT.md`; project
-rules are in [REPOCONTEXT.md](REPOCONTEXT.md); live status is
+rules are in [.rules/](.rules/README.md); live status is
 [ONGOING.md](ONGOING.md); the work queue is [TODO.md](TODO.md).
 
 ## Framing
@@ -10,8 +10,8 @@ Measure how wave-size policy, VOPD formation and resource usage condition the
 execution-time effect of controlled scheduling interventions on RX 7800 XT,
 Navi 32, gfx1101. Historical generational reviews motivate the question;
 this bench has no documented RDNA2 device. The active definitions and evidence
-limits are in [docs/METRICS.md](docs/METRICS.md) and
-[docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+limits are in [.rules/METRICS.md](.rules/METRICS.md) and
+[.rules/METHODOLOGY.md](.rules/METHODOLOGY.md).
 
 Stack: Linux, Vulkan, Mesa RADV/ACO, with Steam/Proton inputs where applicable.
 
@@ -180,7 +180,7 @@ From `fossilize-disasm --target isa`, parsed by `analysis/isa.py` (top-N offende
 Runtime: MangoHud frametime CSVs. The parser drops frames above 200 ms, which
 can remove real stutters as well as menus/pauses. Retain raw data and define scene
 boundaries independently. The reported 1% low uses `1000/p99(frametime)`;
-it is not the mean of the slowest 1%. See [METRICS](docs/METRICS.md).
+it is not the mean of the slowest 1%. See [METRICS](.rules/METRICS.md).
 
 ## Metric 3 — shaderbench, and the scope limit SB-0 found
 
@@ -225,7 +225,7 @@ Timing: the executor timestamps a batch and divides elapsed time by dispatch
 iterations. The Python layer drops the slowest repetition by default and averages
 the rest. Order alternation can reduce drift confounding but does not prove its
 cancellation; one-sided trimming can bias relative effects too. Use untrimmed paired
-results as primary under [METHODOLOGY](docs/METHODOLOGY.md).
+results as primary under [METHODOLOGY](.rules/METHODOLOGY.md).
 
 **Historical null report:** stock vs custom on Mechabellum, six stable shaders,
 mean −0.186%, median −0.008%. Re-establish timing calibration for each new study;
@@ -261,7 +261,7 @@ precludes a whole-game ACO/LLVM conclusion. See [ARM1](docs/ARM1_CORPUS.md).
 
 `max_waves` counts wave32-equivalent capacity in this RADV revision;
 `inverse_throughput` is already wave64-normalized and is a compiler model.
-[METRICS](docs/METRICS.md) owns those definitions. No new GPU measurements
+[METRICS](.rules/METRICS.md) owns those definitions. No new GPU measurements
 were made during the September 7 consolidation.
 
 ## The modification

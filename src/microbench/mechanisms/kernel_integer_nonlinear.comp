@@ -1,0 +1,34 @@
+// MB-035: integer chains with all result words validated by host oracles.
+#version 450
+#ifndef SERIAL
+#error "SERIAL must be defined"
+#endif
+#ifndef FAULT
+#error "FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { uvec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+
+uint step_value(uint x) {
+#if FAULT
+    return (1664525u * x + 1013904223u) ^ (x >> 15u);
+#else
+    return (1664525u * x + 1013904223u) ^ (x >> 16u);
+#endif
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    uint seed = gid * 5u + 1u;
+    uint a = seed, b = seed + 17u, c = seed + 37u, d = seed + 71u;
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+#if SERIAL
+        a = step_value(a); a = step_value(a); a = step_value(a); a = step_value(a);
+#else
+        a = step_value(a); b = step_value(b); c = step_value(c); d = step_value(d);
+#endif
+    }
+    dst.data[gid] = uvec4(a, b, c, d);
+}

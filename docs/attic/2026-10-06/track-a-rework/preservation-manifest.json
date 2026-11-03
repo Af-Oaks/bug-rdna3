@@ -1,0 +1,41 @@
+{
+  "date": "2026-10-06",
+  "files": [
+    {
+      "original_path": "docs/currentResearch.md",
+      "archived_path": "docs/attic/2026-10-06/track-a-rework/docs/currentResearch.md",
+      "sha256": "4ae2e25927374aae64fd1653126563bd48a2a2ed66c32696eb27602fcf3e4059",
+      "bytes": 4703,
+      "reason": "Preserve the pre-rework text before the user-requested Track A rearrangement (compiler-first, clock-free; timing parked as Track B) on 2026-10-05/06."
+    },
+    {
+      "original_path": "docs/ARM1_CORPUS.md",
+      "archived_path": "docs/attic/2026-10-06/track-a-rework/docs/ARM1_CORPUS.md",
+      "sha256": "eff18fffe0c53eb7afb327e1d61b316d5a85e0bf7e5c8cbe944f1119daab0972",
+      "bytes": 9107,
+      "reason": "Preserve the pre-rework text before the user-requested Track A rearrangement (compiler-first, clock-free; timing parked as Track B) on 2026-10-05/06."
+    },
+    {
+      "original_path": "docs/plans/RDNA3_BEHAVIOR_KICKOFF.md",
+      "archived_path": "docs/attic/2026-10-06/track-a-rework/docs/plans/RDNA3_BEHAVIOR_KICKOFF.md",
+      "sha256": "493b95a105196eca164854e3fa9837ddd1b8f5c8759cfb4fe0f0e78c9868992b",
+      "bytes": 11826,
+      "reason": "Preserve the pre-rework text before the user-requested Track A rearrangement (compiler-first, clock-free; timing parked as Track B) on 2026-10-05/06."
+    },
+    {
+      "original_path": "docs/findings/rdna3-behavior/MODEL.md",
+      "archived_path": "docs/attic/2026-10-06/track-a-rework/docs/findings/rdna3-behavior/MODEL.md",
+      "sha256": "81bd99c586c2555bbbcd81c306629ac29e93b473d08ed643b6192a8351223325",
+      "bytes": 8176,
+      "reason": "Preserve the pre-rework text before the user-requested Track A rearrangement (compiler-first, clock-free; timing parked as Track B) on 2026-10-05/06."
+    },
+    {
+      "original_path": "ONGOING.md",
+      "archived_path": "docs/attic/2026-10-06/track-a-rework/ONGOING.md",
+      "sha256": "58e569c557084057fd060a39a9de4572bc8f93d3b11de106a41b7b902e0ec619",
+      "bytes": 10253,
+      "reason": "Preserve the pre-rework text before the user-requested Track A rearrangement (compiler-first, clock-free; timing parked as Track B) on 2026-10-05/06."
+    }
+  ],
+  "note": "In-place line edits made 2026-10-05 to .rules/WORKFLOW.md and .rules/skills/run-experiment/SKILL.md (the commit->exploratory rule) were not archived first; .rules/ is untracked, so their prior text is quoted in the MB-003 increment record instead."
+}

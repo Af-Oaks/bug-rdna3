@@ -1,0 +1,24 @@
+{
+  "session": "20260909-105056_research_mental-notes-review",
+  "command": [
+    "/home/methos/Documents/faculdade/TCC_bug_amd/build/venv/bin/python",
+    "docs/findings/rdna3-behavior/audit_bk002.py",
+    "data/sessions/canary/20260908-181115_canary_bk002-qualification/bench/canary/bk002-final_summary.json",
+    "/home/methos/Documents/faculdade/TCC_bug_amd/docs/findings/mental-notes-2026-09-09/BK-002-REAUDIT.json"
+  ],
+  "returncode": 0,
+  "mesa_commit": "6e3d8057357e9375952343c6ed7bc4ef0237f5c7",
+  "local_inputs": {
+    "mental_notes.txt": "24f87c6d87f2884644e4ec671b2f4a19df3c74f3a305ccad8e9964d920089fa0",
+    "docs/findings/rdna3-behavior/audit_bk002.py": "4f84f1b5bb37fb1c51e0db4d139674e1b31552a0223d1e24193f4e227a54730e",
+    "data/sessions/canary/20260908-181115_canary_bk002-qualification/bench/canary/bk002-final_summary.json": "70da8edbdf5536df21564f2ff9231721e2ca76fe5f8b32f50681b52d122e240d",
+    "shaderlab/harness/canary_fp32.comp": "e4420c70b57bda40ad718aa007b0c7b00c44649fa6797a57e2791565286b3e08",
+    "shaderlab/harness/canary_runner.cpp": "3e96ea5950aeb53b0e7570b23c2f13ee6d936420f94b840cc24eccb1323707fe",
+    "src/benchmark/canary.py": "bf2fe9bc6d08a473a960f93988658c13a0c6cfa2fb8fe99d1ce5266a5c3a9423",
+    "src/core/gpuclock.py": "6087ec8fdb9890769db9166c97178d7c160ef2f5e3a2978b7a09dc8d3efaf4d3",
+    "lib/mesa/src/amd/compiler/aco_scheduler_ilp.cpp": "1e054791edefb77f09a741c99ba1eb46f00f274092ea2a0fec2078202254bc93",
+    "lib/mesa/src/amd/compiler/aco_interface.cpp": "a19f1d12a9824cd39ba5a297c60fe3191dd3aa848b7117d566ddd5346d2dd428",
+    "lib/mesa/src/amd/common/ac_shader_util.c": "6dddb2c07ca3fa208ffcb0c2925ca0f814505e9ac85cef490fab15aedb20587f",
+    "pdf_context/rdna3-shader-instruction-set-architecture-feb-2023_0.pdf": "d87bdd09e85839e86c1374b5485f76c57cbb81a3bfbd4eb8a5ab197509151a72"
+  }
+}

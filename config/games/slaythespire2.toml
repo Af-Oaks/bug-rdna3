@@ -7,7 +7,7 @@ kind = "steam"
 appid = 2868840
 runtime = "proton"
 engine = "unknown"  # TODO verify
-api = "unknown"  # TODO verify
+api = "vulkan"  # detected from SPIR-V generator, tcc corpus api-detect
 # cohort NOT yet measured -- set only after a real gen-over-gen A/B.
 cohort = "unclassified"
 

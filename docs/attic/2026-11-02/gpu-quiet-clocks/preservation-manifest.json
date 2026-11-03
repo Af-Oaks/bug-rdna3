@@ -1,0 +1,33 @@
+{
+ "date": "2026-11-02",
+ "files": [
+  {
+   "original": ".rules/METHODOLOGY.md",
+   "archived": "docs/attic/2026-11-02/gpu-quiet-clocks/METHODOLOGY.md",
+   "sha256": "3b43b2589f3ec4ba5b9c4b5844da74ef027353656faad135e12923c3ef95b3dc",
+   "bytes": 7467,
+   "reason": "User direction 2026-11-02: GPU clock policy (profile_standard reference, +<=6% sclk/mclk/both profiles, in-kernel clock counting) and the quiet-run script that detaches the desktop from the GPU become rules (.rules/GPU_CLOCKS.md). The version before that edit is preserved here."
+  },
+  {
+   "original": ".rules/README.md",
+   "archived": "docs/attic/2026-11-02/gpu-quiet-clocks/README.md",
+   "sha256": "3e9e25f05ccb746de0b5bd1345d74ac3a8b13281defbe7a45e1d9bffaa5c1dcc",
+   "bytes": 1775,
+   "reason": "User direction 2026-11-02: GPU clock policy (profile_standard reference, +<=6% sclk/mclk/both profiles, in-kernel clock counting) and the quiet-run script that detaches the desktop from the GPU become rules (.rules/GPU_CLOCKS.md). The version before that edit is preserved here."
+  },
+  {
+   "original": ".rules/skills/bench-deterministic/SKILL.md",
+   "archived": "docs/attic/2026-11-02/gpu-quiet-clocks/bench-deterministic-SKILL.md",
+   "sha256": "4301b88fcf1b42819e82ea1521674441f4091650fa672dddae7ff05d77b83f4a",
+   "bytes": 2479,
+   "reason": "User direction 2026-11-02: GPU clock policy (profile_standard reference, +<=6% sclk/mclk/both profiles, in-kernel clock counting) and the quiet-run script that detaches the desktop from the GPU become rules (.rules/GPU_CLOCKS.md). The version before that edit is preserved here."
+  },
+  {
+   "original": "ONGOING.md",
+   "archived": "docs/attic/2026-11-02/gpu-quiet-clocks/ONGOING.md",
+   "sha256": "b6b355c47dba6c0270c9eeb243ecf6c41c69508e13e864cdceb40fd8cde7a3a4",
+   "bytes": 35994,
+   "reason": "User direction 2026-11-02: GPU clock policy (profile_standard reference, +<=6% sclk/mclk/both profiles, in-kernel clock counting) and the quiet-run script that detaches the desktop from the GPU become rules (.rules/GPU_CLOCKS.md). The version before that edit is preserved here."
+  }
+ ]
+}

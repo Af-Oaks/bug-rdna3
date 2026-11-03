@@ -1,0 +1,35 @@
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer InBuf {
+    vec4 in_data[];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer OutBuf {
+    vec4 out_data[];
+};
+
+layout(push_constant) uniform Constants {
+    uint count;
+    uint iterations;
+} pc;
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+
+    vec4 v = in_data[gid];
+    float a = v.x;
+    float b = v.y;
+    float c = v.z;
+    float d = v.w;
+
+    for (uint i = 0; i < pc.iterations; ++i) {
+        a = fract(a + b);
+        c = fract(c + d);
+        b = fract(b + a);
+        d = fract(d + c);
+    }
+
+    out_data[gid] = vec4(a, b, c, d);
+}

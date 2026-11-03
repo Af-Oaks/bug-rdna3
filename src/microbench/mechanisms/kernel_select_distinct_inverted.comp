@@ -1,0 +1,38 @@
+// MB-026: select between distinct, observable values with a closed-form oracle.
+// Each four-step group selects the larger value twice. For even gid each
+// selected increment is 2; for odd gid it is 1. Subtract the known total once
+// after the loop, so the existing exact-output oracle remains independent.
+#version 450
+#ifndef SELECT_MODE
+#error "SELECT_MODE must be 0 (conditional) or 1 (bitwise)"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0; i < pc.iterations; i += 4u) {
+        for (uint s = 0; s < 4u; ++s) {
+            uint phase = i + s;
+            uint bit = ((gid + phase) & 1u) ^ 1u; // Deliberate faulty control.
+            precise vec2 high = input_value.zw + vec2(float(1u + (phase & 1u)));
+#if SELECT_MODE == 0
+            precise vec2 chosen = bit != 0u ? high : input_value.zw;
+#elif SELECT_MODE == 1
+            uint mask = 0u - bit;
+            uvec2 chosen_bits = (floatBitsToUint(high) & uvec2(mask)) |
+                                (floatBitsToUint(input_value.zw) & ~uvec2(mask));
+            precise vec2 chosen = uintBitsToFloat(chosen_bits);
+#else
+#error "unsupported SELECT_MODE"
+#endif
+            sum += chosen;
+        }
+    }
+    sum -= vec2(float(pc.iterations / 2u) * float(2u - (gid & 1u)));
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

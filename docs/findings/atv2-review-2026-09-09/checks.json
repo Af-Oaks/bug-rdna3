@@ -1,0 +1,54 @@
+{
+  "date": "2026-09-09",
+  "kind": "documentation-only review",
+  "build": {
+    "build": {
+      "command": [
+        "latexmk",
+        "-pdf",
+        "-interaction=nonstopmode",
+        "-halt-on-error",
+        "-file-line-error",
+        "ATV2_v4.tex"
+      ],
+      "returncode": 0,
+      "stderr_tail": ""
+    },
+    "revision": 4,
+    "tex": "/home/methos/Documents/faculdade/TCC_bug_amd/docs/faculdade/atv2/ATV2_v4.tex",
+    "pdf": "/home/methos/Documents/faculdade/TCC_bug_amd/docs/faculdade/atv2/ATV2_v4.pdf",
+    "problems": [],
+    "pages": 4,
+    "unresolved_marks": 0,
+    "log_failures": [],
+    "overfull_boxes": 0,
+    "sha256": {
+      "tex": "8908996dab4da2d226d09e0caa8c4c22e86f0d4206b8ed712f27d07624e49854",
+      "pdf": "1e76d58cf6c3fc775680ad8b8d09a6bf97a09c7ce2b9d882568910a042d6c302"
+    },
+    "status": "ok"
+  },
+  "checks": {
+    "preserved_inputs_hashes": "PASS: 4 archived inputs, original v3 artifacts unchanged",
+    "citation_keys": "PASS: every bibliography key cited",
+    "paper_summary_structure": "PASS: two summaries, three paragraphs each",
+    "required_assignment_fields": "PASS: manual review against assignment PDF and DOCX template",
+    "pdf_layout": "PASS: rendered pages inspected before reference-only page break; final PDF extraction and validation passed",
+    "repository_lint": {
+      "command": "rtk proxy ./build/venv/bin/python scripts/lint_repo.py",
+      "result": "lint_repo: clean"
+    },
+    "ruff": {
+      "command": "rtk proxy ./build/venv/bin/python -m ruff check src tests scripts",
+      "result": "All checks passed!"
+    }
+  },
+  "size_comparison": {
+    "v3_pdf_extracted_words": 2319,
+    "v4_pdf_extracted_words": 1320
+  },
+  "limits": [
+    "Course slides unavailable; classification follows chapter 5 as a conditional stage.",
+    "No experimental or timing claim validated by this documentation review."
+  ]
+}

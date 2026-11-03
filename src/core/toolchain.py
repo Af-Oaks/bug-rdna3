@@ -19,6 +19,7 @@ FOSSILIZE_TOOLS = (
     "fossilize-prune",
     "fossilize-disasm",
     "fossilize-replay",
+    "fossilize-replay-tcc",   # patched replayer used for every stats replay; see foz.REPLAY_TOOL
     "fossilize-synth",
 )
 REQUIRED_SYSTEM_TOOLS = ("glslangValidator", "spirv-dis", "steam")

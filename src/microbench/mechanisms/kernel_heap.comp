@@ -1,0 +1,55 @@
+// MB-025 descriptor-heap index inside a loop (the vkd3d-proton pattern).
+//
+// Why: vkd3d-proton titles index a bindless descriptor heap with a loop-varying value, so
+// the descriptor load cannot be hoisted out of the loop: after the licm patch, 196
+// cyberpunk2077 and 236 armoredcore6 sampled shaders keep an in-loop s_load (A3 census,
+// 2026-10-27). Here binding 2 is an array of HEAP descriptors of the zero probe (runner
+// --heap). Each pass reads two probe words per lane through probe[h], with h a dynamically
+// uniform index: an s_load of the descriptor, then a buffer_load through it.
+//   MODE 0: h varies per pass; descriptor and words are loaded where they are used
+//   MODE 1: the same loads software-pipelined: the words for the next pass are loaded at the
+//           end of this one (a source remedy; a compiler pipeliner would emit the same)
+//   MODE 2: h fixed for the whole dispatch (the reload licm could hoist; control)
+// Each pass adds zw exactly eight times; every probe word is +0.0.
+#version 450
+#if !defined(HEAP) || !defined(MODE)
+#error "HEAP and MODE must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly buffer Probe { vec4 data[]; } probe[HEAP];
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if MODE == 2
+#define SLOT(pass, j) ((pc.iterations + (j) * 977u) & (HEAP - 1u))
+#else
+#define SLOT(pass, j) (((pass) * 40503u + (j) * 977u + pc.iterations) & (HEAP - 1u))
+#endif
+#define WORD(pass, j) probe[SLOT(pass, j)].data[(gid + (pass) * 8u + (j) * 31u) & 255u]
+#define ADDS sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; \
+    sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+#if MODE == 1
+    vec4 next0 = WORD(0u, 0u), next1 = WORD(0u, 1u);
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        uint pass = i >> 3;
+        sum += next0.xy;
+        sum += next1.xy;
+        ADDS
+        next0 = WORD(pass + 1u, 0u);
+        next1 = WORD(pass + 1u, 1u);
+    }
+#else
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        uint pass = i >> 3;
+        sum += WORD(pass, 0u).xy;
+        sum += WORD(pass, 1u).xy;
+        ADDS
+    }
+#endif
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

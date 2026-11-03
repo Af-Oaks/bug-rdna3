@@ -1,0 +1,42 @@
+--- a/cli/device.cpp	2026-10-06 20:06:15.165447242 -0300
++++ b/cli/device.cpp	2026-10-06 20:06:15.166757566 -0300
+@@ -328,6 +328,24 @@
+ 		return false;
+ 	}
+ 
++	// TCC patch 0002 (2026-10-06): the device is created from the FIRST application
++	// info in the database (lowest hash). In databases holding several recorded
++	// applications that record can be Vulkan 1.0/1.1 while other applications'
++	// modules are SPIR-V 1.5/1.6, which validate_module_capabilities() then rejects
++	// together with every pipeline using them. Promote to the highest version both
++	// loader and GPU support. RADV's shader compilation does not key on the device
++	// API version; the coverage-neutrality check in MB-005 verifies that on records.
++	{
++		uint32_t promoted = instance_api_version < gpu_api_version ? instance_api_version : gpu_api_version;
++		if (target_api_version < promoted)
++		{
++			LOGI("TCC patch: promoting device API version %u.%u -> %u.%u.\n",
++			     VK_VERSION_MAJOR(target_api_version), VK_VERSION_MINOR(target_api_version),
++			     VK_VERSION_MAJOR(promoted), VK_VERSION_MINOR(promoted));
++			target_api_version = promoted;
++		}
++	}
++
+ 	api_version = target_api_version;
+ 
+ 	vector<const char *> active_device_extensions;
+@@ -414,7 +432,13 @@
+ 			replacement_robustness2.nullDescriptor = VK_TRUE;
+ 		}
+ 
+-		if (application_info_promote_fragment_shading_rate(opts.application_info) &&
++		// TCC patch 0002: upstream promotes fragment shading rate only when the FIRST
++		// application info is vkd3d. In mixed databases the first record is often
++		// another application, and every vkd3d pipeline created with
++		// RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT is then rejected (onimusha:
++		// 27,814 graphics pipelines). RADV's compile path does not read these
++		// features, so promote whenever they were not recorded.
++		if ((application_info_promote_fragment_shading_rate(opts.application_info) || true) &&
+ 		    find_pnext<VkPhysicalDeviceFragmentShadingRateFeaturesKHR>(
+ 				    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR,
+ 				    opts.features->pNext) == nullptr)

@@ -1,0 +1,49 @@
+# ARMORED CORE VI FIRES OF RUBICON -- appid 1888160, cache verified present in
+# /mnt/SataSSD/SteamGames on 2026-09-08, added to the corpus on the user's request.
+#
+# Capture history. The 2026-09-08 snapshot came from a couple of minutes of play
+# (user's statement): 3,197 graphics pipelines. After further play it was
+# re-collected and rebuilt on 2026-10-06: 40.6 MB, 6 files (4 run_recorded),
+# 8,828 graphics (8,640 run_recorded), 139 compute, 12 raytracing. It is no
+# longer a known-incomplete slice, though like every capture it covers only the
+# content actually played.
+#
+# Runs under Proton: Steam's CompatToolMapping pins 1888160 to "proton_hotfix"
+# and a 617 MB compatdata prefix exists. Its DXVK_state_cache directory is
+# empty, consistent with a D3D12 title reaching Vulkan through vkd3d-proton
+# rather than DXVK. `tcc corpus api-detect` agrees: 24/24 sampled modules report
+# SPIR-V generator Unknown(30017), which shader_extractor/generator.py maps to vkd3d
+# on the basis of remnant2's independently established case. That mapping is an
+# inference, not a registered Khronos generator id.
+#
+# Evidence value (2026-10-06): 4 of the 6 live cache files sit under
+# steamapprun_* run directories, so collect() classifies them run_recorded --
+# pipelines this machine's GPU and driver actually compiled. A 668 KB whitelist
+# and a 25 KB precache file make up the rest, which is why 188 of the 8,828
+# merged graphics pipelines are not run_recorded. (2026-09-08 counts, from the
+# short first session: 3,197 graphics, 68 compute, 1 raytracing, all run_recorded.)
+[game]
+slug = "armoredcore6"
+name = "ARMORED CORE VI FIRES OF RUBICON"
+kind = "steam"
+appid = 1888160
+runtime = "proton"
+engine = "unknown"  # TODO verify (FromSoftware in-house; not measured here)
+api = "vkd3d"  # detected from SPIR-V generator, tcc corpus api-detect
+# cohort NOT yet measured -- set only after a real gen-over-gen A/B.
+cohort = "unclassified"
+
+[benchmark]
+type = "manual-scene"
+trigger = "menu"
+launch_args = []
+duration_hint_s = 180
+instructions = """
+Corpus source only: this entry exists so the recorded pipeline cache can be
+collected and replayed. No capture protocol has been defined for this title.
+"""
+
+[foz]
+# Matches both layouts (flat fozpipelinesv6/*.foz and the nested
+# steamapprun_pipeline_cache.<hex>/ directories). Files only.
+cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"

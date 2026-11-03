@@ -1,0 +1,48 @@
+diff -ru a/src/amd/vulkan/radv_perfcounter.c b/src/amd/vulkan/radv_perfcounter.c
+--- a/src/amd/vulkan/radv_perfcounter.c	2026-10-24 23:40:08.145704005 -0300
++++ b/src/amd/vulkan/radv_perfcounter.c	2026-10-24 23:40:22.790270449 -0300
+@@ -206,6 +206,8 @@
+ enum {
+    TCP_PERF_SEL_REQ_GFX10 = CTR(TCP, 0x9),
+    TCP_PERF_SEL_REQ_MISS_GFX10 = CTR(TCP, 0x12),
++   /* GFX11 moved REQ_MISS; same select as ac_spm.c gfx11_tcp_perf_sel_req_miss. */
++   TCP_PERF_SEL_REQ_MISS_GFX11 = CTR(TCP, 0x11),
+ };
+ 
+ #define CTR_NUM_SIMD CONSTANT(pdev->info.compiler_info.num_simd_per_compute_unit * pdev->info.num_cu)
+@@ -262,8 +264,13 @@
+              CONSTANT(32), CONSTANT(0), CONSTANT(0), CONSTANT(0), CONSTANT(0));
+    }
+ 
+-   ADD_PC(RADV_PC_OP_REVERSE_RATIO, BYTES, "L0 cache hit ratio", "Memory", "Hit ratio of L0 cache", L0_CACHE_HIT_RATIO,
+-          TCP_PERF_SEL_REQ_MISS_GFX10, TCP_PERF_SEL_REQ_GFX10);
++   if (pdev->info.gfx_level >= GFX11) {
++      ADD_PC(RADV_PC_OP_REVERSE_RATIO, BYTES, "L0 cache hit ratio", "Memory", "Hit ratio of L0 cache",
++             L0_CACHE_HIT_RATIO, TCP_PERF_SEL_REQ_MISS_GFX11, TCP_PERF_SEL_REQ_GFX10);
++   } else {
++      ADD_PC(RADV_PC_OP_REVERSE_RATIO, BYTES, "L0 cache hit ratio", "Memory", "Hit ratio of L0 cache",
++             L0_CACHE_HIT_RATIO, TCP_PERF_SEL_REQ_MISS_GFX10, TCP_PERF_SEL_REQ_GFX10);
++   }
+    ADD_PC(RADV_PC_OP_REVERSE_RATIO, BYTES, "L1 cache hit ratio", "Memory", "Hit ratio of L1 cache", L1_CACHE_HIT_RATIO,
+           GL1C_PERF_SEL_REQ_MISS, GL1C_PERF_SEL_REQ);
+    if (pdev->info.gfx_level >= GFX10_3) {
+diff -ru a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
+--- a/src/amd/vulkan/radv_physical_device.c	2026-10-24 23:40:08.125704007 -0300
++++ b/src/amd/vulkan/radv_physical_device.c	2026-10-24 23:40:22.789702719 -0300
+@@ -59,8 +59,14 @@
+    const struct radv_instance *instance = radv_physical_device_instance(pdev);
+ 
+    /* SQTT / SPM interfere with the register states for perf counters, and
+-    * the code has only been tested on GFX10.3 */
+-   return pdev->info.gfx_level == GFX10_3 && !(instance->vk.trace_mode & RADV_TRACE_MODE_RGP);
++    * the code has only been tested on GFX10.3.
++    *
++    * TCC telemetry build: also expose it on GFX11 (gfx1101). Every counter this
++    * enables is checked against the fp32_vopd specimen's exact wave and
++    * instruction counts before any value from it is used; this build is never
++    * used to compile or time a contrast. */
++   return (pdev->info.gfx_level == GFX10_3 || pdev->info.gfx_level == GFX11) &&
++          !(instance->vk.trace_mode & RADV_TRACE_MODE_RGP);
+ }
+ 
+ static bool

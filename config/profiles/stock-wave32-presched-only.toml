@@ -1,0 +1,29 @@
+# B with BOTH post-RA schedulers off (ILP and VOPD); the pre-RA scheduler kept.
+#
+# Added 2026-10-05. This profile exists to be the reference for
+# stock-wave32-nosched. ACO_DEBUG=nosched turns off three passes at once
+# (aco_ir.cpp:35: DEBUG_NO_SCHED | DEBUG_NO_SCHED_ILP | DEBUG_NO_SCHED_VOPD), and
+# there is no flag for the pre-RA scheduler alone. Comparing nosched against this
+# profile leaves exactly one pass different: `schedule_program`
+# (aco_interface.cpp:126), the register-pressure-aware scheduler that runs before
+# register allocation. That is the registers/occupancy mechanism's intervention.
+
+[profile]
+name = "stock-wave32-presched-only"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+ACO_DEBUG = "nosched-ilp,nosched-vopd"
+
+[bite]
+baseline = "stock-wave32"
+metric = "inverse_throughput"
+change = "differs"
+min_fraction = 0.25
+note = "Comma list parsed by parse_debug_string into DEBUG_NO_SCHED_ILP|DEBUG_NO_SCHED_VOPD. Floor fixed 2026-10-05 before measurement."

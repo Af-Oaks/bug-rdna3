@@ -7,7 +7,9 @@
 # ...but not the ai-memory skills: those are installed and refreshed by an
 # external MCP server, so tracking them would produce churn nobody authored.
 .claude/skills/ai-memory-*/
-.agents
+.agents/*
+!.agents/skills/
+.agents/skills/*
 .ruff_cache/
 .venv
 .vscode
@@ -20,10 +22,10 @@ Apresentacao.drawio
 _attic/
 # Big local data: sessions, foz caches, archives, shaderlab outputs
 data/*
-# ...but results ARE the evidence of record and must be versioned. Re-running an
-# experiment writes a new run_id; nothing is ever overwritten. See
-# docs/RESEARCH_CONTINUATION.md R7. (Added 2026-09-02.)
-!data/results/
+# Results stay local (user decision 2026-11-02: data/results is 14 GB and must not
+# reach the remote). Files committed before that remain tracked until removed from the
+# index explicitly. Quiet-run outputs (data/gpu_quiet, data/microbench) are local too.
+# The master run index stays versioned.
 !data/ledger/
 
 # Prebuilt binaries (RGA tarball, GravityMark, etc.)
@@ -80,3 +82,16 @@ docs/attic/**/*.log
 docs/attic/**/*.fls
 docs/attic/**/*.fdb_latexmk
 docs/attic/**/*.synctex.gz
+
+!.agents/skills/bench-deterministic
+!.agents/skills/claim-audit
+!.agents/skills/context-sync
+!.agents/skills/foz-capture
+!.agents/skills/increment
+!.agents/skills/preproject-build
+!.agents/skills/profile-audit
+!.agents/skills/run-experiment
+
+# Preserve reviewed research tools and their archival sources.
+!docs/findings/llvm-coverage/tools/
+!docs/attic/**/tools/

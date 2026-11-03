@@ -1,0 +1,28 @@
+# A (RADV's default wave policy) compiled by the maskvcc ACO variant (Track A remedy, A2/A5).
+#
+# Added 2026-10-27. In wave64 ACO steers every compare result into VCC, so a compare that
+# rewrites VCC after a v_cndmask read it pays s_waitcnt_depctr va_vcc (GFX11
+# VALUMaskWriteHazard, MB-023: 28-58% slower than wave32 at low occupancy).
+# scripts/aco-patches/maskvcc/0001 drops that VCC affinity for wave64 on GFX11, so the
+# round-robin SGPR allocator spreads successive masks over different pairs. Built by
+# scripts/build_mesa_aco_variant.sh maskvcc; every dispatch records the ICD and library hash.
+
+[profile]
+name = "stock-maskvcc"
+driver = "stock"
+radv_debug = []
+radv_perftest = []
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+VK_ICD_FILENAMES = "/home/methos/Documents/faculdade/TCC_bug_amd/build/install_aco_maskvcc/share/vulkan/icd.d/radeon_icd.x86_64.json"
+
+[bite]
+baseline = "stock"
+metric = "code_size"
+change = "differs"
+min_fraction = 0.005
+note = "Only wave64 stages with VOPC compares or lane-mask VOP2 operands move (VOP3 encodings are longer). 0.5% set 2026-10-27 before any corpus data; per kernel the bite is the MB-023c static gate (depctr count)."

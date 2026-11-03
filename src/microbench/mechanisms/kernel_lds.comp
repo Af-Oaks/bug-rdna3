@@ -1,0 +1,43 @@
+// MB-015 LDS bank conflicts and barriers.
+//
+// Why: the replayed AC6 frames spend 0.8% of their instructions on LDS and 0.1%
+// on barriers, so they cannot say what LDS access patterns cost; compute passes in
+// other titles lean on both. Each step writes a lane's +0.0 to shared memory at
+// lid * STRIDE, optionally barriers, then reads a neighbour's slot, and adds zw
+// plus the value read. STRIDE spreads or stacks the lanes on the LDS banks.
+#version 450
+#ifndef STRIDE
+#error "STRIDE (words between lanes) must be defined"
+#endif
+#ifndef BARRIER
+#error "BARRIER must be 0 or 1"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint WORDS = 4096u;
+shared float buf[WORDS];
+#if BARRIER == 1
+#define SYNC barrier();
+#else
+#define SYNC
+#endif
+#define STEP buf[(lid * STRIDE) & (WORDS - 1u)] = sum.x * zero; SYNC \
+    sum = sum + input_value.zw + vec2(buf[((lid + 1u) * STRIDE) & (WORDS - 1u)]); SYNC
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+    uint opaque = pc.iterations >> 31;
+    float zero = uintBitsToFloat(opaque);
+    for (uint k = lid; k < WORDS; k += 64u) buf[k] = zero;   // every slot starts at +0.0
+    barrier();
+    // Out-of-range lanes keep running the loop so every barrier is reached by the
+    // whole workgroup; only the store is guarded.
+    vec4 input_value = gid < pc.count ? src.data[gid] : vec4(0.0);
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0; i < pc.iterations; i += 4u) {
+        STEP STEP STEP STEP
+    }
+    if (gid < pc.count) dst.data[gid] = vec4(sum, input_value.zw);
+}

@@ -1,0 +1,49 @@
+{
+  "date": "2026-09-08",
+  "scope": "Documentation/source checks only; no GPU runs, compiler changes or new measured behavior",
+  "source_verification": {
+    "manual": "R01, cover 15-Aug-2023, section 7.6; official vendor text consulted",
+    "mesa_commit": "6e3d8057357e9375952343c6ed7bc4ef0237f5c7",
+    "mesa_worktree": "",
+    "input_sha256": {
+      "pdf_context/rdna3-shader-instruction-set-architecture-feb-2023_0.pdf": "d87bdd09e85839e86c1374b5485f76c57cbb81a3bfbd4eb8a5ab197509151a72",
+      "lib/mesa/src/amd/compiler/aco_interface.cpp": "a19f1d12a9824cd39ba5a297c60fe3191dd3aa848b7117d566ddd5346d2dd428",
+      "lib/mesa/src/amd/compiler/aco_scheduler_ilp.cpp": "1e054791edefb77f09a741c99ba1eb46f00f274092ea2a0fec2078202254bc93"
+    }
+  },
+  "preservation": {
+    "manifest": "docs/attic/2026-09-08/behavior-kickoff/preservation-manifest.json",
+    "files": 10,
+    "hashes_match": true
+  },
+  "rules": {
+    "lines": 585,
+    "limit": 1500
+  },
+  "local_links": {
+    "files_checked": 13,
+    "broken": []
+  },
+  "entry_points": "Eight research skills resolve to their canonical .rules files from both .agents and .claude",
+  "code_tests": "Not rerun: this increment changed documentation only",
+  "artifact_sha256": {
+    ".rules/REPORTING.md": "412f9f432ee6b615a28eedfb0d8c774c87e48078e9f471551c1ce8569e9f794e",
+    ".rules/WORKFLOW.md": "9a8e6d5ecbbfa5606ae30979cdd8553a8c17b09d006f2b1cc344efe07f78686a",
+    ".rules/README.md": "3e9e25f05ccb746de0b5bd1345d74ac3a8b13281defbe7a45e1d9bffaa5c1dcc",
+    "README.md": "859455e344360872d53e125ce8813779175cdc82f0437da628ccf9703527eabc",
+    "ONGOING.md": "4bd31a4309b36db90548d1ad6789cc8610204f5a1b871bcc35b53e8456ee74b4",
+    "docs/currentResearch.md": "fc0dfe5952f63cfd3db433c1a39aed0f7deb97eb5817d9b28f8a8286641e5e6d",
+    "docs/ARM2_COMPILER.md": "7cddb29af033817554e350d9f01358dd6d35777729e5dfcaa1dca6072e644231",
+    "docs/corpusToResearch.md": "f4c1787441fce0d461cd11247b3e8a324972862f7b287adfc543f2298918db6f",
+    "docs/BIBLIOGRAPHY.md": "e01938edb301141b47ec13599af792231e8a19d1eb2bb08de631933a3bf1d1e0",
+    "docs/GLOSSARY.md": "2f9f3d9486c4affe354dd7680358126e0f2f0cd2b60752cceaf2b9971ed6b625",
+    "docs/findings/rdna3-behavior/MODEL.md": "db4ceeb0a42cd32f34e81476a468a4e0654d7c047ed05465dd2e71d4496a4a1b",
+    "docs/findings/rdna3-behavior/INCREMENTS.md": "388cb938a805ae11cdc031b3cc499bab2bc9afdea09b27e93d0852a2326cf319",
+    "docs/plans/RDNA3_BEHAVIOR_KICKOFF.md": "f10ade58f7b3d9fc7805503662c3d1e6e1f07ec02a99b4cd4169ecf1dcf45871"
+  },
+  "lint": {
+    "command": "rtk proxy ./build/venv/bin/python scripts/lint_repo.py",
+    "exit_code": 0,
+    "output": "lint_repo: clean"
+  }
+}

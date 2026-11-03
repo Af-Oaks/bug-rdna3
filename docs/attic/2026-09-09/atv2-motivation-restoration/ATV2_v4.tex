@@ -1,0 +1,126 @@
+% =====================================================================
+%  CEFET-MG — Departamento de Computação (DECOM)
+%  Disciplina: Metodologia de Pesquisa — Profa. Glívia Angélica R. Barbosa
+%  Atividade Avaliativa 01 (AA01): Proposta de Tema & Trabalhos Relacionados
+%  Autor: Adjailson Freire de Sá Filho (Engenharia de Computação)
+%  Versão: 4  (2026-09-09)
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage[top=2.0cm,bottom=2.0cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{indentfirst}
+\usepackage{microtype}
+\usepackage{setspace}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+
+\setstretch{1.15}
+\setlength{\parindent}{1.5cm}
+\setlength{\parskip}{0.3em}
+
+\titlespacing*{\section}{0pt}{1.2em}{0.4em}
+\titlespacing*{\subsection}{0pt}{0.9em}{0.3em}
+
+\begin{document}
+
+% ============================== CABEÇALHO DO TEMPLATE ==============================
+\begin{center}
+    {\large \textbf{CENTRO FEDERAL DE EDUCAÇÃO TECNOLÓGICA DE MINAS GERAIS (CEFET-MG)}}\\[0.1cm]
+    {\textbf{DEPARTAMENTO DE COMPUTAÇÃO (DECOM) --- ENGENHARIA DE COMPUTAÇÃO}}\\[0.1cm]
+    {\small \textbf{Disciplina: Metodologia de Pesquisa} \quad|\quad \textbf{Docente: Profa. Dra. Glívia Angélica Rodrigues Barbosa}}\\[0.3cm]
+    {\Large \textbf{Atividade Avaliativa 01 (AA01)}}\\[0.1cm]
+    {\large \textbf{Proposta de Pesquisa \& Levantamento Bibliográfico Inicial}}\\[0.3cm]
+    \textbf{Discente:} Adjailson Freire de Sá Filho \\[0.4cm]
+    \rule{\textwidth}{0.8pt}
+\end{center}
+
+\vspace{0.2cm}
+
+\section{Proposta de Pesquisa}
+
+\noindent\textbf{Área e tema/demanda:} Arquitetura de Computadores e Compiladores. Avaliação do escalonamento de instruções no Mesa ACO para GPUs AMD RDNA3, com foco inicial no emparelhamento de operações vetoriais VOPD na Radeon RX 7800 XT (\texttt{gfx1101}). O tema mais amplo inclui dependências entre instruções, uso de registradores e acessos à memória.
+
+\noindent\textbf{Questão a ser explorada:} Em quais condições o emparelhamento VOPD no Mesa ACO altera o tempo de execução de programas na RX 7800 XT, e como esse efeito se relaciona com as dependências entre instruções e o uso de registradores?
+
+\noindent\textbf{Motivação:} O interesse pelo tema vem da relação entre o potencial aritmético de uma GPU e o desempenho obtido pelo código compilado. Na RDNA3, VOPD permite codificar duas operações vetoriais em uma instrução, sujeita a restrições de operandos e ao modo wave32, que agrupa 32 invocações de um programa~\cite{amd}. Isso motiva investigar quando o emparelhamento é útil. O acesso à RX 7800 XT e ao código aberto do Mesa ACO, compilador utilizado pelo driver Vulkan RADV~\cite{mesa}, permite relacionar documentação, código gerado e medições no mesmo dispositivo.
+
+\noindent\textbf{Objetivo:} Caracterizar o efeito do emparelhamento VOPD sobre o tempo de execução e o uso de recursos, identificando condições de benefício, ausência de efeito ou regressão. Para isso, pretende-se:
+\begin{enumerate}[label=(\roman*),leftmargin=2em,itemsep=0pt,topsep=0.2em]
+    \item Relacionar as restrições documentadas às decisões do compilador e às instruções emitidas;
+    \item Comparar versões com e sem emparelhamento, mantendo o mesmo trabalho computacional e verificando os resultados;
+    \item Avaliar, caso as evidências indiquem uma oportunidade, uma alteração na política de emparelhamento e seu custo de compilação.
+\end{enumerate}
+Uma eventual \textit{heurística} será uma regra de decisão de baixo custo, baseada em características do código, sem garantia de encontrar a melhor solução. Sua utilidade dependerá da comparação com a política existente. Investigações sobre \textit{delay hints} (indicações de dependências para o hardware) e comportamento de cache serão extensões, conforme os resultados e a viabilidade.
+
+\noindent\textbf{Justificativa/relevância:} A contribuição esperada é uma avaliação reproduzível de decisões de compilação em hardware comercial, útil para orientar futuras mudanças no ACO. Resultados sem melhoria também delimitam quais intervenções são promissoras. O estudo combinará análise estática de \textit{shaders} capturados de jogos e experimentos controlados de computação; os tempos destes últimos não serão tratados como medidas de desempenho dos jogos.
+
+\noindent\textbf{Estilo da pesquisa:}
+\begin{enumerate}[label=(\alph*),leftmargin=2em,itemsep=0.2em,topsep=0.2em]
+    \item \textbf{Definição de Wazlawick (2014):} a etapa de avaliação de uma possível alteração se enquadra em \textit{apresentação de algo presumivelmente melhor}~\cite[cap.~5]{wazlawick}: comparação quantitativa com a solução existente em testes definidos pelo pesquisador. Esse enquadramento expressa a intenção de avaliação; a melhoria ainda precisa ser demonstrada.
+    \item \textbf{Natureza:} aplicada, voltada a decisões de compilação para uma GPU comercial.
+    \item \textbf{Abordagem:} quantitativa, com tempos de execução, contagens de instruções e uso de registradores.
+    \item \textbf{Objetivo do estilo:} exploratória na identificação das condições relevantes e explicativa nos experimentos que isolarem o efeito de uma intervenção.
+    \item \textbf{Procedimento:} pesquisa experimental, apoiada em revisão bibliográfica e análise documental da arquitetura e do compilador.
+\end{enumerate}
+
+\noindent\textbf{Procedimento previsto:} A comparação inicial manterá wave32 nas duas versões e verificará no código de máquina o efeito de desativar o emparelhamento. Serão exigidos resultados corretos frente a uma referência independente, controle de frequência, aquecimento e execuções repetidas com ordem balanceada. Repetições independentes da mesma configuração verificarão a estabilidade da medição. O efeito será apresentado como razão de tempos, com intervalo de confiança de 95\%. A quantidade de registradores será analisada separadamente da capacidade de manter grupos de execução residentes. Não há, nesta proposta, resultado temporal validado que demonstre uma regressão causada por VOPD.
+
+\section{Trabalhos Relacionados}
+
+\subsection{Caracterização e ajuste de código de GPU}
+\noindent\textbf{Título:} \textit{Understanding the GPU Microarchitecture to Achieve Bare-Metal Performance Tuning}.\\
+\textbf{Referência:} Zhang et al. (2017), PPoPP, p.~31--43~\cite{zhang}.
+
+\textbf{Motivação e objetivo.} Zhang et al.~\cite{zhang} investigam como detalhes microarquiteturais pouco documentados afetam a otimização de programas. Buscam caracterizar esses detalhes e utilizá-los no ajuste de código de máquina para GPUs NVIDIA.
+
+\textbf{Metodologia.} Os autores desenvolvem ferramentas para identificar codificações de instruções, um montador e microbenchmarks. Na Kepler K20m, estudam emissão dupla, bancos de registradores e acessos à memória, aplicando os conhecimentos à multiplicação de matrizes em precisão simples (SGEMM) e à convolução.
+
+\textbf{Resultados, contribuições e direções futuras.} O SGEMM alcançou 3,1~TFLOP/s, cerca de 88\% do pico e desempenho 15\% superior ao cuBLAS~7.0 no caso reportado. A contribuição combina ferramentas de análise e otimizações de baixo nível. Os autores propõem estender o estudo à Pascal e aplicar os conhecimentos ao compilador aberto GPUCC. Esses resultados são específicos da plataforma e das comparações do artigo.
+
+\subsection{Controle do uso de cache}
+\noindent\textbf{Título:} \textit{Coordinated Static and Dynamic Cache Bypassing for GPUs}.\\
+\textbf{Referência:} Xie et al. (2015), HPCA, p.~76--88~\cite{xie}.
+
+\textbf{Motivação e objetivo.} Xie et al.~\cite{xie} estudam a disputa por cache em GPUs. O objetivo é coordenar decisões do compilador e do hardware para selecionar quais acessos devem utilizar ou desviar da cache L1.
+
+\textbf{Metodologia.} A análise estática usa dados de execução (\textit{profiling}) para classificar cargas segundo sua localidade. Um mecanismo dinâmico ajusta a proporção de blocos de threads que utilizam a cache. A avaliação utiliza GPGPU-Sim~3.2.1 e aplicações de suítes como Rodinia e Parboil.
+
+\textbf{Resultados, contribuições e direções futuras.} Com L1 de 16~KB, a abordagem obteve aceleração média geométrica de 1,32 vez e máxima de 2,28 vezes em relação à configuração que sempre utiliza cache. A contribuição é coordenar informação de localidade com controle em execução. Os autores deixam para trabalhos futuros um \textit{profiling} mais detalhado para comportamentos imprevisíveis. São resultados de simulação; sua transferência para RDNA3 requer avaliação própria.
+
+\section{Diferencial da Proposta}
+
+\noindent\textbf{(a) Demandas em aberto nos trabalhos selecionados.} Zhang et al.~\cite{zhang} oferecem uma base metodológica para estudar instruções e memória. Xie et al.~\cite{xie} fundamentam a investigação posterior de políticas de cache. Ambos deixam em aberto sua aplicação ao contexto específico de RDNA3 e Mesa ACO. Isso delimita uma oportunidade de estudo, sem estabelecer ausência de trabalhos sobre o tema em toda a literatura.
+
+\noindent\textbf{(b) Diferenciação.} A proposta investigará a correspondência entre a documentação AMD, as decisões de um compilador de produção aberto e o comportamento medido na RX 7800 XT. A análise de código proveniente de jogos fornecerá contexto, enquanto programas controlados permitirão testar efeitos específicos. O diferencial está nesse recorte e na ligação entre as evidências. Não se presume superioridade sobre os artigos: hardware físico e simulação respondem a perguntas diferentes, e nenhum dos resultados citados prevê ganhos no ACO.
+
+\section{Conclusões sobre a Atividade Avaliativa}
+
+A atividade ajudou a transformar um interesse amplo em desempenho de GPUs em uma pergunta verificável. A leitura dos trabalhos mostrou a importância de informar hardware, método e referência de comparação ao apresentar resultados. Também permitiu distinguir uma contribuição esperada de uma melhoria já demonstrada, tornando a proposta mais clara e viável para o TCC.
+
+\clearpage
+\renewcommand{\refname}{Referências}
+\begin{thebibliography}{9}
+\bibitem{amd} ADVANCED MICRO DEVICES. \textit{``RDNA3'' Instruction Set Architecture: Reference Guide}. 15 ago. 2023. Seções 5.7 e 7.6. Disponível em: \url{https://www.amd.com/content/dam/amd/en/documents/radeon-tech-docs/instruction-set-architectures/rdna3-shader-instruction-set-architecture-feb-2023_0.pdf}. Acesso em: 9 set. 2026.
+
+\bibitem{mesa} MESA PROJECT. \textit{RADV}. Documentação do Mesa 3D. Seção Shader compilation. Disponível em: \url{https://docs.mesa3d.org/drivers/radv.html}. Acesso em: 9 set. 2026.
+
+\bibitem{wazlawick} WAZLAWICK, R. S. \textit{Metodologia de pesquisa para ciência da computação}. 2. ed. Rio de Janeiro: Elsevier, 2014.
+
+\bibitem{zhang} ZHANG, X.; TAN, G.; XUE, S.; LI, J.; ZHOU, K.; CHEN, M. Understanding the GPU Microarchitecture to Achieve Bare-Metal Performance Tuning. In: ACM SIGPLAN SYMPOSIUM ON PRINCIPLES AND PRACTICE OF PARALLEL PROGRAMMING, 22., 2017. \textit{Proceedings [...]}. New York: ACM, 2017. p.~31--43. DOI: \href{https://doi.org/10.1145/3018743.3018755}{10.1145/3018743.3018755}.
+
+\bibitem{xie} XIE, X.; LIANG, Y.; WANG, Y.; SUN, G.; WANG, T. Coordinated static and dynamic cache bypassing for GPUs. In: IEEE INTERNATIONAL SYMPOSIUM ON HIGH PERFORMANCE COMPUTER ARCHITECTURE, 21., 2015. \textit{Proceedings [...]}. IEEE, 2015. p.~76--88. DOI: \href{https://doi.org/10.1109/HPCA.2015.7056023}{10.1109/HPCA.2015.7056023}.
+\end{thebibliography}
+
+\end{document}

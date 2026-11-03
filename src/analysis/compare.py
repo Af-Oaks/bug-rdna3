@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from analysis.stats import read_stats_table
 from core import util
 from core.errors import TccError
 from core.session import Session
@@ -215,8 +216,8 @@ def run(session: Session | None, path_a: Path, path_b: Path,
     if not path_b.is_file():
         raise CompareError(f"missing stats table: {path_b}")
 
-    a = pd.read_csv(path_a)
-    b = pd.read_csv(path_b)
+    a = read_stats_table(path_a)
+    b = read_stats_table(path_b)
     result = compare_frames(a, b)
     result["source"] = {"a": str(path_a), "b": str(path_b), "label_a": label_a, "label_b": label_b}
 

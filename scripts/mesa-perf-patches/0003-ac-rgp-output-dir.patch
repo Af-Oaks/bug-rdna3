@@ -1,0 +1,32 @@
+--- a/src/amd/common/ac_rgp.c	2026-10-25 09:24:56.738428639 -0300
++++ b/src/amd/common/ac_rgp.c	2026-10-25 09:26:34.938887073 -0300
+@@ -6,6 +6,8 @@
+  */
+ #include "ac_rgp.h"
+ 
++#include <stdlib.h>
++
+ #include "util/macros.h"
+ #include "util/os_misc.h"
+ #include "util/os_time.h"
+@@ -1427,9 +1429,17 @@
+    t = time(NULL);
+    now = *localtime(&t);
+ 
+-   snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.rgp",
+-            util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour,
+-            now.tm_min, now.tm_sec);
++   /* AC_RGP_OUTPUT_DIR: where captures go (default /tmp). A game under Steam's
++    * pressure-vessel may see a private /tmp; $HOME is shared. */
++   const char *dir = getenv("AC_RGP_OUTPUT_DIR");
++   if (!dir || !*dir)
++      dir = "/tmp";
++
++   /* A sequence number keeps two captures within one second from sharing a name. */
++   static unsigned capture_seq;
++   snprintf(filename, sizeof(filename), "%s/%s_%04d.%02d.%02d_%02d.%02d.%02d_%03u.rgp",
++            dir, util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour,
++            now.tm_min, now.tm_sec, capture_seq++);
+ 
+    f = fopen(filename, "w+");
+    if (!f)

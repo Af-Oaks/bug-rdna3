@@ -1,0 +1,12 @@
+{
+ "date": "2026-10-26",
+ "files": [
+  {
+   "original": "docs/plans/REPLAY_MICROBENCH_GOAL.md",
+   "archived": "docs/attic/2026-10-26/REPLAY_MICROBENCH_GOAL.md",
+   "sha256": "923faf6bb0ffe461b0847823937ac25ac5dd5c3b8ad4a1cd9c498d63f626cf55",
+   "bytes": 10707,
+   "reason": "User direction 2026-10-26: the plan is rewritten into two independent tracks (synthetic RDNA3 weak-spot attack using worst-title corpus patterns; replays) with their join last. The replay-first version and its phase status are preserved here."
+  }
+ ]
+}

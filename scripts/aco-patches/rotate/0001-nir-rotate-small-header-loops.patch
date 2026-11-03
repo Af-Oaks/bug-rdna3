@@ -1,0 +1,25 @@
+diff --git a/src/compiler/nir/nir_opt_loop.c b/src/compiler/nir/nir_opt_loop.c
+index 10e515d..4e0b734 100644
+--- a/src/compiler/nir/nir_opt_loop.c
++++ b/src/compiler/nir/nir_opt_loop.c
+@@ -409,7 +409,19 @@ opt_loop_peel_initial_break(nir_loop *loop)
+     * Note: If this restriction is lifted, it might recurse infinitely.
+     *       Prevent by e.g. restricting to single-exit loops.
+     */
+-   if (!has_phi_with_constant_src(header_block, nir_loop_last_block(loop)) &&
++   /* TCC Track A remedy (2026-10-27): also rotate a top-tested loop whose header (the work
++    * before the first break, duplicated by this transform) is small. Unrotated, the body does
++    * not dominate the exit, so nir_opt_licm leaves invariant descriptor loads in it, and the
++    * loop test sits in its own block that ACO's block-local scheduler cannot overlap with the
++    * body (pattern_attack a3-descriptor: a source-rotated loop runs 4-6% faster). Work must
++    * follow the break; after rotation none does, so the loop is not rotated again.
++    */
++   unsigned header_instrs = 0;
++   nir_foreach_instr(instr, header_block)
++      header_instrs++;
++   bool small_header = header_instrs <= 16 && nir_block_contains_work(nir_cf_node_cf_tree_next(if_node));
++
++   if (!has_phi_with_constant_src(header_block, nir_loop_last_block(loop)) && !small_header &&
+        (!nir_block_contains_work(nir_cf_node_cf_tree_next(if_node)) ||
+         !can_constant_fold(nir_get_scalar(nif->condition.ssa, 0), header_block)))
+       return false;

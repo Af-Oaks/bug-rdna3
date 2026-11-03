@@ -1,0 +1,65 @@
+// MB-024 distance between a transcendental and its first VALU use (TransUse).
+//
+// Why: in AC6's replay, 99% of the `s_waitcnt_depctr va_vdst(0)` waits follow a
+// transcendental within 8 instructions, in pipelines that take 37.5% of the
+// recorded commands (analysis.weakspot_join, 2026-10-27). GFX11 makes a VALU that
+// reads a transcendental's result wait for it unless enough other VALU sits in
+// between. Each step offers GAP independent FMAs (one on each of GAP chains u0..u5)
+// that the scheduler can place in that gap. exp2(t * zero) is exactly 1.0 and depends
+// on the previous t. The first version (2026-10-27, s1-mb-024) put all GAP FMAs on one
+// chain, so at most one per gap could be placed without its own stall.
+//   ORDER 0: the independent FMAs come after the use in the source (does ACO fill the gap?)
+//   ORDER 1: they come between the transcendental and its use (the gap filled by hand)
+// Each step adds zw exactly once (zw * 1.0); the independent chains add u * zero = 0.
+#version 450
+#if !defined(GAP) || !defined(ORDER)
+#error "GAP and ORDER must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define U0 u0 = fma(u0, one, zero);
+#define U1 u1 = fma(u1, one, zero);
+#define U2 u2 = fma(u2, one, zero);
+#define U3 u3 = fma(u3, one, zero);
+#define U4 u4 = fma(u4, one, zero);
+#define U5 u5 = fma(u5, one, zero);
+#if GAP == 0
+#define FILL
+#elif GAP == 1
+#define FILL U0
+#elif GAP == 2
+#define FILL U0 U1
+#elif GAP == 3
+#define FILL U0 U1 U2
+#elif GAP == 4
+#define FILL U0 U1 U2 U3
+#elif GAP == 6
+#define FILL U0 U1 U2 U3 U4 U5
+#else
+#error "GAP must be 0, 1, 2, 3, 4 or 6"
+#endif
+#if ORDER == 0
+#define STEP t0 = exp2(t0 * zero); sum = fma(input_value.zw, vec2(t0), sum); FILL
+#else
+#define STEP t0 = exp2(t0 * zero); FILL sum = fma(input_value.zw, vec2(t0), sum);
+#endif
+#define STEPS STEP STEP STEP STEP STEP STEP STEP STEP
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint opaque = pc.iterations >> 31;
+    float zero = uintBitsToFloat(opaque);
+    float one = uintBitsToFloat(0x3f800000u + opaque);
+    precise float t0 = one;
+    precise float u0 = input_value.x, u1 = input_value.y, u2 = input_value.z, u3 = input_value.w,
+        u4 = input_value.x + one, u5 = input_value.y + one;
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        STEPS
+    }
+    sum = sum + vec2((t0 + u0 + u1 + u2 + u3 + u4 + u5) * zero);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

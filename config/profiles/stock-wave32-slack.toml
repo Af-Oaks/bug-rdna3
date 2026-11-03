@@ -1,0 +1,29 @@
+# B (forced wave32) compiled by the aco-slack RADV variant (Track A remedy, MB-021).
+#
+# Added 2026-10-26. ACO hands its register allocator exactly the budget of the highest
+# wave count the demand fits (aco_live_var_analysis.cpp update_vgpr_sgpr_demand). When the
+# demand sits just under an allocation step, temporaries are recycled at once and post-RA
+# scheduling stalls (2x latency-exposed time at 144/168/192 VGPRs). The patch
+# scripts/aco-patches/slack/0001 gives up one wave when fewer than 16 VGPRs would be
+# spare. Built by scripts/build_mesa_aco_variant.sh slack; the ICD below is that build,
+# and every dispatch records its hash.
+
+[profile]
+name = "stock-wave32-slack"
+driver = "stock"
+radv_debug = []
+radv_perftest = ["cswave32", "pswave32", "gewave32"]
+mangohud = false
+renderdoc = false
+sqtt = false
+shader_cache_dir = "session"
+
+[env]
+VK_ICD_FILENAMES = "/home/methos/Documents/faculdade/TCC_bug_amd/build/install_aco_slack/share/vulkan/icd.d/radeon_icd.x86_64.json"
+
+[bite]
+baseline = "stock-wave32"
+metric = "vgprs"
+change = "differs"
+min_fraction = 0.005
+note = "The patch acts only through the register budget: a stage whose demand sits within 16 VGPRs of an allocation step gets one wave less and a larger budget, and the allocator uses part of it. Only near-boundary stages move, so the threshold is low by design: 0.5% of stages, set 2026-10-26 before any corpus data. Below it the patch is irrelevant to the title. Per-kernel bite is proven by the MB-021 static gate (7/44 kernels, VGPRs and delay counts)."

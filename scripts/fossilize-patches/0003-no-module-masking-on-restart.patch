@@ -1,0 +1,19 @@
+--- a/cli/fossilize_replay_linux.hpp	2026-10-06 20:45:29.513160587 -0300
++++ b/cli/fossilize_replay_linux.hpp	2026-10-06 20:45:29.515160594 -0300
+@@ -1645,8 +1645,14 @@
+ 			break;
+ 		if (errno == 0)
+ 		{
+-			//LOGE("Ignoring module %llx\n", hash);
+-			replayer.mask_shader_module(Hash(hash));
++			// TCC patch 0003 (2026-10-06): do not mask modules reported by a crashed or
++			// hung sibling. Upstream bans every module of the pipeline in flight, and
++			// restarted children then fail every other pipeline sharing one of them
++			// ("Invalid graphics create info"). On vkd3d titles one slow compile banned
++			// shared modules and cost ~470 pipelines per restart (007firstlight). The
++			// master still skips the culprit pipeline itself, so a module that truly
++			// crashes RADV only costs the pipelines that actually crash on it.
++			(void)hash;
+ 		}
+ 	}
+ 

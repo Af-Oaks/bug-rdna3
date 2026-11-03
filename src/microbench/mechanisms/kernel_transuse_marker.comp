@@ -1,0 +1,113 @@
+// MB-042: MB-041 plus a post-consumer marker for grouped filler.
+//
+// Why: in MB-024, `sum = fma(input_value.zw, vec2(t0), sum)` was factored by
+// `nir_opt_algebraic` into a pairwise sum of `t0` plus one final `vec2` FMA,
+// leaving pairs of `fexp2` instructions adjacent in NIR and varying total FMA
+// work across GAP = 0..6. Placing `sum` in the multiplicand slot
+// (`sum = fma(sum, vec2(t0), input_value.zw)`) prevents shared-multiplicand
+// factoring while keeping the exact integer closed form `(x0 + n*z, y0 + n*w)`
+// because `t0 = exp2(x) = exp2(0.0) = 1.0` at runtime.
+//
+// Both ORDER = 0 and ORDER = 1 execute the exact same work per 8-step loop pass:
+// 8 `v_exp_f32` instructions, 8 `v_mul_f32` instructions (`x = t0 * zero`),
+// 16 output `sum` FMAs and 64 filler FMAs, for 80 scalar FP32 FMAs total.
+// - ORDER 0: filler reads `marker = sum.x * zero`, computed after the 8th sum.
+// - ORDER 1: each of the 8 steps places two rounds of `u0..u3` (reading that
+//   step's `x`) between `t0 = exp2(x)` and `sum = fma(sum, vec2(t0), zw)`.
+// - FAULT 1: appends a 9th `exp2 + sum` step per pass (`fp32_exp = 9`,
+//   `fp32_fma = 82`) so both `work_loop_gate` and the exact output oracles fail.
+#version 450
+#if !defined(ORDER) || (ORDER != 0 && ORDER != 1)
+#error "ORDER must be 0 or 1"
+#endif
+#ifndef FAULT
+#define FAULT 0
+#endif
+#if FAULT != 0 && FAULT != 1
+#error "FAULT must be 0 or 1"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+
+#if ORDER == 0
+#define FILL_VALUE marker
+#else
+#define FILL_VALUE x
+#endif
+#define FILL_ROUND \
+    u0 = fma(u0, one, FILL_VALUE); \
+    u1 = fma(u1, one, FILL_VALUE); \
+    u2 = fma(u2, one, FILL_VALUE); \
+    u3 = fma(u3, one, FILL_VALUE);
+
+#define TRANS_USE \
+    x = t0 * zero; \
+    t0 = exp2(x); \
+    sum = fma(sum, vec2(t0), input_value.zw);
+
+#define TRANS_FILL_USE \
+    x = t0 * zero; \
+    t0 = exp2(x); \
+    FILL_ROUND \
+    FILL_ROUND \
+    sum = fma(sum, vec2(t0), input_value.zw);
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint opaque = pc.iterations >> 31u;
+    float zero = uintBitsToFloat(opaque);
+    float one = uintBitsToFloat(0x3f800000u + opaque);
+    precise float t0 = one;
+    precise float x = 0.0;
+    precise float marker = 0.0;
+    precise float u0 = input_value.x, u1 = input_value.y, u2 = input_value.z, u3 = input_value.w;
+    for (uint i = 0u; i < pc.iterations; i += 8u) {
+#if ORDER == 0
+        TRANS_USE
+        TRANS_USE
+        TRANS_USE
+        TRANS_USE
+        TRANS_USE
+        TRANS_USE
+        TRANS_USE
+        TRANS_USE
+        marker = sum.x * zero;
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+        FILL_ROUND
+#else
+        TRANS_FILL_USE
+        TRANS_FILL_USE
+        TRANS_FILL_USE
+        TRANS_FILL_USE
+        TRANS_FILL_USE
+        TRANS_FILL_USE
+        TRANS_FILL_USE
+        TRANS_FILL_USE
+        marker = sum.x * zero;
+#endif
+#if FAULT == 1
+        TRANS_USE
+#endif
+    }
+    sum = sum + vec2((t0 + u0 + u1 + u2 + u3 + marker) * zero);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

@@ -1,0 +1,37 @@
+--- a/cli/device.cpp	2026-10-07 11:52:12.981352996 -0300
++++ b/cli/device.cpp	2026-10-07 11:52:12.983090028 -0300
+@@ -404,6 +404,7 @@
+ 	VkPhysicalDeviceRobustness2FeaturesEXT replacement_robustness2;
+ 	VkPhysicalDeviceFragmentShadingRateFeaturesKHR replacement_fragment_shading_rate;
+ 	VkPhysicalDeviceDescriptorBufferFeaturesEXT replacement_descriptor_buffer;
++	VkPhysicalDeviceMeshShaderFeaturesEXT replacement_mesh_shader;
+ 
+ 	const auto begin_replacement = [&](void *pnext) {
+ 		if (&replacement_pdf2 != requested_pdf2)
+@@ -467,6 +468,26 @@
+ 			replacement_descriptor_buffer.descriptorBufferPushDescriptors = VK_TRUE;
+ 			LOGI("TCC patch: application info did not record descriptor buffer features; promoting.\n");
+ 		}
++
++		// TCC patch 0005 (2026-10-07): engines such as Source 2 (cs2) put the MESH and
++		// TASK stage bits into every descriptor-set-layout binding mask whether or not
++		// they use mesh shaders. Application infos that did not record
++		// VkPhysicalDeviceMeshShaderFeaturesEXT make the intersection disable mesh
++		// shading, and shader_stage_mask_is_supported() then rejects those layouts,
++		// which drops every pipeline built on them (cs2: about 1.3M of 1.53M). On
++		// gfx11 RADV's compile path does not read meshShader/taskShader; the one key it
++		// derives from mesh features (mesh_shader_queries) is GFX10_3-only and stays off
++		// here because meshShaderQueries is not promoted.
++		if (find_pnext<VkPhysicalDeviceMeshShaderFeaturesEXT>(
++				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT,
++				requested_pdf2->pNext) == nullptr)
++		{
++			replacement_mesh_shader = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT };
++			begin_replacement(&replacement_mesh_shader);
++			replacement_mesh_shader.meshShader = VK_TRUE;
++			replacement_mesh_shader.taskShader = VK_TRUE;
++			LOGI("TCC patch: application info did not record mesh shader features; promoting.\n");
++		}
+ 	}
+ 
+ 	size_t active_extension_count = active_device_extensions.size();

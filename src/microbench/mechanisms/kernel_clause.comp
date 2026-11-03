@@ -1,0 +1,57 @@
+// MB-017 memory clauses: how many independent loads are in flight before the wait.
+//
+// Why: MB-012 found wait placement flips sign between cache levels, but the
+// number of loads ACO can group into one s_clause before a single wait was never
+// varied. Each step issues LOADS independent loads from a zero-filled probe of
+// 16 << WSET_LOG2 bytes, then consumes them all; each step adds zw exactly once
+// plus the loaded +0.0 values.
+#version 450
+#ifndef LOADS
+#error "LOADS (1, 2, 4, 8 or 16) must be defined"
+#endif
+#ifndef WSET_LOG2
+#error "WSET_LOG2 must be defined"
+#endif
+#ifndef LDS_BYTES
+#define LDS_BYTES 0
+#endif
+// MB-017b adds LDS_BYTES, the occupancy cap of kernel_occupancy.comp: at which
+// resident-wave count do forced waits start to cost what they cost AC6's frames
+// (+25-34%, Phase 3)?
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly buffer Probe { vec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint MASK = (1u << WSET_LOG2) - 1u;
+#if LDS_BYTES > 0
+shared float pad[LDS_BYTES / 4];
+#endif
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+#if LDS_BYTES > 0
+    uint lid = gl_LocalInvocationID.x;
+    uint far = (pc.iterations >> 31) * (LDS_BYTES / 4u - 1u);     // 0, unknown to the compiler
+    pad[(lid * 61u + far) % (LDS_BYTES / 4)] = uintBitsToFloat(pc.iterations >> 31);
+    barrier();
+    float lds_zero = pad[(((lid + 1u) & 63u) * 61u + far) % (LDS_BYTES / 4)];
+#else
+    float lds_zero = 0.0;
+#endif
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint state = gid * 2654435761u + 1u;
+    for (uint i = 0; i < pc.iterations; ++i) {
+        state = state * 1664525u + 1013904223u;
+        vec2 got = vec2(0.0);
+        // Addresses depend on the previous step's loads only through `state`,
+        // so the LOADS loads of one step are independent of each other.
+        for (uint k = 0; k < uint(LOADS); ++k)
+            got += probe.data[(state + k * 0x9E3779B9u) & MASK].xy;
+        state += floatBitsToUint(got.x);
+        sum = sum + input_value.zw + got;
+    }
+    sum = sum + vec2(lds_zero);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

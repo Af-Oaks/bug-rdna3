@@ -7,7 +7,8 @@ kind = "steam"
 appid = 2552450
 runtime = "proton"
 engine = "unknown"  # TODO verify
-api = "unknown"  # TODO verify
+api = "dxvk"  # user (2026-10-06): DX12 on Proton. Evidence disagrees: 0/156 modules from vkd3d-proton (every confirmed D3D12 title is 100% vkd3d-proton), 156/156 "Khronos" like DXVK title re6, and no vkd3d-proton.cache. Inferred D3D11 via DXVK; the user may override.
+# api evidence source: SPIR-V generator sample of ~200 modules from the merged corpus (tcc corpus api-detect --sample 200) plus a search for vkd3d-proton.cache in the install, 2026-10-06.
 # cohort NOT yet measured -- set only after a real gen-over-gen A/B.
 cohort = "unclassified"
 

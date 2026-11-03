@@ -1,0 +1,80 @@
+W. Jia, K. A. Shaw, and M. Martonosi. MRPB: Memory request
+prioritization for massively parallel processors. In HPCA, 2014.
+A. Li, G.-J. van den Braak, A. Kumar, and H. Corporaal. Adaptive and
+transparent cache bypassing for GPUs. In SC, 2015.
+X. Xie, Y. Liang, G. Sun, and D. Chen. An efficient compiler framework
+for cache bypassing on GPUs. In ICCAD, 2013
+X. Xie, Y. Liang, Y. Wang, G. Sun, and T. Wang. Coordinated static
+and dynamic cache bypassing for GPUs. In HPCA, 2015
+
+
+ "We design a microbenchmark suite to explore the undoc-
+umented microarchitecture features of NVIDIA GPUs,
+such as control codes regulating FFMA instruction dual-
+issue and register bank indices inﬂuencing instruction
+throughput. These features are necessary to understand"
+and tune GPU programs. on  https://dl.acm.org/doi/epdf/10.1145/3018743.3018755, how they do it and what we can take advante of,
+"the state-of-the-art SGEMM implementations on GPUs [11,
+16, 19, 25] use two-level blocking, register and shared mem-
+ory blockings, to exploit data reuse through the GPU mem-
+ory hierarchy. The operation of SGEMM is deﬁned as C =
+beta ∗ C + alpha ∗ AB, where A, B, and C are m × k, k × n,
+and m × n matrices, respectively, while alpha and beta are
+scalar constants."
+techically we dont need a opCodeSolver like this paper, because of the open compiler we dont have to guess
+"We design a microbenchmark suite to explore NVIDIA GPU
+microarchitectural features." we have to add this microbenhs too in the project so we can gain more solid ground and facts
+"Re-
+cent research [16] has observed that register bank conﬂicts
+are also non-negligible. To probe register bank distribution,
+our microbenchmarks measure the instruction throughput
+for different combinations of FFMA register operands. Table 2
+shows that different register combinations result in various
+levels of efﬁciency and throughput." - we ahve to add microbench to understand more the register banks conflicts and they behaviour
+
+from  https://ceca.pku.edu.cn/media/lw/5ec6e0651ab71d868f9ab0b933dbb46d.pdf
+Cache Partitioning. Cache Bypassing. what this can be take advante of?
+
+i have to understand more this static Cache algorithm bellow:
+Algorithm 1: Static cache partitioning algorithm
+Input : K, ST P [1..N ][1..N ]
+Output: Copt[1..N ]
+1 Copt[] = 0 ;
+2 Scandidate
+bypass = ∅ ;
+3 foreach kernel ki ∈ K do
+4 if bypass(ki) is true then
+5 Scandidate
+bypass = Scandidate
+bypass
+⋃{ki} ;
+6 end
+7 end
+8 M = Scandidate
+bypass .size();
+9 for (i = 0; i < 2M ; i + +) do
+10 C[] = 0 ;
+11 Sbypass = Scandidate
+bypass ;
+12 let B be the M-bit bitset of i;
+13 for (j = 0; j < M ; j + +) do
+14 if B[j] = 1 then
+15 C[j] = 0;
+16 else
+17 Sbypass = Sbypass \ {kj } ;
+18 C[j] = 1;
+19 end
+20 end
+21 Saccess = K\ Sbypass ;
+22 Partition(Saccess, C[]);
+23 if ST PK(C[]) > ST PK(Copt[]) then
+24 Copt[] = C[] ;
+25 end
+26 end
+27 function Partition(S, C[])
+28 repeat
+29 Increase C[kj ] by one, where kernel kj has the largest
+ST P [kj ][C[kj ]] in Set S;
+30 until sum(C[1..N ]) ≥ W ;
+31 return C[];
+32 end

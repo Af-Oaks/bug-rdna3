@@ -1,0 +1,57 @@
+// MB-032: dependent reconstructed-index reads and an independent control.
+#version 450
+#ifndef DEPENDENT
+#error "DEPENDENT must be defined"
+#endif
+#ifndef WSET_LOG2
+#error "WSET_LOG2 must be defined"
+#endif
+#ifndef FAULT
+#error "FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly buffer Probe { uvec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint MASK = (1u << uint(WSET_LOG2)) - 1u;
+const uint SALT = 0xa5a5a5a5u;
+
+void one_read(uint expected_index, inout uint dependent_index, inout uint mismatch) {
+#if DEPENDENT
+    uint index = dependent_index;
+#else
+    uint index = expected_index;
+#endif
+#if FAULT
+    uint word = probe.data[index ^ 1u].x;
+#else
+    uint word = probe.data[index].x;
+#endif
+    mismatch |= uint(word != ((expected_index * 4u) ^ SALT));
+#if DEPENDENT
+    dependent_index = (((word ^ SALT) >> 2u) + 67u) & MASK;
+#endif
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint base = (gid * 64u) & MASK;
+    uint current = base;
+    uint mismatch = 0u;
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+        one_read((base + (i + 0u) * 67u) & MASK, current, mismatch);
+        one_read((base + (i + 1u) * 67u) & MASK, current, mismatch);
+        one_read((base + (i + 2u) * 67u) & MASK, current, mismatch);
+        one_read((base + (i + 3u) * 67u) & MASK, current, mismatch);
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+        sum += input_value.zw;
+    }
+    sum.x += float(mismatch);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

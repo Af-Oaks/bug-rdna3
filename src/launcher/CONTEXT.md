@@ -120,3 +120,52 @@ caller decide.
    process's `cmdline`. It is cheap enough not to matter and wasteful enough to
    mention; polling the appmanifest or a single known PID would be better if
    this ever runs alongside something performance-sensitive.
+
+## `capture.py` — real-frame capture overlays (added 2026-10-25)
+
+Options B and C of `docs/plans/CAPTURE_RUNBOOK.md`.
+
+- `capture_env`: the extra environment `tcc bench run --capture rgp|gfxr` merges over the profile.
+  - rgp: RADV thread trace through the telemetry Mesa build, output under the session, and
+    the trigger file written by `bin/tcc-mark.sh` (Ctrl+Shift+F9).
+  - gfxr: the GFXReconstruct layer with its F10 trigger, and vkd3d descriptor buffers and heaps disabled.
+- `container_driver_env`: Steam titles get `build/install_perf` for `stock` profiles, because
+  `build/install` links an LLVM the pressure-vessel container does not have. Its code is identical
+  on all of AC6 (`data/analysis/icd_identity/ac6-20261025.json`).
+- `collect`: records the capture files and hotkey marks of one launch.
+- `replay`: replays a capture under a profile with screenshots, a telemetry ledger and an optional
+  RGP frame (`tcc capture replay`). `replay_env` gives it the capture's driver configuration:
+  `build/install_perf` for `stock` profiles and the RGP tracer armed (`MESA_VK_TRACE=rgp`), with or
+  without RGP requests. Under the stock ICD without the tracer, AC6's ray-tracing pipeline was
+  rejected (`VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`).
+- `compare_screenshots`: per-frame pixel agreement of two replays (`tcc capture compare`).
+- `replay_batch` (`tcc capture replay-batch`): every recording × profile, one at a time, with a
+  60 s cool-down. Labels are deterministic (`<HHMMSS>-<profile>-<n>`; a repeated profile is the
+  A/A pair), so rerunning the same command skips finished labels. Failed or partial labels stay
+  as evidence; a GPU reset stops the queue; `--detach` starts a new session logging to
+  `<session>/logs/`.
+- `frame_window`: each replay writes gfxrecon's measurement file (`--measurement-file`,
+  `--flush-measurement-range`). Its CLOCK_MONOTONIC_RAW frame span is moved onto the
+  sampler's CLOCK_MONOTONIC with an offset read just before the replay. The ledger's
+  `windows.frames` then covers the frames only, without the ~37 s of state load and
+  compilation.
+- `games_status`: per game, whether it can be captured now (installed, wrapper in its Steam launch
+  options, anti-cheat policy) and how many combo scenes and clean replays exist (`tcc capture games`;
+  the user's target is three scenes per game).
+- `steam.launch_options` / `wrapper_set` parse `userdata/*/config/localconfig.vdf` (account 0 skipped).
+  `bench run` refuses a Steam game whose options lack `bin/tcc-launch.sh ... %command%`: such a launch
+  never consumes the armed profile and records nothing.
+
+Everything lives under `$HOME`, because pressure-vessel does not reliably share `/tmp`.
+
+### Combo capture (2026-10-25)
+
+`--capture combo` merges both overlays. One Ctrl+Shift+F9 press, through two trigger files, starts:
+- a GFXReconstruct recording of `frames` frames, via the patched layer's `GFXRECON_CAPTURE_TRIGGER_FILE`;
+- an RGP burst every `rgp_every` frames inside it, via the patched Mesa's `MESA_VK_TRACE_BURST`, with the
+  first capture at offset `rgp_every`.
+
+`link()` pairs each RGP file with its request (from `trace_frames.log`) and its recording
+(from the layer log); offset k is replay frame k + 1. `replay(rgp_every=...)` reproduces the same
+frames on any profile. Mesa's frame trigger fires one present early, and a capture covers the frame
+after its present. Both offsets were measured; see the runbook.

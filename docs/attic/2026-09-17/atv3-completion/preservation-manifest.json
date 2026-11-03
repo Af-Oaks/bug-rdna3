@@ -1,0 +1,19 @@
+{
+  "date": "2026-09-17",
+  "files": [
+    {
+      "original": "docs/faculdade/atv3/ATV3_NOTAS_ARTIGO.md",
+      "archived": "docs/attic/2026-09-17/atv3-completion/docs/faculdade/atv3/ATV3_NOTAS_ARTIGO.md",
+      "sha256": "f47e1b34d8cfad4874b7d7b1db86343ad82993db05a5a8af64a105ec2e796dc9",
+      "bytes": 9871,
+      "reason": "Preserve the preliminary coursework notes and live state before recording ATV3 completion"
+    },
+    {
+      "original": "ONGOING.md",
+      "archived": "docs/attic/2026-09-17/atv3-completion/ONGOING.md",
+      "sha256": "f7dfe5d8226dd8398a7b10a2ace36dc0aad357034828670024b5fe5fa3773f87",
+      "bytes": 9089,
+      "reason": "Preserve the preliminary coursework notes and live state before recording ATV3 completion"
+    }
+  ]
+}

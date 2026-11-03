@@ -1,0 +1,5 @@
+# ai-memory project pin (2026-10-09). ai-memory 2.6.2 identifies repositories by git
+# remote (github.com/af-oaks/bug-rdna3); the existing memory lives in project
+# TCC_bug_amd, so hook capture is pinned to it.
+workspace = "default"
+project = "TCC_bug_amd"

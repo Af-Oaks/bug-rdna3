@@ -1,0 +1,469 @@
+# `mechanisms/` — controlled microbenchmark ladders
+
+`clock_stamps.py` is a CPU-tested parser for the planned clocked twin's raw
+per-wave rows. It checks missing stamps, subgroup, realtime ordering and the
+20-bit wrap guard using caller-supplied calibration and empty-region samples.
+It does not establish those inputs' provenance, enable clocks or qualify a
+bracket. MB-039 has CLOCK=1 and empty CLOCK=2 shader variants that compile for
+Vulkan 1.2; its default SPIR-V remained byte-identical to the previous source
+for four SERIAL/FAULT combinations. The runner negotiates shader clock features,
+binds poisoned stamp storage and saves each checked readback. Four untimed
+wave32 cases passed output and stamp checks on the recorded GPU. A subsequent
+result-conditioned end-read variant passed 16 untimed ACO/LLVM profile cases;
+two reported listings show result comparisons and mask branches before the
+read. A later input-dependent start passed 16 cases; two reported serial
+listings place input wait and multiplier setup before the start read. Full
+loop equality and all-profile bracket placement remain unqualified. A
+same-target eight-pair audit finds matching outputs and FMA counts but no
+identical reported loop words; ACO removes a loop wait, while LLVM has the
+same mnemonic sequence but unverified operand/dataflow differences. Clock mode supports only untimed
+single-dispatch compile/validate without probe or heap.
+Clock dispatches now require an explicit wave32/64, full 64-invocation
+workgroups and Vulkan full-subgroup support; partial workgroups are rejected
+before build/dispatch. A fresh 24-case untimed device pilot passed with the
+full-subgroup flag. Earlier pilots did not request that flag and remain local
+evidence only, not proof of portable subgroup layout.
+An independent 24-case join finds the full-subgroup runs match the previous
+pilot's reported code digest and input/output hashes; this does not establish
+uploaded LLVM bytes or qualify a full-subgroup unclocked timing comparison.
+An explicit full-subgroup option now permits matching unclocked pipelines; a
+fresh eight-pair comparison passes output and FMA counts but not strict loop
+word identity. Both paths remain untimed and the overhead control remains failed.
+The separate guarded baseline removes the prior per-block wait-count difference
+in all eight profile/serial pairs, but their loop-word digests still differ;
+one inspected ACO case changes the scalar loop-counter register. A descriptive
+audit finds consistent register renamings within all eight blocks, including
+VGPR permutations for LLVM independent chains; it does not validate boundary
+values, physical register effects or uploaded code. The twin stays unqualified.
+Manual ACO boundary inspection additionally shows the independent twin includes
+accumulator initialization and reduction inside the counter interval.
+LLVM independent twins initialize before the start but reduce before the end;
+the wave32 unclocked and clocked reductions use different VOPD encodings.
+The later per-chain end-read pilot passes 16 output/stamp cases; two inspected
+listings place the reduction after the end read. Result checks remain inside
+the interval and all eight strict reported loop-word comparisons still fail.
+An eight-case textual census finds eight FMA encodings and two/eight compare
+encodings between cycle reads, with no realtime read between them. It does not
+prove control-flow reachability or dependencies and is not bracket qualification.
+The CLOCK=3 completion-control pilot passes 24 untimed output/stamp cases, but
+LLVM schedules checks before the first cycle read, and ACO's first read lacks
+an established dependency on the preceding FMA results. It is not qualified
+as an overhead subtraction; CLOCK=2 remains the adjacent-read candidate.
+An interrupted pilot reported invalid LLVM wave64 CLOCK=3 stamps but did not
+save the failing row. The runner now saves each stamp buffer before checking;
+a fresh one-profile retry passed, which does not explain or erase the failure.
+CLOCK=4 is a clock-dependent threshold feasibility candidate; a 32-case
+full-profile pilot passed outputs/stamps, but the candidate adds different
+instructions and is not a validated matched-overhead control. An eight-listing
+text trace finds a clock-derived threshold and subsequent comparisons in each
+CLOCK=4 case; it does not model EXEC masks or prove all runtime paths.
+A separate restricted precheck trace follows FMA destinations through listed
+copies and scalar ANDs into the first EXEC mask in all eight cases; it does not
+prove that the mask predicates a scalar clock read or validate all paths.
+The RDNA 3 ISA §3.2.2 explicitly says EXEC does not affect scalar execution or
+branches. ACO's mask update therefore cannot alone establish a conditional
+`s_getreg`; scalar ordering/completion remains an open bracket question.
+`--mode clock-twin-fault` requires a recorded per-invocation mismatch from
+both output oracles and retains raw stamp hashes; its 32-case GPU run caught
+all injected extra-FMA faults. Fault-run stamp contents are not validated.
+`CLOCK=5` adds explicit early returns (`if (!prevalid) return;` and
+`if (!valid) return;`), emitting `s_cbranch_execz` before each scalar clock read
+in all eight ACO/LLVM wave32/64 reported listings. In `mb039exit01`, 39/40 cases
+passed and `mb039exit01_s1_c5_p3` failed `r1 > r0`: its preserved stamp row has
+`dc = 46` cycles (`612048 -> 612094`) and `dr = 0` (`200061454386`), showing
+that placing both `MSG_RTN_GET_REALTIME` reads after the loop can fall within
+one 4-tick realtime quantum.
+`CLOCK=6` (explicit-exit measured bracket with `r0, c0` before the loop and
+`if (!valid) return; c1, r1` after the loop) and `CLOCK=7` (explicit-exit
+post-loop completion control with loop-spanning `r0..r1`) passed 32/32 untimed
+pilot cases (`mb039bracket67`, `dr = 44..84` ticks across all 96 wave rows of
+`CLOCK=1,2,6,7`) and rejected 32/32 extra-FMA faults (`mb039fault67`). In all 8/8
+`CLOCK=6` listings (`mb039-bracket67-20261102.json`), explicit `s_cbranch_execz`
+precedes both `c0` and `c1`, reduction/output stores occur after `c1`, and the
+backward-branch loop block matches `mb039fullbase01` in instruction count,
+opcodes, and every VGPR operand (`zero_vgpr_renames = true` in 8/8; exact loop
+words in `stock-llvm@32` `SERIAL=0,1` and SGPR-only loop-counter renames in the
+other 6).
+`clock_twin.py` now enforces `bracket_audit` between same-session unclocked
+`CLOCK=0` (`GUARD=1`, `full_subgroups=True`) and `CLOCK=6` across all 8
+profile/serial pairs (`mb039qualify01`, 8/8 `bracket_audit` pass + 32/32 clocked
+stamp/output pass). Calibrated quiet-run timing remains not run.
+`quiet.py` and `battery.json` define the quiet-run battery execution for this
+owner (`scripts/run_quiet_battery.py`), with `plan` (outside quiet-run, sizing
+batches and verifying 36s step budget), `step` (executed only under
+`scripts/gpu_quiet_run.py`), `load` (10s saturating load for `--calibrate`),
+and `report` (aggregating >=10 valid runs per unit with within-run A/A noise floor).
+
+`code_sha256` identifies words in the driver-reported assembly or normalized
+text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a
+separate disassembly section and relocates uploaded bytes; symbolic branch
+words in MB-047 show why the distinction matters. New comparison rows and
+fault summaries state that scope. See the representation correction in
+`docs/findings/rdna3-behavior/INCREMENTS.md` before using old code identities.
+
+MB-015b's barrier-off neighbor access is unsynchronized and blocked before
+build/dispatch in `explore` and `compare-backends`; its historical barrier
+costs are withdrawn. MB-043's barrier-off LDS work was optimized away. MB-044
+adds ordering in both modes to preserve per-lane LDS operations, and qualifies
+70 stride/profile/mode cases plus a 65-invocation tail and fault controls at
+stride 1. Emitted waits and allocation differ; none of these cases is timed or
+establishes a hardware bank mapping. See the MB-043/044 records in
+`docs/findings/rdna3-behavior/INCREMENTS.md`.
+MB-045 (`kernel_lds_exchange.comp`, `--mode lds-exchange-fault`) adds a
+synchronized, nonzero cross-lane check: 35 stride/profile cases passed the
+LDS-count and output gates; five 65-invocation cases caught a same-count
+wrong-neighbor mutant and three runner controls. Timing is blocked. Its
+changing LDS allocation and repeated values limit the permitted interpretation.
+MB-046 (`kernel_lds_exchange_fixed.comp`, `--mode lds-fixed-fault`) adds an
+observable high shared-array anchor and retains 16 KiB allocation in all 35
+tested stride/profile cases. It passes the same output/loop and five partial
+tail fault controls; added setup work changes the binary. No timing or bank
+mapping follows from this qualification. A separate 35-case NIR audit checks
+the lane-specific addresses, barrier order and load-to-output dataflow; it
+does not establish the same relations formally in final machine code.
+MB-047 (`kernel_branch_select.comp`, `--mode branch-select-fault`) pilots
+branch versus select with an output-checked lane predicate. All 30 pilot outputs
+and ten alternating-predicate tail faults passed; the retrospective block census
+passes 24/30 and refuses six LLVM layouts. The generic work-loop gate checks
+only one basic block and is not a multi-path verifier. Timing is blocked.
+
+`--mode compare-backends --ladder MB-016 --profiles stock,stock-llvm --label
+<fresh>` runs an untimed per-value comparison with this folder's runner and
+oracles. Optional `--values` selects a subset; profile slots may request `@32`
+or `@64`. Each arm retains compile and validation records and independently
+rejects the three negative controls. Driver, profile, environment, device,
+subgroup and code must agree within an arm; SPIR-V and device must agree across
+arms. Signature failures remain explicit per case and do not erase successful
+output checks. ACO-only statistics are null for LLVM or unknown backends.
+This path requires a retained text Assembly representation and never times.
+
+`kernel_transuse_samework.comp` (drafted for MB-040; design in
+`docs/findings/rdna3-behavior/MB-040-DESIGN.md`, ladder/fault wiring and GPU run
+pending next session) holds loop work constant at eight `v_exp_f32` instructions
+and 48 scalar FP32 FMAs per pass while placing `sum` in the multiplicand slot
+(`sum = fma(sum, vec2(t0), input_value.zw)`) to prevent `nir_opt_algebraic`
+shared-multiplicand factoring across `ORDER = 0` and `ORDER = 1`.
+
+MB-038 (`kernel_fma_chains.comp`) and MB-039 (`kernel_fma_multiplicand.comp`)
+contrast serial and independent FP32 FMA chains using a runtime-opaque unit
+multiplier (`one = vec2(uintBitsToFloat(0x3f800000u + (pc.iterations >> 31)))`).
+In MB-038, placing the accumulator in the addend slot (`fma(zw, one, acc)`)
+passed `work_loop_gate` in all five independent slots (`4 x v_dual_fmac_f32`
+under `stock-wave32@32`, `8 x v_fmac_f32_e32` otherwise), but failed in all five
+serial slots (`2 != 8` scalar FMAs) and in the extra-FMA fault arm because
+`glslangValidator` omits `NoContraction` on `OpExtInst ... Fma` and
+`nir_opt_algebraic.py:240` factors sequential addend-accumulated `ffma` ops.
+MB-039 places the accumulator in the multiplicand slot (`fma(acc, one, zw)`),
+preserving `8` scalar VOP3 `v_fma_f32` loop instructions across 10/10
+ACO/novopd/LLVM wave32/64 cases and rejecting 10/10 extra-FMA fault cases
+(`--mode fma-chain-fault`).
+
+MB-037 (`kernel_fp16_chains.comp`) contrasts four serial `f16vec2` additions
+with four independent `f16vec2` additions and an outside-loop reduction,
+enforcing `max_exact_integer = 2048` so all binary16 sums remain exact integers.
+`explore.work_loop_audit()` now enforces `work_loop_gate` in `explore()` and
+records it in `backend_compare.compare()` and `fp32_chain_fault.check()`. All
+ten ACO/novopd/LLVM wave32/64 cases emit four `v_pk_add_f16` loop instructions
+(eight scalar FP16 additions) and pass exact output and extra-add fault checks
+(`--mode fp16-chain-fault`). Preheader FP32-to-FP16 packing differs by backend
+and wave size; ACO wave32 uses True16 `v_cvt_f16_f32_e32` high-half destination
+encodings (`0x7f...`) that RADV's text disassembler prints as `(invalid
+instruction)` before `; <hex>`. Timing remains blocked on clock gates and a
+qualified protocol.
+
+MB-036 (`kernel_fp32_chains.comp`) contrasts four serial vec2 additions with
+four independent vec2 additions and an outside-loop reduction. A repeat-aware
+offline audit counts eight scalar FP32 add operations in each of ten retained
+ACO, VOPD-disabled ACO and LLVM wave/mode loops; wave32 register dataflow was
+inspected separately. All ten normal outputs and extra-add fault controls
+passed. The final reduction, resource use, VOPD and lowering remain confounders;
+timing is blocked until an enforced work-loop gate and qualified protocol exist.
+
+The mechanisms assembly parser now expands bounded RADV `(then repeated N
+times)` lines before counts and machine-encoding digests. Older digests ignored
+those annotations. An offline audit of 56 retained comparison summaries found
+87/474 rows whose digest changes; it found no old-to-new collisions within one
+summary at the same subgroup size. This does not audit cross-summary comparisons
+or independently qualify prior timings. The separately owned `pattern_attack`
+digest has a confirmed analogous collision and requires its own repair.
+
+MB-035 (`kernel_integer_nonlinear.comp`) writes four raw uint32 state words;
+independent C++ and Python host recurrences validate the serial and four-chain
+modes, selected explicitly by recorded `oracle_mode`. The shader does not run
+the checker. All eight ACO/LLVM wave/mode cases passed normal and mode-specific
+negative controls; eight wrong-shift faults failed both oracles. An offline
+audit counts four multiply/multiply-add, four shifts and four XOR instructions
+in each retained work loop; manually inspected wave32 code shows the serial
+and independent dataflow. The backends lower multiplication differently and
+resource counts can differ. Host validation costs O(count × iterations) and
+timing remains blocked pending an enforced ISA gate and qualified protocol.
+
+MB-034 (`kernel_integer_chains.comp`) tries to contrast four affine uint32
+updates on one chain against one update on each of four chains. All eight
+ACO/LLVM wave/mode outputs and multiplier-fault checks passed, but the serial
+work loop was folded to one composite update in every profile. Its broad
+signature includes reference arithmetic and cannot establish matched work;
+the recorded loop audit found four integer multiply instructions for the
+independent arm and one for serial. The ladder has an explicit timing block
+until a replacement passes an equivalent work-loop gate. Its reference
+calculation itself differs between modes and remains a timing confounder.
+
+MB-033 adds stored-successor pointer chains over a deterministic full-cycle
+LCG permutation. Its opt-in `lcg` probe has a next-index x word and an
+address-specific y tag; both are checked against an independently computed
+reference. It is a reproducible pseudo-random-looking sequence, not a uniform
+random shuffle. The dependent and reference-address variants qualified under
+ACO/LLVM at wave32/64 for 64 KiB, 1 MiB and 16 MiB probes: 24 untimed output
+and broad-signature cases passed, and eight large-probe wrong-address faults
+were rejected. Inspected wave32 ACO and LLVM assembly follows loaded successor
+words in dependent mode and issues independent loads in pairs in the control.
+The checker/reference arithmetic and compiler scheduling remain timing
+confounders; these runs establish neither cache residency nor latency.
+
+MB-032 uses the indexed probe for a dependent reconstructed-index chain and an
+independent counter-derived address control. In both, the expected sequence
+advances by 67 and a per-read mismatch flag preserves the exact output contract.
+The 64 KiB and 16 MiB versions each passed eight untimed ACO/LLVM wave32/64
+output/signature cases; eight 16 MiB wrong-address controls were rejected.
+Inspected ACO and LLVM dependent assembly uses each load result to form the next
+address. Their independent schedules differ: one inspected ACO case issued all
+four loads together, while an LLVM case waited after the first and then issued
+three. Source operation counts, emitted schedules, checker work, resource usage
+and cache residency must remain distinct when designing later timing.
+
+MB-031 is MB-030 with a volatile probe qualifier. The backend comparison's
+optional `--validation-iterations` allows a longer untimed check; this ladder
+was checked at 256 steps so the largest source offset cycle is covered. All
+16 outputs passed, but the five-load signature passed 14/16: ACO retained four
+probe loads at every range, while LLVM retained one at range 0. An offline audit
+found four volatile NIR loads and one LLVM IR buffer-load call in the latter
+cases. This is a lowering lead, not proof of an observable correctness defect:
+the probe is constant during dispatch. All inspected final probe loads have
+`glc`, so do not equate this qualifier with the ordinary MB-030 memory behavior.
+The volatile fault mode rejected the tested wrong address in eight combinations.
+
+MB-030 (`kernel_indexed_locality.comp`) varies the number of distinct iteration
+offsets while reading an address-unique 16 MiB `uvec4` probe. The runner's
+opt-in `--probe-pattern index` initializes word k to `k ^ 0xa5a5a5a5` in
+host-visible coherent device-local memory; it records the selected pattern and
+memory type. Existing probes still default to device-local zero fill. The new
+shader compares each returned word with its intended address and preserves an
+OR mismatch flag. An `index ^ 1` GPU fault was rejected by both oracles for
+all lanes in the eight tested profile/offset combinations. Equal values no
+longer mask a different in-range word address in this pattern, but the flag
+still does not prove arbitrary hardware or checking logic is error-free.
+
+The 16 normal cases passed untimed output and broad load signatures. The
+one-offset case emitted only one probe load for four source reads in every
+tested profile, while the wider cases had four probe loads by the retained
+signature counts; do not treat this as an equal-load-count locality contrast.
+Checking instructions, host initialization, memory type, address overlap and
+actual cache/physical traffic remain confounders. The 64-step qualification
+does not cover every offset in the 256-offset case. After the runner change,
+an MB-027 zero-probe subset passed eight untimed backend/wave/stride cases.
+
+MB-029 (`kernel_lane_stride_observed.comp`) adds a persistent per-read
+value-mismatch flag to the stride workload. `--mode address-observe` compares
+this against an aggregate-residual mode with and without an `index ^ 1` fault.
+For 64 invocations × 64 iterations, the fault is a permutation of input
+indices: the aggregate mode passes while the flag rejects all 64 lanes in eight
+ACO/LLVM, wave-size and stride combinations. All seven normal strides have
+also passed the four-slot untimed backend comparison. The flag is stronger
+than a sum for these wrong values, but repeated input values still conceal some
+wrong addresses. It introduces comparison and flag instructions, so timings
+would include checking overhead and cannot stand alone as bandwidth evidence.
+
+MB-028 (`kernel_lane_stride_checked.comp`) is an address-sensitive companion
+to MB-027. It reads the runner's deterministic nonzero input at a stride-varying
+index, subtracts the expected value and includes the residual in the existing
+exact output. Its 4,096- and 65,536-invocation geometries require power-of-two
+counts; `definition()` rejects invalid sizes. The checks add address and
+arithmetic instructions, so its time would not represent standalone peak memory
+bandwidth. Small validation geometry aliases high strides. The repeated input
+pattern and aggregate output allow some wrong addresses or balanced errors to
+escape. All 28 ACO/LLVM and wave32/64 cases passed untimed output and broad
+signature checks; the signature alone does not establish address dataflow.
+
+`--mode address-fault` tests MB-028 with a one-line mutant reading element zero.
+For strides 1 and 64 under both compilers and wave sizes, both oracles rejected
+all 64 lanes of that mutant while the normal shader passed. It is an untimed
+test of that fault, not proof that every incorrect address is detected.
+
+MB-027 (`kernel_lane_stride.comp`) varies lane spacing from 1 to 64 vec4
+elements over a 16 MiB zero-filled VRAM probe. Each four-step source group
+issues four probe reads and performs the same useful output additions. Its
+logical access payload is 8 bytes per invocation per step; spacing, wrapping,
+cache lines and actual device traffic are separate quantities. Exact output
+and an emitted-load signature do not prove that a particular address was
+read, because every probe value is zero. The recorded ACO/LLVM sample retained
+four 64-bit probe loads per loop group, but timing and nonzero address-sensitive
+data are still needed for a stronger memory result.
+
+MB-026 (`kernel_select_distinct.comp`) compares conditional and bitwise selects
+where each alternative differs by one or two. Alternating predicates and a
+lane-parity-dependent final correction preserve the existing closed-form oracle.
+For the enforced iteration bound, even the largest temporary sum stays below
+2^24. A CPU test checks both choices and rejects a consistently inverted
+predicate. GPU checks cover the actual generated inputs, not arbitrary float
+bit patterns; some balanced individual errors could cancel in the final sum.
+The broad ISA signature is only a preliminary gate and requires dataflow review.
+
+`--mode select-fault --profiles stock@32,stock-llvm@32 --label <fresh>` runs
+the original MB-026 shader and its one-line inverted-predicate copy in both
+source modes. It requires the original output to pass and every lane of the
+fault to fail both oracles, checks compiler/device identity and final code, and
+retains the expected-failure records. It is untimed and does not show that all
+possible individual selection errors are detectable.
+
+> Human context. Read this before the code, not instead of it.
+> **Update obligation:** any change in this folder updates this file in the same
+> change. See REPOCONTEXT.md § "Folder CONTEXT.md protocol".
+
+## Why this folder exists
+
+The 2026-10-25 decision (docs/plans/REPLAY_MICROBENCH_GOAL.md) makes scene
+replays the final target. A replay runs the game's own pipelines, but it cannot
+change one mechanism while holding the rest. The Phase 1 inventory of Armored
+Core VI's scenes also shows some mechanisms barely appear there:
+- VGPR-only capacity is 16 for nearly every command;
+- LDS is 0.8% of the instructions and barriers 0.1%;
+- there are no atomics and little wave32 compute.
+
+Each ladder here varies one thing, under the profiles that matter for it:
+
+| Ladder | Kernel | Variable | Mechanism (reference: docs/rdna3-architeture/analysis/) |
+|---|---|---|---|
+| MB-013a/b | `kernel_occupancy.comp` | LDS bytes per workgroup | Occupancy at fixed code, for a DRAM-latency chain (a) and an FP32 chain (b) (04) |
+| MB-014 | `kernel_diverge.comp` | Lane pattern | Branch divergence, including the lane-32 split only wave64 sees (04) |
+| MB-015/b | `kernel_lds.comp` | Stride; barrier on/off | LDS bank conflicts and barrier cost (03) |
+| MB-016 | `kernel_trans.comp` | Chain shape | Transcendental dependency; `force-waitdeps` versus ACO's minimal waits (02) |
+| MB-017 | `kernel_clause.comp` | Loads per step | Load grouping before one wait; `force-waitcnt`, no scheduling (03) |
+| MB-018 | `kernel_icache.comp` | Loop body size | Instruction-cache overflow; VOPD's denser encoding (03) |
+| MB-019 | `kernel_subgroup.comp` | Operation | Subgroup reduction, scan, shuffle and broadcast, wave32 versus wave64 (01, 02) |
+| MB-020 | `kernel_stream.comp` | GLSL qualifier | Store cache-policy bits for scattered streaming writes (03) |
+
+## Why one folder, not eight
+
+The isolation rule forbids sharing benchmark code across folders. `fp32_vopd`
+already runs several ladders (unroll, opcode mix, working set) on one runner and
+one oracle, and this folder does the same for MB-013..020.
+- `runner.cpp`, `oracle.py` and `analyze.py` were copied from `fp32_vopd` on
+  2026-10-25, with their identity strings renamed. They are owned and qualified
+  here. A fix in either copy is a separate, reviewed decision.
+- `run.py` is cut down: there is no frozen confirmatory path, so the pinned-clock
+  gates stay with `fp32_vopd`.
+
+## Output contracts
+
+The original float-output ladders add the invocation's `zw` exactly once per step. The 1.0 and 0.0 operands are
+built from `pc.iterations >> 31`, which is 0 at run time but unknown to the
+compiler, and LDS, probe and subgroup values are all +0.0. Output is therefore
+`(x0 + n·z, y0 + n·w, z, w)` for every ladder value. Both oracles, the runner's
+C++ check and `oracle.py`, check every readback bit for bit. A kernel whose loop
+takes `step` steps per pass needs `iterations` to be a multiple of `step`;
+`definition()` enforces this.
+
+MB-035 instead writes raw uint32 states, which are compared bitwise against
+separately implemented host recurrences. It does not use the float closed form;
+the runner records the selected oracle and useful-update count.
+
+## What one run does (`tcc microbench mechanisms --ladder MB-0xx --label L`)
+
+1. Builds this folder's runner (warnings are errors, self-test) and one SPIR-V
+   per ladder value, each in a directory named by its source digest.
+2. Compiles every value × profile once, keeping the final assembly: subgroup
+   size, RADV statistics, code digest and the count of the ladder's signature
+   instructions. **A value whose signature is missing is refused**, because the
+   mechanism was compiled away. A profile with the reference's digest and wave
+   is labeled a null control.
+3. Rejects the three negative controls (zero work, partial write, corrupt
+   output), always on one fixed probe-free kernel, because the runner refuses
+   controls while a probe is bound. Then validates every value × profile × case
+   exactly.
+4. Sizes batches so a repetition lasts about 100 ms, refusing any dispatch longer
+   than 0.5 s. Then times rotated blocks of every profile plus the reference's
+   A/A twin, with gpu_metrics sampled every 2 ms.
+5. Writes `data/microbench/mechanisms/explore/<label>/`: `static.json`, `rows.csv`
+   (every repetition with its clock, activity, power and UMC), and
+   `summary.{csv,json}`. The summary has ratios to the reference with the twin's
+   floor, and ratios to the ladder's first value.
+
+## What a number from here cannot mean
+
+- Not a pinned-clock result: gate 4 is unmet without the root grant, and every
+  number is exploratory.
+- Not a game cost. A ladder says how the machine responds to one mechanism. The
+  replay says whether the game's pipelines have that mechanism, and Phase 3 of
+  the plan joins the two.
+- MB-013 sets occupancy with LDS, not with registers. It shows what occupancy
+  buys at fixed code, not what a register-allocation change would do to the
+  code itself.
+
+## Lane-mask hazard ladders (2026-10-26/27)
+
+- MB-023, `kernel_execmask.comp`: MASKS compare-and-select pairs per step. Wave64 reuses
+  `vcc` and pays `s_waitcnt_depctr` when a compare rewrites it after a `v_cndmask` read it
+  (results in INCREMENTS). The signature is "cndmask" because wave32 emits
+  `v_dual_cndmask_b32`.
+- MB-023b, `kernel_execmask_bfi.comp`: the remedy. The same selects are built from bits
+  (`b - 1u` mask, AND/OR or `v_bfi_b32`), with no compare and no lane mask. Values and order
+  match MB-023, so the oracle is shared. Compare it with MB-023 at equal MASKS: that is a
+  cross-run comparison, so read each against its own A/A twin.
+- MB-023c: the MB-023 kernel under `stock`, `stock-maskvcc` (ACO patch
+  `scripts/aco-patches/maskvcc/`: no VCC affinity for wave64 masks on GFX11) and `stock-wave32`,
+  with stock wave64 as the paired reference.
+
+## Transcendental-use distance ladders (2026-10-27)
+
+- MB-040 adds grouped versus interleaved independent FMA work with an enforced
+  eight-exp/48-FMA loop gate and `transuse-fault`. All six backend/wave slots
+  passed both orders and the extra-step negative control. Static `va_vdst=0`
+  counts are recorded in INCREMENTS; dependency attribution and timing remain open.
+- MB-041 doubles filler work and enforces eight exp/80 FMA slots. LLVM retains
+  eight vector instructions and no dependency wait on all interleaved paths;
+  ACO does not. No profile has both all-close and all-long controls yet.
+  `transuse-gap-fault` validates an extra output step under each profile.
+- MB-042 adds a post-consumer marker to obtain all-close and all-long paths
+  under LLVM wave64, with equal exp/FMA loop counts and exact outputs. VGPR,
+  code size, and filler dependency differences remain confounders; no timing.
+  `transuse-marker-fault` checks an extra output step under each profile.
+
+- MB-024, `kernel_transuse.comp`: one dependent `exp2` chain plus GAP independent FMAs per
+  step (one on each of GAP chains), written after the transcendental's first use (ORDER 0).
+  The first version put the GAP FMAs on one chain (static `s1-mb-024*`): ACO then placed one
+  FMA per gap and still waited, and that run's timing was stopped. It asks whether
+  ACO moves that work into the gap so the TransUse `s_waitcnt_depctr va_vdst(0)` disappears.
+  The AC6 join (`analysis.weakspot_join`) found these waits on 37.5% of recorded commands.
+- MB-024b: the same kernel with ORDER 1, the FMAs written inside the gap. A GAP whose final
+  digest matches MB-024 shows ACO already orders it that way. GAP 0 is the same code in both.
+
+## Descriptor-heap ladders (2026-10-27)
+
+- MB-025, `kernel_heap.comp`: two probe words per lane per pass read through `probe[h]`, a
+  dynamically uniform index over HEAP descriptors (1 to 65,536; 16 B each in RADV). That is
+  vkd3d-proton's bindless pattern: an `s_load` of the descriptor, then a `buffer_load`
+  through it, every pass, which licm cannot hoist. The runner's `--heap H` (from the HEAP
+  define, `explore._heap`) binds binding 2 as an array of H descriptors, all of the zero
+  probe, and enables `shaderStorageBufferArrayDynamicIndexing`. Without `--heap` the layout
+  is unchanged.
+- MB-025b: the same loads software-pipelined (the next pass's words loaded at the end of
+  this one), the remedy a compiler loop pipeliner would emit. MB-025c: the index fixed for
+  the dispatch (control: footprint should not matter).
+
+## Known problems, costs, and things I would flag
+
+- Shader builds now use a new cache identity containing source hash, defines,
+  target environment, and resolved `glslangValidator`/`spirv-val` paths and
+  executable hashes. Existing source-only cache directories remain untouched.
+  Matching metadata and SPIR-V bytes are checked before reuse. Tool executable
+  hashes do not capture their dynamically linked libraries or environment.
+  Other benchmark folders own separate implementations and are not fixed by this.
+- The runner's per-invocation output contract (vec4 in, vec4 out, optional zero
+  probe) shapes every kernel. A mechanism that needs other buffers needs a runner
+  change, which means requalification.
+- MB-020 relies on GLSL qualifiers reaching ACO's cache-policy bits. Read the
+  static assembly before reading its times: if the bits do not change, the
+  ladder is a null by construction.
+- The divergence and LDS kernels guard their loops against out-of-range lanes
+  differently (early return versus full-workgroup loop), because of the barriers.
+  Keep that distinction if they are edited.

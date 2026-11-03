@@ -1,0 +1,84 @@
+{
+  "date": "2026-09-08",
+  "scope": "BK-002 and BK-003 records written from the closed session 20260908-181115_canary_bk002-qualification; no new GPU run, no compiler change",
+  "gpu_session": {
+    "id": "20260908-181115_canary_bk002-qualification",
+    "status": "closed",
+    "recorded_steps": 33,
+    "summaries": {
+      "bk002-final_summary.json": "70da8edbdf5536df21564f2ff9231721e2ca76fe5f8b32f50681b52d122e240d",
+      "bk003-compile_summary.json": "a9711f6448d49178e1a2e7c3d0eeac75f42c8d221d97cdfd88a6027e309b31c8",
+      "bk002-qualification_summary.json": "97746135fd57172f0c84c66ca4e38195a950e32704b9a705634dcc1c8b79be0f",
+      "bk002-build-fixed_summary.json": "383209a9f81e5e624501e9e6f25c8f5697606c896151f15f41d46310841a0907"
+    }
+  },
+  "offline_audit": {
+    "script": "docs/findings/rdna3-behavior/audit_bk002.py",
+    "script_sha256": "4f84f1b5bb37fb1c51e0db4d139674e1b31552a0223d1e24193f4e227a54730e",
+    "output": "docs/findings/rdna3-behavior/BK-002-AUDIT.json",
+    "output_sha256": "818cf171616227091f21b77274cc6125d90a896d2baee757da0c9246bb52ec3f",
+    "recorded_step": "bk002_independent_raw_audit",
+    "result": {
+      "process_calls": 10,
+      "readbacks": 18,
+      "dispatches": 16,
+      "timed_dispatches": 0,
+      "emitted_pair_legality": {
+        "opx": "v5 = v5 + v7",
+        "opy": "v4 = v4 + v6",
+        "dst_parity_opposite": true,
+        "src0_banks": [
+          1,
+          0
+        ],
+        "src1_banks": [
+          3,
+          2
+        ],
+        "src_banks_disjoint": true
+      }
+    }
+  },
+  "clock_control": {
+    "step": "gpuclock_pin",
+    "returncode": 1,
+    "verdict": "gate 4 unmet: power_dpm_force_performance_level not writable for this user"
+  },
+  "cpu_checks": {
+    "pytest": {
+      "command": "rtk proxy ./build/venv/bin/python -m pytest -q tests docs/findings/delay-hints/test_delay_decoder.py",
+      "result": "63 passed"
+    },
+    "ruff": {
+      "command": "rtk proxy ./build/venv/bin/python -m ruff check src tests scripts docs/findings/rdna3-behavior/audit_bk002.py",
+      "result": "All checks passed (4 import/dict fixes applied in tests)"
+    },
+    "rules_lines": {
+      "total": 593,
+      "limit": 1500
+    },
+    "preservation": {
+      "manifests": "docs/attic/2026-09-08/*/preservation-manifest.json",
+      "entries": 117,
+      "mismatches": 0
+    },
+    "local_links": {
+      "files_checked": 14,
+      "broken": []
+    }
+  },
+  "mesa": {
+    "pinned": "6e3d8057357e9375952343c6ed7bc4ef0237f5c7",
+    "worktree_dirty_paths": 0,
+    "driver_info_recorded": "Mesa 26.1.0-devel (git-6e3d805735)"
+  },
+  "artifact_sha256": {
+    "ONGOING.md": "5c4cd460ed9bdd505532d48dd7e9c9753853bb17d348dde909cb57dc20f8725e",
+    "docs/currentResearch.md": "4ae2e25927374aae64fd1653126563bd48a2a2ed66c32696eb27602fcf3e4059",
+    "docs/findings/rdna3-behavior/MODEL.md": "81bd99c586c2555bbbcd81c306629ac29e93b473d08ed643b6192a8351223325",
+    "docs/findings/rdna3-behavior/INCREMENTS.md": "7dcaa69ce6159a75f4d356564af7203e4fa9e5aaca72e97808fba8f9bf63fc45",
+    "docs/findings/rdna3-behavior/BK-001-CLAIM.md": "62f0728cd0b05c3cac218379a1559f85833fc3de5b5025eaa15ed0bb6f64b8fb",
+    "docs/plans/RDNA3_BEHAVIOR_KICKOFF.md": "493b95a105196eca164854e3fa9837ddd1b8f5c8759cfb4fe0f0e78c9868992b",
+    ".rules/skills/bench-deterministic/SKILL.md": "598c61acc094b24d2306d8e6183f3b726915aa523a9472c13755a15a4708cbc3"
+  }
+}

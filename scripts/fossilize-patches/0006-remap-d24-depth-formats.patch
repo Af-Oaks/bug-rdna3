@@ -1,0 +1,50 @@
+diff --git a/fossilize.cpp b/fossilize.cpp
+index d985649..45708d9 100644
+--- a/fossilize.cpp
++++ b/fossilize.cpp
+@@ -3289,13 +3289,33 @@ bool StateReplayer::Impl::parse_samplers(StateCreatorInterface &iface, const Val
+ 	return true;
+ }
+ 
++// TCC patch 0006 (opt-in): RDNA3 exposes no D24 depth format. vkd3d-proton,
++// DXVK and native titles create the aspect-equivalent D32 format on such devices,
++// so with FOSSILIZE_TCC_REMAP_D24=1 a recorded D24 attachment is replayed as
++// D32 with the same aspects (D24S8 -> D32S8, X8_D24 -> D32). RADV's compile key
++// reads only whether a depth/stencil attachment exists, not its format.
++static VkFormat tcc_remap_depth_format(VkFormat format)
++{
++	static const bool enabled = [] {
++		const char *env = getenv("FOSSILIZE_TCC_REMAP_D24");
++		return env && strcmp(env, "1") == 0;
++	}();
++	if (!enabled)
++		return format;
++	if (format == VK_FORMAT_D24_UNORM_S8_UINT)
++		return VK_FORMAT_D32_SFLOAT_S8_UINT;
++	if (format == VK_FORMAT_X8_D24_UNORM_PACK32)
++		return VK_FORMAT_D32_SFLOAT;
++	return format;
++}
++
+ template <typename Desc>
+ static void parse_render_pass_attachments_base(Desc &desc, const Value &obj)
+ {
+ 	desc.flags = obj["flags"].GetUint();
+ 	desc.finalLayout = static_cast<VkImageLayout>(obj["finalLayout"].GetUint());
+ 	desc.initialLayout = static_cast<VkImageLayout>(obj["initialLayout"].GetUint());
+-	desc.format = static_cast<VkFormat>(obj["format"].GetUint());
++	desc.format = tcc_remap_depth_format(static_cast<VkFormat>(obj["format"].GetUint()));
+ 	desc.loadOp = static_cast<VkAttachmentLoadOp>(obj["loadOp"].GetUint());
+ 	desc.storeOp = static_cast<VkAttachmentStoreOp>(obj["storeOp"].GetUint());
+ 	desc.stencilLoadOp = static_cast<VkAttachmentLoadOp>(obj["stencilLoadOp"].GetUint());
+@@ -4697,8 +4717,8 @@ bool StateReplayer::Impl::parse_pipeline_rendering_info(const Value &state,
+ 	auto *info = allocator.allocate_cleared<VkPipelineRenderingCreateInfoKHR>();
+ 	*out_info = info;
+ 
+-	info->depthAttachmentFormat = static_cast<VkFormat>(state["depthAttachmentFormat"].GetUint());
+-	info->stencilAttachmentFormat = static_cast<VkFormat>(state["stencilAttachmentFormat"].GetUint());
++	info->depthAttachmentFormat = tcc_remap_depth_format(static_cast<VkFormat>(state["depthAttachmentFormat"].GetUint()));
++	info->stencilAttachmentFormat = tcc_remap_depth_format(static_cast<VkFormat>(state["stencilAttachmentFormat"].GetUint()));
+ 	info->viewMask = state["viewMask"].GetUint();
+ 
+ 	if (state.HasMember("colorAttachmentFormats"))

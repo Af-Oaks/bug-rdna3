@@ -1,0 +1,43 @@
+// MB-020 cache policy for streaming writes.
+//
+// Why: each step writes one vec4 of +0.0 to a scattered address of a 16 << WSET_LOG2
+// byte buffer (binding 2) that nothing reads back in the loop. QUAL picks the
+// GLSL memory qualifier, which ACO turns into the store's cache-policy bits
+// (glc/dlc/slc on GFX11): 0 none, 1 coherent, 2 volatile. The writes keep the
+// buffer zero-filled; each step adds zw exactly once.
+#version 450
+#ifndef QUAL
+#error "QUAL must be 0, 1 or 2"
+#endif
+#ifndef WSET_LOG2
+#error "WSET_LOG2 must be defined"
+#endif
+#if QUAL == 0
+#define Q
+#elif QUAL == 1
+#define Q coherent
+#elif QUAL == 2
+#define Q volatile
+#else
+#error "QUAL must be 0, 1 or 2"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) Q writeonly buffer Sink { vec4 data[]; } sink;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+const uint MASK = (1u << WSET_LOG2) - 1u;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    float zero = uintBitsToFloat(pc.iterations >> 31);
+    uint state = gid * 2654435761u + 1u;
+    for (uint i = 0; i < pc.iterations; ++i) {
+        state = state * 1664525u + 1013904223u;
+        sink.data[(state >> 5) & MASK] = vec4(sum.x * zero);
+        sum = sum + input_value.zw;
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

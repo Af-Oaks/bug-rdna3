@@ -1,0 +1,51 @@
+# UD1 -- per-title RDNA3 dual-issue exploitability (uplift dissection, UD-005).
+#
+# Pre-registered 2026-10-10 before any run. Runs on iteration sets (`--iteration`).
+
+[experiment]
+id = "UD1"
+title = "Wave32 VOPD formation and its register cost across all 22 titles (A/B, static)"
+hypothesis = """
+RDNA3's new FP32 issue capacity reaches a shader in two ways: wave64 dual issue
+of eligible FP32 VALU ops (default policy A) and VOPD pairs, which exist only in
+wave32 (B). Titles differ in how much of their code ACO can pair under B and in
+what B costs in VGPRs and physical-wave capacity. If low-uplift titles (UD-001
+labels) are those whose code offers ACO few pairs or loses occupancy under B,
+their B/A VOPD share is lower, or their VGPR/occupancy cost is higher, than the
+high-uplift titles'.
+"""
+arms = ["stock", "stock-wave32"]
+control = "stock"
+games = ["all"]
+metrics = ["vopd", "valu", "salu", "instructions", "vgprs", "spilled_vgprs",
+           "scratch", "max_waves", "code_size", "latency", "inverse_throughput",
+           "vmem", "smem"]
+join_key = ["pipeline_hash", "stage"]
+min_join_rate = 0.95
+null_arm = true
+# Gates on the title the wave32 profiles were audited on (2026-10-05); the cheapest
+# title (control) has compute stages that are wave32 by requirement and cannot move.
+pilot = "solcesto"
+notes = """
+Static, per title, never pooled. Reported per title: share of executables that
+move 64 -> 32 under B, VOPD instructions per 100 instructions and share of
+executables with VOPD under B, and B-A deltas in VGPRs, max_waves and spills.
+The uplift labels are graded (LEDGER UD-001) and exploratory; nothing here is a
+frame-time claim. Weighting to the full corpus uses each iteration set's sampled
+fraction (iteration.json).
+"""
+
+[acceptance]
+primary_metric = "vopd"
+criteria = """
+Per title: share of executables moving 64 -> 32 under B; VOPD per 100
+instructions and share of executables with VOPD under B; paired B-A deltas in
+VGPRs, max_waves and spills, each with its raw denominator. Compared between the
+UD-001 low- and high-uplift groups only descriptively; no threshold.
+"""
+falsified_if = """
+If the low-uplift titles show B/A VOPD shares and B-A occupancy costs inside the
+range of the high-uplift titles, dual-issue exploitability of the code does not
+distinguish the groups, and the uplift difference must lie elsewhere (memory,
+clocks, driver, scene content), outside what static code shows.
+"""

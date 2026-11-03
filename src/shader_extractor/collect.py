@@ -8,12 +8,24 @@ came from.
 
 Three kinds of file live in a shadercache and they are NOT interchangeable:
 
-  run_recorded   steamapprun_* -- recorded by launches on THIS machine.
-                 The only class that proves the local GPU/driver compiled it.
-  steam_precache steamapp_pipeline_cache.foz / steam_pipeline_cache.foz --
-                 may be Steam's downloaded community cache. Usable shader
-                 material, but never evidence of what this machine ran.
-  whitelist      steam_pipeline_cache_whitelist.foz -- Valve's curated set.
+  run_recorded   steamapp_pipeline_cache.foz and the layer's raw recordings
+                 steamapprun_pipeline_cache.<hex>.<n>.foz -- recorded by
+                 launches on THIS machine. The only class that proves the
+                 local GPU/driver compiled it.
+  steam_precache steam_pipeline_cache.foz, at the top level AND inside a
+                 steamapprun_pipeline_cache.<hex>/ directory -- Steam's
+                 downloaded community cache. Usable shader material, but
+                 never evidence of what this machine ran.
+  whitelist      steam_pipeline_cache_whitelist*.foz -- Valve's curated set.
+
+The rule reads the file's own basename, not its directory. Until 2026-10-07 it
+called everything under steamapprun_* run-recorded, which put Steam's download
+in that directory on the local side (kh3: 83,283 "local" graphics pipelines, of
+which 5 were recorded here) and called a top-level steamapp_pipeline_cache.foz
+precache. The decisive evidence: RDNA3 has no D24 depth format and vkd3d-proton
+and DXVK substitute D32S8 for it, so nothing recorded here can attach D24 --
+yet the steamapprun_*/steam_pipeline_cache.foz files hold thousands of D24
+pipelines, while every steamapp_/steamapprun_.<n> recording holds none.
 
 Everything else in a shadercache is deliberately skipped: mesa_shader_cache_sf
 (RADV's own compiled-blob cache, not pipeline create-infos), radv_builtin_shaders,
@@ -22,6 +34,7 @@ replay_cache.*, and transcoded_video.foz (PRAGMATA ships 1.2GB of *video* there)
 
 from __future__ import annotations
 
+import re
 import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -45,10 +58,23 @@ class CollectedFile:
     kind: str  # run_recorded | steam_precache | whitelist
 
 
+#: Basenames the Fossilize layer writes while the game runs here: the raw
+#: per-launch recordings and Steam's merge of them.
+_LOCAL_RECORDING = re.compile(
+    r"steamapp_pipeline_cache\.foz|steamapprun_pipeline_cache\.[0-9a-f]+\.\d+\.foz")
+
+
 def classify(path: Path) -> str:
-    if "whitelist" in path.name:
+    """Provenance of one cache file, from its own basename.
+
+    Works on both a shadercache path and an archived flat name
+    (`<parent dir>__<basename>`, see `flat_name`): the part after the last
+    `__` is the original basename either way.
+    """
+    leaf = Path(path).name.rsplit("__", 1)[-1]
+    if "whitelist" in leaf:
         return "whitelist"
-    if "steamapprun" in path.name or "steamapprun" in path.parent.name:
+    if _LOCAL_RECORDING.fullmatch(leaf):
         return "run_recorded"
     return "steam_precache"
 
@@ -63,9 +89,9 @@ def flat_name(src: Path, taken: set[str]) -> str:
     and the grandparent is added on collision (same basename from another
     library).
 
-    THIS IS LOAD-BEARING: foz.delta()'s run_created identifies run-recorded
-    caches by testing for "steamapprun" in the filename, which only works
-    because this rule preserves it. Both snapshot() and collect_game() call
+    THIS IS LOAD-BEARING: `classify` reads the basename after the last `__`,
+    and foz.delta()'s run_created classifies the copied files, so the flat
+    name must keep the original basename intact at its end. Both snapshot() and collect_game() call
     this one function so a change cannot reach one path and miss the other."""
     name = src.name if src.parent.name == "fozpipelinesv6" else f"{src.parent.name}__{src.name}"
     if name in taken:

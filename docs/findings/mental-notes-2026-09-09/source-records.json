@@ -1,0 +1,765 @@
+{
+  "pdfs": [
+    {
+      "id": "R15",
+      "url": "https://fruitfly1026.github.io/static/files/p31-zhang.pdf",
+      "sha256": "683dbc0a6c8aa27c420e4412ee7593bf4abff9fa94b4a7a6925b419c9f6ea03d",
+      "bytes": 960963,
+      "retrieved": "2026-09-09",
+      "local_download": "/tmp/tcc-mental-notes-sources/R15.pdf"
+    },
+    {
+      "id": "R21",
+      "url": "https://cfaed.tu-dresden.de/files/user/akumar/publications/SC-2015-camera-ready-a17-li.pdf",
+      "error": "<urlopen error timed out>"
+    },
+    {
+      "id": "R22",
+      "url": "https://ceca.pku.edu.cn/media/lw/02ee38ae5900ec45084ec2ee89d99284.pdf",
+      "sha256": "feab8030d2ecb49222f2acca81bee7ddcd821c6244447e45f9196fe3a4a642f3",
+      "bytes": 1210743,
+      "retrieved": "2026-09-09",
+      "local_download": "/tmp/tcc-mental-notes-sources/R22.pdf"
+    },
+    {
+      "id": "R23",
+      "url": "https://ceca.pku.edu.cn/media/lw/22089ff9d4bb07771ff42d6afdf3d87e.pdf",
+      "sha256": "b2f9787b12900b96cdd540caf5b9331e78a4fe7a61650622b028bdfa16283358",
+      "bytes": 550767,
+      "retrieved": "2026-09-09",
+      "local_download": "/tmp/tcc-mental-notes-sources/R23.pdf"
+    },
+    {
+      "id": "R24",
+      "url": "https://ceca.pku.edu.cn/media/lw/5ec6e0651ab71d868f9ab0b933dbb46d.pdf",
+      "sha256": "ddf84b260eb08f4baf23c3f6da63568ed66e0e86e2213591e86863ad2952ebc2",
+      "bytes": 665851,
+      "retrieved": "2026-09-09",
+      "local_download": "/tmp/tcc-mental-notes-sources/R24.pdf"
+    }
+  ],
+  "crossref": [
+    {
+      "url": "https://api.crossref.org/works/10.1109/ICCAD.2017.8203754",
+      "record": {
+        "indexed": {
+          "date-parts": [
+            [
+              2026,
+              6,
+              5
+            ]
+          ],
+          "date-time": "2026-06-05T16:03:28Z",
+          "timestamp": 1780675408160,
+          "version": "3.54.1"
+        },
+        "reference-count": 22,
+        "publisher": "IEEE",
+        "content-domain": {
+          "domain": [],
+          "crossmark-restriction": false
+        },
+        "short-container-title": [],
+        "published-print": {
+          "date-parts": [
+            [
+              2017,
+              11
+            ]
+          ]
+        },
+        "DOI": "10.1109/iccad.2017.8203754",
+        "type": "proceedings-article",
+        "created": {
+          "date-parts": [
+            [
+              2017,
+              12,
+              14
+            ]
+          ],
+          "date-time": "2017-12-14T22:02:04Z",
+          "timestamp": 1513288924000
+        },
+        "page": "9-16",
+        "source": "Crossref",
+        "is-referenced-by-count": 8,
+        "title": [
+          "Exploring cache bypassing and partitioning for multi-tasking on GPUs"
+        ],
+        "prefix": "10.1109",
+        "author": [
+          {
+            "given": "Yun",
+            "family": "Liang",
+            "sequence": "first",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Xiuhong",
+            "family": "Li",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Xiaolong",
+            "family": "Xie",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          }
+        ],
+        "member": "263",
+        "reference": [
+          {
+            "key": "ref10",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.3850/9783981537079_0647"
+          },
+          {
+            "key": "ref11",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/TPDS.2014.2313342"
+          },
+          {
+            "key": "ref12",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/SC.2016.76"
+          },
+          {
+            "key": "ref13",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2451116.2451160"
+          },
+          {
+            "key": "ref14",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2934583.2934588"
+          },
+          {
+            "key": "ref15",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2694344.2694346"
+          },
+          {
+            "key": "ref16",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2593069.2593151"
+          },
+          {
+            "key": "ref17",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2006.49"
+          },
+          {
+            "key": "ref18",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/12.165388"
+          },
+          {
+            "key": "ref19",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/ISCA.2014.6853208"
+          },
+          {
+            "key": "ref4",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2014.11"
+          },
+          {
+            "key": "ref3",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2012.6168946"
+          },
+          {
+            "key": "ref6",
+            "article-title": "Fair cache sharing and partitioning in a chip multiprocessor architecture",
+            "author": "kim",
+            "year": "2004",
+            "journal-title": "PACT"
+          },
+          {
+            "key": "ref5",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2014.6835938"
+          },
+          {
+            "key": "ref8",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2749469.2750418"
+          },
+          {
+            "key": "ref7",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2014.6835937"
+          },
+          {
+            "key": "ref2",
+            "year": "0",
+            "journal-title": "Rodinia Benchmark Suite"
+          },
+          {
+            "key": "ref1",
+            "year": "0",
+            "journal-title": "Parboil benchmark suite"
+          },
+          {
+            "key": "ref9",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2807591.2807606"
+          },
+          {
+            "key": "ref20",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/ICCAD.2013.6691165"
+          },
+          {
+            "key": "ref22",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2541940.2541962"
+          },
+          {
+            "key": "ref21",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2015.7056023"
+          }
+        ],
+        "event": {
+          "name": "2017 IEEE/ACM International Conference on Computer-Aided Design (ICCAD)",
+          "location": "Irvine, CA",
+          "start": {
+            "date-parts": [
+              [
+                2017,
+                11,
+                13
+              ]
+            ]
+          },
+          "end": {
+            "date-parts": [
+              [
+                2017,
+                11,
+                16
+              ]
+            ]
+          }
+        },
+        "container-title": [
+          "2017 IEEE/ACM International Conference on Computer-Aided Design (ICCAD)"
+        ],
+        "original-title": [],
+        "link": [
+          {
+            "URL": "http://xplorestaging.ieee.org/ielx7/8167715/8203744/08203754.pdf?arnumber=8203754",
+            "content-type": "unspecified",
+            "content-version": "vor",
+            "intended-application": "similarity-checking"
+          }
+        ],
+        "deposited": {
+          "date-parts": [
+            [
+              2018,
+              1,
+              22
+            ]
+          ],
+          "date-time": "2018-01-22T22:33:26Z",
+          "timestamp": 1516660406000
+        },
+        "score": 1,
+        "resource": {
+          "primary": {
+            "URL": "http://ieeexplore.ieee.org/document/8203754/"
+          }
+        },
+        "subtitle": [],
+        "short-title": [],
+        "issued": {
+          "date-parts": [
+            [
+              2017,
+              11
+            ]
+          ]
+        },
+        "references-count": 22,
+        "URL": "https://doi.org/10.1109/iccad.2017.8203754",
+        "relation": {},
+        "subject": [],
+        "published": {
+          "date-parts": [
+            [
+              2017,
+              11
+            ]
+          ]
+        }
+      },
+      "sha256": "852f783465b6ef6088968e4f5972f797888b9ee159b4123d37af0d12bfc197b1"
+    },
+    {
+      "url": "https://api.crossref.org/works/10.1109/HPCA.2015.7056023",
+      "record": {
+        "indexed": {
+          "date-parts": [
+            [
+              2026,
+              7,
+              3
+            ]
+          ],
+          "date-time": "2026-07-03T11:01:45Z",
+          "timestamp": 1783076505598,
+          "version": "3.54.6"
+        },
+        "reference-count": 46,
+        "publisher": "IEEE",
+        "content-domain": {
+          "domain": [],
+          "crossmark-restriction": false
+        },
+        "short-container-title": [],
+        "published-print": {
+          "date-parts": [
+            [
+              2015,
+              2
+            ]
+          ]
+        },
+        "DOI": "10.1109/hpca.2015.7056023",
+        "type": "proceedings-article",
+        "created": {
+          "date-parts": [
+            [
+              2015,
+              3,
+              10
+            ]
+          ],
+          "date-time": "2015-03-10T18:13:51Z",
+          "timestamp": 1426011231000
+        },
+        "page": "76-88",
+        "source": "Crossref",
+        "is-referenced-by-count": 104,
+        "title": [
+          "Coordinated static and dynamic cache bypassing for GPUs"
+        ],
+        "prefix": "10.1109",
+        "author": [
+          {
+            "given": "Xiaolong",
+            "family": "Xie",
+            "sequence": "first",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Yun",
+            "family": "Liang",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Yu",
+            "family": "Wang",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Guangyu",
+            "family": "Sun",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Tao",
+            "family": "Wang",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          }
+        ],
+        "member": "263",
+        "reference": [
+          {
+            "key": "ref39",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2012.16"
+          },
+          {
+            "key": "ref38",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2485922.2485953"
+          },
+          {
+            "key": "ref33",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/TVLSI.2013.2278025"
+          },
+          {
+            "key": "ref32",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/1815961.1815992"
+          },
+          {
+            "key": "ref31",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2008.4771793"
+          },
+          {
+            "key": "ref30",
+            "article-title": "Real-time implementation and performance optimization of 3D sound localization on GPUs",
+            "author": "liang",
+            "year": "0",
+            "journal-title": "Proceedings Design Automation and Test in Europe Conference and Exhibition DATE"
+          },
+          {
+            "key": "ref37",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2012.17"
+          },
+          {
+            "key": "ref36",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2451116.2451160"
+          },
+          {
+            "key": "ref35",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2014.6835955"
+          },
+          {
+            "key": "ref34",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2155620.2155656"
+          },
+          {
+            "key": "ref10",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2007.30"
+          },
+          {
+            "key": "ref40",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2540708.2540718"
+          },
+          {
+            "key": "ref11",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2000064.2000075"
+          },
+          {
+            "key": "ref12",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2000064.2000093"
+          },
+          {
+            "key": "ref13",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2155620.2155675"
+          },
+          {
+            "key": "ref14",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2012.18"
+          },
+          {
+            "key": "ref15",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/InPar.2012.6339595"
+          },
+          {
+            "key": "ref16",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/1454115.1454152"
+          },
+          {
+            "key": "ref17",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/1555754.1555775"
+          },
+          {
+            "key": "ref18",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2304576.2304582"
+          },
+          {
+            "key": "ref19",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2014.6835938"
+          },
+          {
+            "key": "ref28",
+            "doi-asserted-by": "crossref",
+            "first-page": "461",
+            "DOI": "10.1109/ASPDAC.2013.6509639",
+            "article-title": "Register and thread structure optimization for GPUs",
+            "author": "liang",
+            "year": "2013",
+            "journal-title": "Proceedings of the 18th Asia and South Pacific Design Automation Conference (ASP-DAC)"
+          },
+          {
+            "key": "ref4",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/ISPASS.2009.4919648"
+          },
+          {
+            "key": "ref27",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2010.44"
+          },
+          {
+            "key": "ref3",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/1693453.1693470"
+          },
+          {
+            "key": "ref6",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2613908.2613909"
+          },
+          {
+            "key": "ref29",
+            "article-title": "Efficient GPU spatial-temporal multitasking",
+            "author": "liang",
+            "year": "2014",
+            "journal-title": "IEEE Transactions on Parallel and Distributed Systems"
+          },
+          {
+            "key": "ref5",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/IISWC.2009.5306797"
+          },
+          {
+            "key": "ref8",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2012.43"
+          },
+          {
+            "key": "ref7",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/IPDPS.2012.18"
+          },
+          {
+            "key": "ref2",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2012.6168946"
+          },
+          {
+            "key": "ref9",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/HPCA.2011.5749714"
+          },
+          {
+            "key": "ref1",
+            "article-title": "NVIDIA",
+            "year": "0",
+            "journal-title": "Occupancy Calculator"
+          },
+          {
+            "key": "ref46",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/ICCAD.2013.6691165"
+          },
+          {
+            "key": "ref20",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2451116.2451158"
+          },
+          {
+            "key": "ref45",
+            "first-page": "134",
+            "article-title": "Compiler managed micro-cache bypassing for high performance EPIC processors",
+            "author": "wu",
+            "year": "2002",
+            "journal-title": "MICRO 35 Proceedings of the 35th Annual ACM/IEEE International Symposium on Microarchitecture"
+          },
+          {
+            "key": "ref22",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/ISCA.1997.604734"
+          },
+          {
+            "key": "ref21",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2485922.2485951"
+          },
+          {
+            "key": "ref42",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/InPar.2012.6339606"
+          },
+          {
+            "key": "ref24",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.2010.24"
+          },
+          {
+            "key": "ref41",
+            "article-title": "The IMPACT Research Group, Parboil Benchmark Suite",
+            "author": "stratton",
+            "year": "0"
+          },
+          {
+            "key": "ref23",
+            "first-page": "157",
+            "article-title": "Neither more nor less: Optimizing thread-level parallelism for GPGPUs",
+            "author": "kayiran",
+            "year": "2013",
+            "journal-title": "Proceedings International Conference on Parallel Architectures and Compilation Techniques PACT"
+          },
+          {
+            "key": "ref44",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1145/2155620.2155671"
+          },
+          {
+            "key": "ref26",
+            "doi-asserted-by": "crossref",
+            "first-page": "144",
+            "DOI": "10.1145/384285.379259",
+            "article-title": "Dead-block prediction & dead-block correlating prefetchers",
+            "author": "lai",
+            "year": "2001",
+            "journal-title": "Proceedings 28th Annual International Symposium on Computer Architecture ISCA-01"
+          },
+          {
+            "key": "ref43",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/MICRO.1995.476816"
+          },
+          {
+            "key": "ref25",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1109/TC.2007.70816"
+          }
+        ],
+        "event": {
+          "name": "2015 IEEE 21st International Symposium on High Performance Computer Architecture (HPCA)",
+          "location": "Burlingame, CA, USA",
+          "start": {
+            "date-parts": [
+              [
+                2015,
+                2,
+                7
+              ]
+            ]
+          },
+          "end": {
+            "date-parts": [
+              [
+                2015,
+                2,
+                11
+              ]
+            ]
+          }
+        },
+        "container-title": [
+          "2015 IEEE 21st International Symposium on High Performance Computer Architecture (HPCA)"
+        ],
+        "original-title": [],
+        "link": [
+          {
+            "URL": "http://xplorestaging.ieee.org/ielx7/7048058/7056013/07056023.pdf?arnumber=7056023",
+            "content-type": "unspecified",
+            "content-version": "vor",
+            "intended-application": "similarity-checking"
+          }
+        ],
+        "deposited": {
+          "date-parts": [
+            [
+              2022,
+              5,
+              1
+            ]
+          ],
+          "date-time": "2022-05-01T17:44:02Z",
+          "timestamp": 1651427042000
+        },
+        "score": 1,
+        "resource": {
+          "primary": {
+            "URL": "http://ieeexplore.ieee.org/document/7056023/"
+          }
+        },
+        "subtitle": [],
+        "short-title": [],
+        "issued": {
+          "date-parts": [
+            [
+              2015,
+              2
+            ]
+          ]
+        },
+        "references-count": 46,
+        "URL": "https://doi.org/10.1109/hpca.2015.7056023",
+        "relation": {},
+        "subject": [],
+        "published": {
+          "date-parts": [
+            [
+              2015,
+              2
+            ]
+          ]
+        }
+      },
+      "sha256": "0962f60af87d20aa84c8c528aebc49475c93568de149e3d266873583f4114ce9"
+    }
+  ]
+}

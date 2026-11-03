@@ -39,3 +39,9 @@ cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"
 id = "practice_range"
 kind = "manual"
 protocol_doc = "docs/scenes/marvelrivals_practice_range.md"
+
+[capture]
+# 2026-10-25: NetEase anti-cheat, online (see the note at the top of this file).
+policy = "excluded"
+anticheat = "NetEase anti-cheat"
+note = "online anti-cheat title; even the Practice Range runs with the anti-cheat loaded"

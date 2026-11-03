@@ -1,0 +1,70 @@
+{
+  "id": "MB-fp32-vopd",
+  "specimen": "fp32_vopd",
+  "frozen": "2026-09-09",
+  "question": "With identical useful additions and verified wave32, what does VOPD scheduling change in the emitted code, do both programs compute the expected result, and can a qualified instrument resolve their dispatch-time ratio?",
+  "not_claimed": [
+    "peak TFLOPS or any throughput headline",
+    "instruction latency",
+    "an internal register-bank penalty",
+    "any game's frame time",
+    "that a twofold kernel speedup is an acceptance criterion"
+  ],
+  "bounds": {
+    "count_min": 1,
+    "count_max": 65536,
+    "iterations_min": 1,
+    "iterations_max": 1048576,
+    "work_budget_max": 268435456,
+    "local_size": 64,
+    "exact_integer_limit": 16777216
+  },
+  "cases": {
+    "smoke": {
+      "count": 65,
+      "iterations": 7,
+      "executable": true,
+      "purpose": "Partial workgroup: 65 invocations at local size 64 is two workgroups, so the shader's tail guard must stop 63 invocations from writing."
+    },
+    "primary": {
+      "count": 4096,
+      "iterations": 100,
+      "executable": true,
+      "purpose": "The frozen primary case for qualification and every timed block."
+    },
+    "replication": {
+      "count": 127,
+      "iterations": 13,
+      "executable": false,
+      "purpose": "Reserved for the designated replication step. Deliberately refused by run.py until then, so it cannot be spent as an exploratory case."
+    }
+  },
+  "arms": {
+    "b": "stock-wave32",
+    "c": "stock-wave32-novopd",
+    "why_not_stock": "Under the driver's default wave64 policy no VOPD is emitted, so stock versus stock-novopd is a vacuous null. Wave size is held constant and only the pairing pass is toggled."
+  },
+  "controls": ["normal", "zero-work", "partial-write", "corrupt-output"],
+  "timing": {
+    "margin": [0.98, 1.02],
+    "calibration_min_blocks": 20,
+    "contrast_min_blocks": 20,
+    "pilot_blocks": 2,
+    "environment_preflight": true,
+    "warmup": 10,
+    "repetitions": 10,
+    "bootstrap": {"resamples": 2000, "alpha": 0.05, "seed": 42, "unit": "whole block"}
+  },
+  "decision_rules": {
+    "equivalent": "95% interval entirely inside the margin",
+    "practical_improvement": "95% interval entirely below the margin",
+    "practical_regression": "95% interval entirely above the margin",
+    "inconclusive": "any interval straddling a margin edge",
+    "stopping": "Stop for predefined correctness, device or drift faults; never because the sign became favorable."
+  },
+  "stages": {
+    "cpu_build": "Exact oracle bounds, partial-workgroup case, malformed input rejection, distinct A/A slots, overwrite refusal, shader validation, runner build with warnings as errors.",
+    "untimed_gpu": "Every dispatch readback exact under both the C++ and the Python oracle; zero-work, partial-write and corrupt-output rejected; device identity and final ISA retained; actual wave32; the legal pair present in B and absent in C.",
+    "timing": "A passing `tcc gpu env` preflight (E1-E8) immediately before the blocks, verified clock lease/pin/restore, an overhead and resolution pilot, an independently executed A/A calibration, then the frozen balanced B/C blocks."
+  }
+}

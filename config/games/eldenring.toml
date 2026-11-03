@@ -7,7 +7,7 @@ kind = "steam"
 appid = 1245620
 runtime = "proton"
 engine = "unknown"  # TODO verify
-api = "unknown"  # TODO verify
+api = "vkd3d"  # detected from SPIR-V generator, tcc corpus api-detect
 # cohort NOT yet measured -- set only after a real gen-over-gen A/B.
 cohort = "unclassified"
 
@@ -25,3 +25,10 @@ collected and replayed. No capture protocol has been defined for this title.
 # Matches both layouts (flat fozpipelinesv6/*.foz and the nested
 # steamapprun_pipeline_cache.<hex>/ directories). Files only.
 cache_glob = "steamapps/shadercache/{appid}/fozpipelinesv6/**/*pipeline_cache*"
+
+[capture]
+# 2026-10-25: Easy Anti-Cheat. Capture only with EAC off (offline play); the
+# way to start it without EAC has not been verified on this machine.
+policy = "offline"
+anticheat = "Easy Anti-Cheat"
+note = "start the game with EAC off (offline) before arming; never capture online"

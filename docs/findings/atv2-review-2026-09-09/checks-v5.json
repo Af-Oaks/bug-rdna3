@@ -1,0 +1,48 @@
+{
+  "date": "2026-09-09",
+  "kind": "documentation-only motivation restoration",
+  "build": {
+    "build": {
+      "command": [
+        "latexmk",
+        "-pdf",
+        "-interaction=nonstopmode",
+        "-halt-on-error",
+        "-file-line-error",
+        "ATV2_v5.tex"
+      ],
+      "returncode": 0,
+      "stderr_tail": ""
+    },
+    "revision": 5,
+    "tex": "/home/methos/Documents/faculdade/TCC_bug_amd/docs/faculdade/atv2/ATV2_v5.tex",
+    "pdf": "/home/methos/Documents/faculdade/TCC_bug_amd/docs/faculdade/atv2/ATV2_v5.pdf",
+    "problems": [],
+    "pages": 4,
+    "unresolved_marks": 0,
+    "log_failures": [],
+    "overfull_boxes": 0,
+    "sha256": {
+      "tex": "fbbf93f0dc0de0d2f397b200bd8e787b56597557eeb3fa322f063ab1d0392799",
+      "pdf": "2e3d9d0d0b2158e6fc6c4458bbc93fc9d12ca9884ce7e816f1a256835a2c93fc"
+    },
+    "status": "ok"
+  },
+  "checks": {
+    "preservation": "PASS: 4 archive hashes; original v4 artifacts unchanged",
+    "citations": "PASS: all 9 entries cited, every citation resolved",
+    "assignment": "PASS: all required fields retained; two academic summaries of three paragraphs each",
+    "visual_review": "PASS: all four final rendered pages inspected; no orphan-only page",
+    "original_intent": "Restored throughout theme, question, motivation, objectives, method, differentiation and conclusion"
+  },
+  "extracted_pdf_word_counts": {
+    "v3": 2319,
+    "v4": 1320,
+    "v5": 1589
+  },
+  "limits": [
+    "Videos verified at identity/metadata level; full transcripts unavailable to browser.",
+    "Published announcement checked; exact original slide deck not audited.",
+    "Historical contrast does not isolate compiler causality."
+  ]
+}

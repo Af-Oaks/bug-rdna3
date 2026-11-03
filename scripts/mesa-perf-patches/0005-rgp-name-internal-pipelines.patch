@@ -1,0 +1,53 @@
+--- a/src/amd/common/ac_sqtt.h	2026-10-25 17:57:20.664257389 -0300
++++ b/src/amd/common/ac_sqtt.h	2026-10-25 17:57:20.681116367 -0300
+@@ -546,6 +546,9 @@
+ 
+ bool ac_sqtt_add_pso_correlation(struct ac_sqtt *sqtt, uint64_t pipeline_hash, uint64_t api_hash);
+ 
++bool ac_sqtt_add_pso_correlation_named(struct ac_sqtt *sqtt, uint64_t pipeline_hash, uint64_t api_hash,
++                                       const char *name);
++
+ bool ac_sqtt_add_code_object_loader_event(struct ac_sqtt *sqtt, uint64_t pipeline_hash,
+                                           uint64_t base_address);
+ 
+--- a/src/amd/common/ac_sqtt.c	2026-10-25 17:57:20.664313789 -0300
++++ b/src/amd/common/ac_sqtt.c	2026-10-25 17:57:20.681213638 -0300
+@@ -120,6 +120,15 @@
+ bool
+ ac_sqtt_add_pso_correlation(struct ac_sqtt *sqtt, uint64_t pipeline_hash, uint64_t api_hash)
+ {
++   return ac_sqtt_add_pso_correlation_named(sqtt, pipeline_hash, api_hash, NULL);
++}
++
++/* tcc 0005: the API-level object name lets an offline reader tell driver-internal
++ * (meta) pipelines from the application's; RADV left it empty. */
++bool
++ac_sqtt_add_pso_correlation_named(struct ac_sqtt *sqtt, uint64_t pipeline_hash, uint64_t api_hash,
++                                  const char *name)
++{
+    struct rgp_pso_correlation *pso_correlation = &sqtt->rgp_pso_correlation;
+    struct rgp_pso_correlation_record *record;
+ 
+@@ -131,6 +140,8 @@
+    record->pipeline_hash[0] = pipeline_hash;
+    record->pipeline_hash[1] = pipeline_hash;
+    memset(record->api_level_obj_name, 0, sizeof(record->api_level_obj_name));
++   if (name)
++      strncpy(record->api_level_obj_name, name, sizeof(record->api_level_obj_name) - 1);
+ 
+    simple_mtx_lock(&pso_correlation->lock);
+    list_addtail(&record->list, &pso_correlation->record);
+--- a/src/amd/vulkan/layers/radv_sqtt_layer.c	2026-10-25 17:57:20.665270148 -0300
++++ b/src/amd/vulkan/layers/radv_sqtt_layer.c	2026-10-25 17:57:20.681452470 -0300
+@@ -1666,7 +1666,10 @@
+    bool result;
+    uint64_t base_va = ~0;
+ 
+-   result = ac_sqtt_add_pso_correlation(&device->sqtt, pipeline->pipeline_hash, pipeline->pipeline_hash);
++   /* tcc 0005: vk_meta creates its pipelines through the layered dispatch table, so they
++    * land in the code-object list between the application's; name them. */
++   result = ac_sqtt_add_pso_correlation_named(&device->sqtt, pipeline->pipeline_hash, pipeline->pipeline_hash,
++                                              pipeline->is_internal ? "radv-internal" : NULL);
+    if (!result)
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
+ 

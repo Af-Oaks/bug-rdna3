@@ -1,0 +1,38 @@
+// MB-023 lane-mask hazards: compare results consumed as VALU masks, per wave size.
+//
+// Why (Track A line A2, 2026-10-26): on GFX11, a VALU reading an SGPR lane mask soon
+// after it was written is a hazard ACO resolves with s_waitcnt_depctr (wave64 masks are
+// SGPR pairs; HAZARD_VALU_MASK_WRITE_WAVE64 in the reference study). Elden Ring's
+// fragment shaders write EXEC/masks most of the three pattern titles (4.72 per 100
+// instructions). Each step makes MASKS selects `c ? zw : zw * one_b`: a compare writes
+// the mask, v_cndmask reads it. Both sides are equal at run time (one_b is an opaque
+// 1.0), so each step still adds zw exactly once; the conditions vary per lane so the
+// select is a real per-lane mask, and per step so it cannot be hoisted.
+#version 450
+#ifndef MASKS
+#error "MASKS (selects per step) must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint opaque = pc.iterations >> 31;
+    vec2 one_b = vec2(uintBitsToFloat(0x3f800000u + opaque));
+    precise vec2 alt = input_value.zw * one_b;
+    for (uint i = 0; i < pc.iterations; i += 4u) {
+        for (uint s = 0; s < 4u; ++s) {
+            vec2 add = input_value.zw;
+            for (uint m = 0; m < uint(MASKS); ++m) {
+                bool c = ((gid + i + s * 7u + m * 13u) & 1u) == 0u;
+                add = c ? add : alt;
+            }
+            sum = sum + add;
+        }
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

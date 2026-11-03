@@ -1,0 +1,575 @@
+{
+  "date": "2026-09-08",
+  "purpose": "Preserve original agent evidence, tools and rules before correction",
+  "files": [
+    {
+      "original": ".claude/skills/bench-deterministic/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/bench-deterministic/SKILL.md",
+      "sha256": "3ea27972ceea78f3497e25cdbdb1b023b18d2df536f95afa9227320cfe603e31",
+      "bytes": 4745,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/bench-deterministic/SKILL.md"
+    },
+    {
+      "original": ".claude/skills/claim-audit/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/claim-audit/SKILL.md",
+      "sha256": "8d1e4d4d02f36527d7846f6cef3a8146101081f12b1b2a4db35501d6d8bf76c8",
+      "bytes": 3918,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/claim-audit/SKILL.md"
+    },
+    {
+      "original": ".claude/skills/context-sync/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/context-sync/SKILL.md",
+      "sha256": "cf1e36273268e8e6f14ece88189365c7e332dabbcb8afb6e8feec724789c6c8d",
+      "bytes": 3597,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/context-sync/SKILL.md"
+    },
+    {
+      "original": ".claude/skills/foz-capture/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/foz-capture/SKILL.md",
+      "sha256": "d101b74d715fc16d3fb7d445760427909c945209977c6509409c91d2267d0853",
+      "bytes": 3780,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/foz-capture/SKILL.md"
+    },
+    {
+      "original": ".claude/skills/increment/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/increment/SKILL.md",
+      "sha256": "72855195add37afcd3dd4f53328ff0fa26e796de4f469af19541d1e6549b7ce9",
+      "bytes": 4141,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/increment/SKILL.md"
+    },
+    {
+      "original": ".claude/skills/preproject-build/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/preproject-build/SKILL.md",
+      "sha256": "354eb506fbd87d4ad605c3afc5ae50411be07945e8bcc7b35d1146e81312caa9",
+      "bytes": 5166,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/preproject-build/SKILL.md"
+    },
+    {
+      "original": ".claude/skills/profile-audit/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/profile-audit/SKILL.md",
+      "sha256": "cec30d786a9d4f0bdd6751ea3b95fe0676e633cbbff6339a78a21caec4b47954",
+      "bytes": 3537,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/profile-audit/SKILL.md"
+    },
+    {
+      "original": ".claude/skills/run-experiment/SKILL.md",
+      "archived": "docs/attic/2026-09-08/research-review/.claude/skills/run-experiment/SKILL.md",
+      "sha256": "baaf579c96e8fc0b2abfaf7e08a49343d8fe0f67ede0fd07f067056a456222d6",
+      "bytes": 4615,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/.claude/skills/run-experiment/SKILL.md"
+    },
+    {
+      "original": "AGENTS.md",
+      "archived": "docs/attic/2026-09-08/research-review/AGENTS.md",
+      "sha256": "49737c8ce6700b496808cf09e5ba704bf16aa821b896d0c9e232eaa052d60b11",
+      "bytes": 10982,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "DOMAIN.md",
+      "archived": "docs/attic/2026-09-08/research-review/DOMAIN.md",
+      "sha256": "182fa3987bf4f6aafbb3f3e8b16041eb6ef3a90174aa3e876dfce7d563b2b3f4",
+      "bytes": 17240,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "ONGOING.md",
+      "archived": "docs/attic/2026-09-08/research-review/ONGOING.md",
+      "sha256": "cf2d8fa228a0d647f9f8a11473e53192e176f6faa13423ad828348090e13730f",
+      "bytes": 4565,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "README.md",
+      "archived": "docs/attic/2026-09-08/research-review/README.md",
+      "sha256": "bfbcf0a8369e0e5fc3087dff3af2c8b6c80b3227b2f1c7e42f11e63ce8f0c3c9",
+      "bytes": 5865,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "REPOCONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/REPOCONTEXT.md",
+      "sha256": "eca6252cb9764a470f622b88aaca33207149d77e2be98bff82d06f76588ee379",
+      "bytes": 11699,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "RTK.md",
+      "archived": "docs/attic/2026-09-08/research-review/RTK.md",
+      "sha256": "49c368c302c6f63d089f4c1085b242fc50fe22ce5bc34dada6478083000e7c6f",
+      "bytes": 482,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/RTK.md"
+    },
+    {
+      "original": "TODO.md",
+      "archived": "docs/attic/2026-09-08/research-review/TODO.md",
+      "sha256": "8135c46745f135aef8da33a309c7daa7c574a917bc56dc67b81251456d9710bf",
+      "bytes": 2603,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/AGENT_FINDINGS_TEMPLATE.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/AGENT_FINDINGS_TEMPLATE.md",
+      "sha256": "c14e10e8511e4b634505cf76a59f400d4daa5d9997329409996abccd2b9d252a",
+      "bytes": 5949,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/docs/AGENT_FINDINGS_TEMPLATE.md"
+    },
+    {
+      "original": "docs/AGENT_LAUNCH_PROMPTS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/AGENT_LAUNCH_PROMPTS.md",
+      "sha256": "7a64765365f67754d6bc301275730487f608306f1caa49e337de7ec958a12fc8",
+      "bytes": 8229,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/docs/AGENT_LAUNCH_PROMPTS.md"
+    },
+    {
+      "original": "docs/AGENT_RESEARCH_PLANS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/AGENT_RESEARCH_PLANS.md",
+      "sha256": "bc38a4dcf2b0262e79eb73ddbb205ea336956ede99e4430d730dfd84c3e00ced",
+      "bytes": 15232,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/docs/AGENT_RESEARCH_PLANS.md"
+    },
+    {
+      "original": "docs/ARM1_CORPUS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/ARM1_CORPUS.md",
+      "sha256": "328bb1a122fb28a7de121dfafe6594e0f1ecfc338d09521967755289edf65b79",
+      "bytes": 6747,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/ARM2_COMPILER.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/ARM2_COMPILER.md",
+      "sha256": "b03ce7e436c55c90260a1ad11e8416f4bb685e99d1393e02f95f7a9c8ae8e11a",
+      "bytes": 8767,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/BIBLIOGRAPHY.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/BIBLIOGRAPHY.md",
+      "sha256": "e2b5410b451c1af185ee9eed9065ca1ee14e87a8a352f8dc53676d2ea418df99",
+      "bytes": 11461,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/GLOSSARY.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/GLOSSARY.md",
+      "sha256": "509b308d8772419e8296ee51f91b55465b5404b05ee963e596f37923c1cd17b9",
+      "bytes": 15327,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/METHODOLOGY.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/METHODOLOGY.md",
+      "sha256": "28e068e30968ac7f2a80cfd20c1cde0a2715a3fa5b8daa87df67c82905485807",
+      "bytes": 11100,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/docs/METHODOLOGY.md"
+    },
+    {
+      "original": "docs/METRICS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/METRICS.md",
+      "sha256": "3048ee1d92c3676af875d9306f715b94240bd422244bdace1be67f06513d70e1",
+      "bytes": 8268,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/docs/METRICS.md"
+    },
+    {
+      "original": "docs/PARALLEL_RESEARCH.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/PARALLEL_RESEARCH.md",
+      "sha256": "79ab6d1cc296b57b6e2f3113596c2cd264a0689e94ff1d4f14ea3ef543a76aaf",
+      "bytes": 12090,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/docs/PARALLEL_RESEARCH.md"
+    },
+    {
+      "original": "docs/PREMISE.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/PREMISE.md",
+      "sha256": "92d0c43959330a217c09ba1d8daae97b8ce2986888612b6dacd06f98683e8584",
+      "bytes": 7060,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/WORKFLOW.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/WORKFLOW.md",
+      "sha256": "65ac78569dfdb3b27790bd62ae14ef7798efd46249e6a0275f930035aec2787d",
+      "bytes": 20891,
+      "action": "original relocated; snapshot preserved",
+      "relocated": "docs/attic/2026-09-08/research-review/relocated/docs/WORKFLOW.md"
+    },
+    {
+      "original": "docs/corpusToResearch.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/corpusToResearch.md",
+      "sha256": "8d5e20244f2ac6162a3d91e9a8cf2e29f2714ba30156e76227784a8ae7e15fec",
+      "bytes": 15309,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/currentResearch.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/currentResearch.md",
+      "sha256": "d012e77d5383b79d5e8d1714152a3cdddb2e6e837e7a5114b37d93d1fbd9d16e",
+      "bytes": 3333,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/current-research/FINDINGS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/current-research/FINDINGS.md",
+      "sha256": "02f4676bef6386dd8eb2e46f29009676943b99faf17b2af0e964e6f566653bdd",
+      "bytes": 38638,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/current-research/INCREMENTS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/current-research/INCREMENTS.md",
+      "sha256": "d7310af28a4d592919b4a60f28de9cb91e0a1e9b27f0aba68083d2eb2e67dc8d",
+      "bytes": 29821,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/current-research/STATE.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/current-research/STATE.md",
+      "sha256": "b4be906aadc5d2c0e4197288d3dc965a0b626f79496d90b1aef9def02ed498e6",
+      "bytes": 4168,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/FINDINGS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/FINDINGS.md",
+      "sha256": "1e407b4e181db55fd650eb85896fab9b7d14348dda619893b8101ac54360867b",
+      "bytes": 30651,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/INCREMENTS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/INCREMENTS.md",
+      "sha256": "c70bd502a5769dd1ffb1ae01b260bbe9fb765b67e334be5d68e990b664dcc4ec",
+      "bytes": 15619,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/STATE.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/STATE.md",
+      "sha256": "9367ac6b15b67870de39f0b5f07da2d1179809e38154e1c0557314b2c99da449",
+      "bytes": 3642,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/analysis_summary.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/analysis_summary.md",
+      "sha256": "e4b9c96cb9f2e7704d733d41b24063175647a7fe24d826f91f42226852b18b7e",
+      "bytes": 3686,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/analyze_sample.py",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/analyze_sample.py",
+      "sha256": "16d1a69f8b4143394806b9105bb199517ecb298ef6b8bf7cdda5cca4c505832c",
+      "bytes": 11565,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/delay_decoder.py",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/delay_decoder.py",
+      "sha256": "77cd541ff5bd4dbbcefd5315e8e3eb0d4d8a2be4f2aa3f7357005cf70cd1df1f",
+      "bytes": 12933,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/isa_patch.diff",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/isa_patch.diff",
+      "sha256": "0982f8f76da98c787926bfa4afb58ddf167586394520a4f4a34de80490098fc2",
+      "bytes": 2056,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/sample_metrics.csv",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/sample_metrics.csv",
+      "sha256": "02dd57b6293a054186c00c1d1ee72f705cddb2d0edfa263fa90ad7186734f52f",
+      "bytes": 16242,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/source_audit.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/source_audit.md",
+      "sha256": "6e2b87782c36c8fe92196c2d89edf4b085f8b30098cdeade545ae4a8f99b6461",
+      "bytes": 15342,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/delay-hints/test_delay_decoder.py",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/delay-hints/test_delay_decoder.py",
+      "sha256": "4febf3582096905f7f1ab01346d1cca3278d6a0433571c6984367af664a6722d",
+      "bytes": 6589,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/llvm-coverage/FINDINGS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/llvm-coverage/FINDINGS.md",
+      "sha256": "c7082ce6283ee238f9bea6c118f951a52c9e96ec5ded4a4903f58e966534eb5a",
+      "bytes": 24463,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/llvm-coverage/INCREMENTS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/llvm-coverage/INCREMENTS.md",
+      "sha256": "145e4c29291484733f01aae6c6ada59134451637e2e72d04df6dced1302da803",
+      "bytes": 20313,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/llvm-coverage/STATE.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/llvm-coverage/STATE.md",
+      "sha256": "3ec807d124ac7bbe97c21571338e9444e6827976e24384532958d5d9bc4ea744",
+      "bytes": 2967,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/llvm-coverage/patches/0001-fix-stats-parser-hash-coercion.patch",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/llvm-coverage/patches/0001-fix-stats-parser-hash-coercion.patch",
+      "sha256": "4c7a0e43749cd425ab2c7697e6a61e20763b148c6eca5781b3430583db964d04",
+      "bytes": 1734,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/llvm-coverage/tools/audit_denominator.py",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/llvm-coverage/tools/audit_denominator.py",
+      "sha256": "e0928204d9b156a1ec1f12d4a4a485c2fafecff2e2c7089746834f5b22ee2bc2",
+      "bytes": 13173,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/findings/llvm-coverage/tools/test_audit_denominator.py",
+      "archived": "docs/attic/2026-09-08/research-review/docs/findings/llvm-coverage/tools/test_audit_denominator.py",
+      "sha256": "a057b41899d7cb3be8843efddc87dc153548cdcb3dabca5c861f585f6657cb89",
+      "bytes": 2881,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/plans/ARM1_CORPUS_EXPANSION.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/plans/ARM1_CORPUS_EXPANSION.md",
+      "sha256": "1c94df8c9bf2ade7ad212125c1af4cbdcf2de0a4821e21e7ca71ae9b73cfecc4",
+      "bytes": 8822,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/plans/ARM2_MECHANISMS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/plans/ARM2_MECHANISMS.md",
+      "sha256": "b6a8a61c0b7edf18a709bd750da7b8a128b6c0fe964220eed131506b3b9181b7",
+      "bytes": 11828,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/plans/CURRENT_STUDY.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/plans/CURRENT_STUDY.md",
+      "sha256": "3b619986aa2f919134e5b2d1fee8f5eaefb06dc58316f047c86607ba9fd68877",
+      "bytes": 14601,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/plans/parallel/CURRENT_RESEARCH.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/plans/parallel/CURRENT_RESEARCH.md",
+      "sha256": "e11320afd4c07f21628050bd1d6172ed2412401d5f3cae33ac9ac1fd9531471d",
+      "bytes": 5527,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/plans/parallel/DELAY_HINTS.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/plans/parallel/DELAY_HINTS.md",
+      "sha256": "19410d6972257ee8482ef3a2eaf974dfa605ce2a80a7bdb67cff05ef37ddd37f",
+      "bytes": 6209,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "docs/plans/parallel/LLVM_COVERAGE.md",
+      "archived": "docs/attic/2026-09-08/research-review/docs/plans/parallel/LLVM_COVERAGE.md",
+      "sha256": "85af79fb484139f16faef412feb4e0592e293958b26221656d40905912c25050",
+      "bytes": 6360,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "scripts/lint_repo.py",
+      "archived": "docs/attic/2026-09-08/research-review/scripts/lint_repo.py",
+      "sha256": "4fd7e3b5bc673d5f25798ab6f14696ecd915beee65d723a2dfa17a2fee271682",
+      "bytes": 13811,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "shaderlab/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/shaderlab/CONTEXT.md",
+      "sha256": "fb2fb6e5ad361937a349a7c399fd6c06c30c380b72bf76a709675b1ee9e015dd",
+      "bytes": 7283,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "shaderlab/harness/build.sh",
+      "archived": "docs/attic/2026-09-08/research-review/shaderlab/harness/build.sh",
+      "sha256": "b109be0ddfa0a10840248979befc307f27ba82eef4046c151b3bda90d5576b0e",
+      "bytes": 1368,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "shaderlab/harness/canary_fp32.comp",
+      "archived": "docs/attic/2026-09-08/research-review/shaderlab/harness/canary_fp32.comp",
+      "sha256": "548323ea68f44f0e1ae9f3590f63622bbdfa3c98a352730d42339cfe7960d663",
+      "bytes": 729,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "shaderlab/harness/canary_fp32.foz",
+      "archived": "docs/attic/2026-09-08/research-review/shaderlab/harness/canary_fp32.foz",
+      "sha256": "c5c1aefe088197c474a0423488490885213f3c1fc1a2f165777928ec386cd0bb",
+      "bytes": 3015,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "shaderlab/harness/canary_fp32.spv",
+      "archived": "docs/attic/2026-09-08/research-review/shaderlab/harness/canary_fp32.spv",
+      "sha256": "ada91e71e3b09141490cebf972f2d53665dc5f70bf8d1892d2e829c38889478e",
+      "bytes": 2568,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "shaderlab/harness/canary_runner.cpp",
+      "archived": "docs/attic/2026-09-08/research-review/shaderlab/harness/canary_runner.cpp",
+      "sha256": "865ebc7f8c1b49e857ef5f696734fb0b1a821174ec7f7061f7b49708b3a12330",
+      "bytes": 16407,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "shaderlab/harness/tcc-canary",
+      "archived": "docs/attic/2026-09-08/research-review/shaderlab/harness/tcc-canary",
+      "sha256": "2e4946e4b14238860d999c6b90732180918f7135298c211015a56e61e7fdc4f9",
+      "bytes": 113968,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/src/CONTEXT.md",
+      "sha256": "ecfc1fa385db4c48be15f4eff6135c0202d98cac774e161da3310e0f66857ebc",
+      "bytes": 5506,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/analysis/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/src/analysis/CONTEXT.md",
+      "sha256": "9be06bc08c53b04ca643ad55022552606185b727e940a5ac63f383d015e34362",
+      "bytes": 12161,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/analysis/isa.py",
+      "archived": "docs/attic/2026-09-08/research-review/src/analysis/isa.py",
+      "sha256": "bed0ce1e2d92e5d5fc7a4991d24d7c8830ec509e6b661230431043019c247a09",
+      "bytes": 13539,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/analysis/stats.py",
+      "archived": "docs/attic/2026-09-08/research-review/src/analysis/stats.py",
+      "sha256": "95fd7b9f1206c05532a0e4d9b46126f26bce407b16f386a01759a1e9d293d929",
+      "bytes": 10303,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/benchmark/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/src/benchmark/CONTEXT.md",
+      "sha256": "638da520c06dc7f8af6a935ef98d6e8d8abb3025072af9ecde0c53ae3f3d09b3",
+      "bytes": 8237,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/benchmark/canary.py",
+      "archived": "docs/attic/2026-09-08/research-review/src/benchmark/canary.py",
+      "sha256": "df49e8a0c66db79bb91e4c04a88f12d05d6ef15e182851f5d1b1c22120fb457b",
+      "bytes": 8893,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/core/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/src/core/CONTEXT.md",
+      "sha256": "c9f5d532be356c8f5a65e9aa60b1368be337498934d742bd9735c9066b884263",
+      "bytes": 8437,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/core/provenance.py",
+      "archived": "docs/attic/2026-09-08/research-review/src/core/provenance.py",
+      "sha256": "15ba562281ad1f16a8384202de4892f3e0a9a299b501db728c7e8a8a4a86f5e1",
+      "bytes": 3745,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "tests/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/tests/CONTEXT.md",
+      "sha256": "6731e571db41829367678ce30674ebb5a04c6c17af9c55422bbded2d069277d6",
+      "bytes": 2981,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "tests/test_canary.py",
+      "archived": "docs/attic/2026-09-08/research-review/tests/test_canary.py",
+      "sha256": "f93666b8a30643579faff3463fee6ee1a6313c4438409d3efbece500dcbed3de",
+      "bytes": 1459,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "tests/test_profile_env.py",
+      "archived": "docs/attic/2026-09-08/research-review/tests/test_profile_env.py",
+      "sha256": "b84dc3c2557e1cdceba1f1f33d3bbf4fe4ecd7b867ed190328673325f23bfb34",
+      "bytes": 2907,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "tests/test_stats_columns.py",
+      "archived": "docs/attic/2026-09-08/research-review/tests/test_stats_columns.py",
+      "sha256": "473369eba078578a57a897d5b615005c1ceb7da3d39651c7f648b93bf8a4ef8d",
+      "bytes": 3212,
+      "action": "snapshot before review or relocation"
+    },
+    {
+      "original": "src/analysis/compare.py",
+      "archived": "docs/attic/2026-09-08/research-review/src/analysis/compare.py",
+      "sha256": "c2fe6b9e677befbc8deb88967dcb96a46f2ced6e86e42889cb074be8a0831643",
+      "bytes": 9879,
+      "action": "snapshot before identity-loader fix"
+    },
+    {
+      "original": "src/experiment/runner.py",
+      "archived": "docs/attic/2026-09-08/research-review/src/experiment/runner.py",
+      "sha256": "7c8657135e2cb045c2bd26063fb8d4f2e040ed7cc84b13fcf6be9517ca863327",
+      "bytes": 18964,
+      "action": "snapshot before identity-loader fix"
+    },
+    {
+      "original": "src/experiment/results.py",
+      "archived": "docs/attic/2026-09-08/research-review/src/experiment/results.py",
+      "sha256": "4356953dd6abd62cbaf89d07e82e922f044a82493678107c3f5cc76a749c5948",
+      "bytes": 9357,
+      "action": "snapshot before identity-loader fix"
+    },
+    {
+      "original": "src/experiment/CONTEXT.md",
+      "archived": "docs/attic/2026-09-08/research-review/src/experiment/CONTEXT.md",
+      "sha256": "bfff53cef051e304d8b9dafbd564d3e3adc0c8f67fe14222fa36d8111c885039",
+      "bytes": 8155,
+      "action": "snapshot before identity-loader fix"
+    },
+    {
+      "original": ".gitignore",
+      "archived": "docs/attic/2026-09-08/research-review/.gitignore",
+      "sha256": "74121c0cbaa25d7bf551869b5841f4af39c38d2a56b8a7036aee41115c31a46a",
+      "bytes": 2035,
+      "action": "snapshot before coherence update"
+    }
+  ]
+}
