@@ -38,8 +38,8 @@ Analyses: `docs/findings/rdna3-behavior/INCREMENTS.md` (`qf01_bNN` sections).
 | b10 | MB-036.full, MB-036.low, MB-033-small.full, MB-033-small.low, MB-033-medium.full | 50/50 valid, integrity checked; MB-036 loop-bound → MB-036u; 1 MiB dependent reads faster at full |
 | b11 | MB-033-large.full, MB-033-large.low, MB-032-small.full, MB-032-small.low, MB-032-large.full | 50/50 valid, integrity checked; MB-032-small.full dependent 0.47–0.50× (static: code as designed; memory-system effect) |
 | b12 | MB-032-large.low, MB-031.full, MB-031.low, MB-030.full, MB-030.low | 50/50 valid, integrity checked; MB-030 non-monotonic, 2 cells unresolved (CV/A/A); MB-031 flat |
-| b13 | MB-029.stride_full, MB-029.stride_low, MB-028.stride_low, MB-027.full, MB-027.low | todo |
-| b14 | MB-026.full, MB-026.low, MB-025c.full, MB-025c.low | todo |
+| b13 | MB-029.stride_full, MB-029.stride_low, MB-028.stride_low, MB-027.full, MB-027.low | 50/50 valid, integrity checked; stride-16 peak replicated (MB-028/029); MB-027.low 2 cells unresolved |
+| b14 | MB-026.full, MB-026.low, MB-025c.full, MB-025c.low | 40/40 valid, integrity checked; fixed-index heap control flat (loop-varying index carries MB-025) |
 | b15 | MB-051.full, MB-051.low, MB-050.full, MB-050.low | corpus-density follow-up frozen; todo after b14 |
 | b16 | MB-049v.low, MB-049v.full, MB-037u.fp16_full, MB-037u.fp16_low, MB-036u.full, MB-036u.low | VOPD-off control for MB-049.low; loop-amortized FP16/FP32 add chains (static audits passed); todo after b15 (two packs if needed) |
 

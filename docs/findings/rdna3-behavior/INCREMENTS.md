@@ -5401,3 +5401,50 @@ exact outputs, hashes 8/8 equal to the timed code. Clock-held exploratory.
 
 Gates: identity, coverage (50/50), execution and clock PASS; MB-030 two cells
 unresolved (noise gates); interpretation exploratory.
+
+## qf01_b13 — lane-stride ladders (`max`, 2026-11-03)
+
+Units MB-029.stride_full, MB-029.stride_low, MB-028.stride_low, MB-027.full,
+MB-027.low: **50/50 unit-runs valid on the first attempt**, every step `clock: ok`.
+Retained-run audit passes (`qf01_b13/report_integrity01/`). Clock-held
+exploratory. Times below are vs stride 1 within each slot.
+- **MB-029.stride_full** (lane stride with a persistent mismatch flag): wave32
+  1.93/2.41/3.12/**5.05**/3.90/4.10×, wave64 1.23/1.69/2.59/**5.05**/3.99/4.31× at
+  stride 2/4/8/16/32/64; wave64 0.58–0.95× wave32. The peak at stride 16 and the
+  fall at 32/64 **replicate MB-028.stride_full (b01: 5.0–5.1× at 16, 4.0–4.4× at
+  32/64)** in a second kernel variant, so the non-monotonic shape is not a
+  property of one kernel's code.
+- **MB-029.stride_low** / **MB-028.stride_low**: at low occupancy stride is
+  nearly free up to 8 (≤3.4%); then MB-029 1.08–1.24×. MB-028: **wave32 stays
+  flat (≤0.7%) up to 32** and is 1.15× at 64, while **wave64 rises from stride 8:
+  1.04/1.21/1.39/1.35×** (wave64/wave32 up to 1.38). With few waves, the
+  per-wave address spread costs wave64 (64 lanes per access) and not wave32.
+- **MB-027** (four unchecked loads, 16 MiB probe): full 1.82–2.20× at 2,
+  3.8–4.4× at 4, 7.6–8.6× at 8, 17.4–17.8× at 16, 14.6–17.0× at 32, 29–32× at 64:
+  near-linear in stride (each lane touches its own line once the stride passes
+  the line), with the same dip at 32. Low: ≤1.2× up to 4, 1.7–1.8× at 8,
+  1.3–1.7× at 16, 3.2–3.5× at 32. **Unresolved cells:** low STRIDE 64 (CV
+  3.16%/2.04% > 2%; A/A [0.982, 1.085]) and low STRIDE 8 (A/A [1.004, 1.026],
+  inconclusive). MB-027 is the unchecked original; the checked MB-028/MB-029
+  are the interpretable variants.
+
+Gates: identity, coverage (50/50), execution and clock PASS; MB-027.low two cells
+unresolved (noise gates); interpretation exploratory.
+
+## qf01_b14 — select forms and the fixed-index heap control (`max`, 2026-11-03)
+
+Units MB-026.full, MB-026.low, MB-025c.full, MB-025c.low: **40/40 unit-runs valid
+on the first attempt**, every step `clock: ok`. Retained-run audit passes
+(`qf01_b14/report_integrity01/`). CV 0.02–0.07%; every per-value A/A inside
+[0.98, 1.02]. Clock-held exploratory. This completes b01–b14 of the full battery.
+- **MB-025c** (heap index fixed for the dispatch, the reload LICM could hoist):
+  full 1.013–1.018× from 1 to 65,536 descriptors (MB-025: 1.31–1.33×); low
+  1.16–1.20× (MB-025: 2.30–2.41×). With a dispatch-uniform index the footprint
+  hardly matters; the loop-varying index (the vkd3d-proton pattern) carries most
+  of MB-025's growth. Same batch structure as b08, unpaired.
+- **MB-026** (conditional vs bitwise select with distinct values; four distinct
+  codes): bitwise 1.14× (wave64) / 1.16× (wave32) of conditional at full; at low
+  0.88× (wave64) and 0.99× (wave32). Wave64 0.92–1.03× wave32.
+
+Gates: identity, coverage (40/40), execution and clock PASS; interpretation
+exploratory.
