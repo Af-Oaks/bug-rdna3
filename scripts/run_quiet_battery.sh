@@ -12,7 +12,7 @@ if [[ $EUID -eq 0 ]]; then
     exit 2
 fi
 PINNED=/usr/local/libexec/tcc-gpu/gpu_quiet_run.py
-if sudo -n -l /usr/bin/python3 -I "$PINNED" --profiles x >/dev/null 2>&1; then
+if sudo -n -l 2>/dev/null | grep -qF "NOPASSWD:" && sudo -n -l 2>/dev/null | tr ',' '\n' | grep -qxF " /usr/bin/python3 -I $PINNED --profiles *"; then
     :   # install_gpu_clock_helper.sh --allow-quiet-runs: the pinned copy needs no password
         # (the orchestrator still falls back to the password when that copy is stale)
 else

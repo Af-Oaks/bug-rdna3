@@ -91,3 +91,15 @@ def test_pinned_copy_counts_only_when_identical_but_for_its_repo_line(tmp_path):
     pinned.write_text('import os\nREPO = Path("/home/u/repo")  # pinned\nX = 2\n')     # stale copy
     assert not rqb._same_as_repo(pinned, repo)
     assert not rqb._same_as_repo(tmp_path / "missing.py", repo)
+
+
+def test_passwordless_needs_a_nopasswd_entry_not_just_permission():
+    pinned = rqb.PINNED_QUIET_RUN
+    only_password = "User u may run the following commands on h:\n    (ALL : ALL) ALL\n"
+    assert not rqb.passwordless("--profiles", only_password)
+    sets_only = f"    (root) NOPASSWD: /usr/bin/python3 -I {pinned} --set max, /usr/bin/python3 -I {pinned} --set auto\n"
+    assert not rqb.passwordless("--profiles", only_password + sets_only)
+    quiet = (f"    (root) NOPASSWD: /usr/bin/python3 -I {pinned} --set max, "
+             f"/usr/bin/python3 -I {pinned} --profiles *, /usr/bin/python3 -I {pinned} --dry-run *\n")
+    assert rqb.passwordless("--profiles", only_password + quiet)
+    assert rqb.passwordless("--dry-run", quiet) and not rqb.passwordless("--calibrate", quiet)

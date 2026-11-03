@@ -72,6 +72,22 @@ def _same_as_repo(pinned: Path, repo_copy: Path) -> bool:
                                     for x, y in zip(a, b, strict=True))
 
 
+def passwordless(mode: str, listing: str | None = None) -> bool:
+    """True when sudo lists a NOPASSWD rule for `<pinned copy> <mode> *`.
+
+    `sudo -l CMD` is no test: it succeeds for any command the user may run, with a password
+    too ((ALL : ALL) ALL)."""
+    if listing is None:
+        res = subprocess.run(["sudo", "-n", "-l"], capture_output=True, text=True)
+        listing = res.stdout if res.returncode == 0 else ""
+    want = f"/usr/bin/python3 -I {PINNED_QUIET_RUN} {mode} *"
+    for line in listing.splitlines():
+        _, sep, cmds = line.partition("NOPASSWD:")
+        if sep and want in (c.strip() for c in cmds.split(",")):
+            return True
+    return False
+
+
 def quiet_run_argv(python_bin: str, mode: str = "--profiles") -> list[str]:
     """How to start gpu_quiet_run.py as root.
 
@@ -83,8 +99,7 @@ def quiet_run_argv(python_bin: str, mode: str = "--profiles") -> list[str]:
         return [python_bin, "-I", str(QUIET_RUN_SCRIPT)]
     pinned = ["/usr/bin/python3", "-I", str(PINNED_QUIET_RUN)]
     if PINNED_QUIET_RUN.is_file() and _same_as_repo(PINNED_QUIET_RUN, QUIET_RUN_SCRIPT):
-        probe = subprocess.run(["sudo", "-n", "-l", *pinned, mode, "x"], capture_output=True)
-        if probe.returncode == 0:
+        if passwordless(mode):
             return ["sudo", "-n", *pinned]
     return ["sudo", python_bin, "-I", str(QUIET_RUN_SCRIPT)]
 
@@ -362,6 +377,9 @@ def dry_run(args, spec: dict, bat: dict, python_bin: str, units_filter: list[str
     print("Quiet-run preflight:", "READY" if res.returncode == 0 else "BLOCKED")
     for b in blockers:
         print(f"  - {b}")
+    if res.returncode and not blockers:
+        tail = (res.stderr or res.stdout).strip().splitlines()
+        print(f"  - preflight did not run: {tail[-1] if tail else f'exit {res.returncode}'}")
     steps = {u["id"]: est_step(spec, bat, u) for u in units}
     packs = make_packs(units, steps, pack_limit_s(bat))
     need = {u["id"]: max(0, args.runs - (len(quiet.collect(args.label, u, blocks=blocks)[0]) if planned else 0))
