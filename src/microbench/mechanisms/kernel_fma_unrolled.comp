@@ -1,0 +1,41 @@
+// MB-039u: MB-039's serial vs independent FP32 FMA chains with the loop overhead amortized.
+//
+// Why (qf01_b01, 2026-11-03): MB-039.low's serial chain was only 1.17x its independent
+// chains (451 vs 386 us, wave32). With four vec2 FMAs per pass, the loop's scalar
+// compare/branch and its hints cost about as much as the chain itself, so the case timed the
+// loop, not FMA latency. Here each pass holds 32 vec2 FMAs (8 per chain in the independent
+// mode, one 32-deep chain per component in the serial mode); MB-039 itself is unchanged
+// (its clocked twins are qualified against that code).
+//   SERIAL 1: a = fma(a, one, zw) 32 times per pass (latency-bound)
+//   SERIAL 0: four chains a, b, c, d, 8 FMAs each per pass (latency hidden by ILP)
+// `one` is 1.0 at run time but unknown to the compiler, so no FMA folds; each FMA adds zw.
+#version 450
+#ifndef SERIAL
+#error "SERIAL must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define F(x) x = fma(x, one, input_value.zw);
+#if SERIAL
+#define GROUP F(a) F(a) F(a) F(a)
+#else
+#define GROUP F(a) F(b) F(c) F(d)
+#endif
+#define BODY GROUP GROUP GROUP GROUP GROUP GROUP GROUP GROUP
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    vec2 one = vec2(uintBitsToFloat(0x3f800000u + (pc.iterations >> 31)));
+    precise vec2 a = input_value.xy;
+    precise vec2 b = vec2(0.0), c = vec2(0.0), d = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i += 32u) {
+        BODY
+    }
+#if !SERIAL
+    a = ((a + b) + c) + d;
+#endif
+    dst.data[gid] = vec4(a, input_value.zw);
+}

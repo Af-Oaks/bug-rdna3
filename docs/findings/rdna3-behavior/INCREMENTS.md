@@ -4625,3 +4625,32 @@ caught):**
   subgroups per SIMD (wave32 16/16/16/10/5); at LIVE 128 the register file is full and static
   waits jump from 4 to 266 (scratch spill traffic).
 Next: a quiet battery batch with these units.
+
+## qf01_b01 — first batch of the full battery (`max`, 2026-11-03)
+
+Agent-run (user permission 2026-11-02; pinned helper with `--allow-quiet-runs`). Label
+`qf01_b01`, units MB-013c.full, MB-016.low, MB-039.low, MB-033-medium.low (pack 1) and
+MB-028.stride_full (pack 2). **20/20 quiet runs valid on the first attempt** (no overrun,
+split or drop), 12m56s against a 15m estimate; pack run time flat at 44.6–44.8 s (the
+quiet_core01_max growth is gone); MB-013c.full's rehearsal overhead 4.95 s for 10
+combinations (21.2 s for 6 before the bulk readback). Run-level CV 0.01–0.28%; within-run
+A/A 0.9995–1.0001. Claim level: clock-held exploratory (no clocked twin qualified).
+Readings (median time ratios, run-resampled 95% CIs within ±0.3% unless noted):
+- **MB-013c.full** (DRAM-latency chain per workgroup, occupancy set by LDS): 1.012× at
+  8 KiB, 1.07× at 16 KiB, 1.78× at 32 KiB, 3.34–3.39× at 64 KiB of the no-LDS time; wave64
+  and wave32 within ±1.1%. Memory-latency-bound code loses time steeply once occupancy
+  falls past the knee: relevant to the register-pressured worst titles (MB-049 next).
+- **MB-016.low** (exp2 chains): one chain 2.03× the four interleaved chains (wave32);
+  forced full dependency waits (`forcedeps`) cost 1.60× (one chain), 3.00× (four chains:
+  ILP destroyed), 1.93× (VALU_TRANS_USE); wave64 1.14–1.17× wave32 in every mode.
+- **MB-039.low**: serial 1.17× independent, wave-size neutral (≤0.2%). **Set up wrong for
+  its question**: four vec2 FMAs per pass leave the loop overhead comparable to the chain.
+  Added **MB-039u** (`kernel_fma_unrolled.comp`, 32 vec2 FMAs per pass; static audit: 64
+  FMAs in the loop, 20 dependency hints in the serial mode, exact outputs); MB-039 is
+  unchanged (its clocked twins are qualified against that code).
+- **MB-033-medium.low** (1 MiB permutation reads): dependent 1.30–1.32× independent;
+  wave64 1.18–1.20× wave32.
+- **MB-028.stride_full** (lane stride, checked addresses): wave64 faster than wave32 at
+  every stride (0.58× at stride 2, 0.91–0.95× at 1/16/32/64); time vs stride 1 rises to
+  5.0–5.1× at stride 16 and falls back to 4.0–4.4× at 32/64 (non-monotonic; channel or
+  cache-set mapping is a candidate explanation, not tested).
