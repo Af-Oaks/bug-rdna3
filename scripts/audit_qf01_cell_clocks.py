@@ -53,7 +53,8 @@ for label in [x for x in args.labels.split(",") if x]:
             for slot in unit["slots"]:
                 mine = [r for r in rows if r["value"] == value and r["slot"] == slot]
                 cells += 1
-                steady = [r.get("steady_mhz") for r in mine]
+                # busy_mhz (2026-11-03) excludes deep-sleep and ramp readings; older rows lack it.
+                steady = [r.get("busy_mhz") if r.get("busy_mhz") is not None else r.get("steady_mhz") for r in mine]
                 missing = sum(s is None for s in steady)
                 low = [s for s in steady if s is not None and s < floor]
                 held = sorted(s for s in steady if s is not None)

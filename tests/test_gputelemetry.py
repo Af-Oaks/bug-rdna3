@@ -64,6 +64,14 @@ def test_steady_clock_ignores_the_ramp_in_the_first_half():
     assert w["effective_mhz"] < 2500
 
 
+def test_busy_clock_ignores_deep_sleep_and_ramp_readings():
+    samples = [_s(1_000_000, 20, act=5), _s(7_000_000, 1800, act=40), _s(13_000_000, 2268, act=100),
+               _s(19_000_000, 2266, act=100)]
+    w = g.window(samples, 0, 25_000_000)
+    assert w["busy_mhz"] == 2267 and w["busy_samples"] == 2
+    assert g.window([_s(1_000_000, 20, act=5)], 0, 2_000_000)["busy_mhz"] is None
+
+
 def test_sampler_child_records_through_the_file(tmp_path):
     table = tmp_path / "gpu_metrics"
     table.write_bytes(_table(current_gfxclk=1234, average_gfx_activity=7))

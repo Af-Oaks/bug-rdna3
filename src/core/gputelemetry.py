@@ -264,6 +264,16 @@ def record(path: str, out: str, interval_s: float, buffered: bool = False,
             f.write("".join(held))
 
 
+# A reading is "busy" when the engine was clocked and working: gfxclk at or above the lowest
+# real DPM level (500 MHz here; deep sleep reads 0-35 MHz) and graphics activity >= 50%.
+BUSY_MIN_MHZ = 500
+BUSY_MIN_ACTIVITY = 50
+
+
+def is_busy(sample: Sample) -> bool:
+    return sample.gfxclk_mhz >= BUSY_MIN_MHZ and sample.gfx_activity >= BUSY_MIN_ACTIVITY
+
+
 def window(samples: list[Sample], start_ns: int, end_ns: int) -> dict:
     """Summary of the samples inside [start_ns, end_ns].
 
@@ -291,10 +301,17 @@ def window(samples: list[Sample], start_ns: int, end_ns: int) -> dict:
     # lags the hardware by up to one firmware refresh (~5-7 ms), so the first
     # half of a repetition that starts from idle reads low.
     late = [s.gfxclk_mhz for s in inside if s.host_ns >= start_ns + (end_ns - start_ns) // 2]
+    # Busy-only clock (2026-11-03): host gaps between dispatches put the engine in deep sleep
+    # (0-35 MHz) and the next refreshes average the ramp; those readings say nothing about the
+    # clock the timed work ran at. qf01_diag_preroll02 measured the wake-up itself at <= ~0.2 ms
+    # per repetition, so excluding them describes the timed work rather than hiding a cost.
+    busy = [s.gfxclk_mhz for s in inside if is_busy(s)]
     return {
         "n": len(inside), "duration_ns": end_ns - start_ns,
         "gfxclk_mean_mhz": mean_clock,
         "steady_mhz": statistics.median(late) if late else None,
+        "busy_mhz": statistics.median(busy) if busy else None,
+        "busy_samples": len(busy),
         "gfxclk_min_mhz": min(clocks), "gfxclk_max_mhz": max(clocks),
         "clock_cv": (statistics.pstdev(clocks) / mean_clock) if mean_clock else None,
         "gfxclk_avg_fw_mhz": statistics.fmean(s.gfxclk_avg_mhz for s in points),

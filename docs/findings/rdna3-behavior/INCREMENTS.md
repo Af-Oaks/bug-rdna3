@@ -5673,3 +5673,56 @@ the same times, this is attributed to drift between sessions, not to the sampler
 without an interleaved test. Plans written before keep their 20 Hz setting.
 GPU_CLOCKS's sampling rule and the core CONTEXT were updated; CPU tests cover the
 counter dedup, the raw-counter offset and old-record parsing.
+
+## Idle naps: they do not reach the timed work; fixing the clock by profile (2026-11-03)
+
+User request: measure without disturbing the GPU work; find whether a profile can fix
+the frequency, or keep the idle naps out of the measurement. CPU cost is acceptable.
+
+**Where the naps occur.** Each timed repetition is one submit (host fills the output,
+submits TOP→batch→BOTTOM timestamps, waits on the fence, reads back and checks on
+the CPU); during that host work the engine is idle and enters deep sleep, so every
+repetition starts from a nap with the wake-up inside the timestamps.
+
+**How much they cost the timing — measured, small.** New runner option `--preroll N`
+(N untimed dispatches of the same kernel before the timed batch, same command buffer,
+split by a BOTTOM_OF_PIPE stamp; a third timestamp times them). `qf01_diag_preroll02`
+(battery `preroll_ns` 5 ms; MB-030.full, MB-031.full, MB-037u.fp16_low, MB-049v.low,
+MB-049v.full; 50/50 valid; integrity and per-cell clocks pass) compares, inside each
+repetition, the cold pre-roll's time per dispatch with the warm timed batch's
+(median of per-run ratios, 2,000-resample whole-run bootstrap): 0.987–1.008 for
+20–499 short pre-roll dispatches (MB-037u 10 µs dispatches 0.995, cold slightly
+*faster*), and a consistent **+0.5%** for single 37 ms MB-031 dispatches, i.e. a wake-up
+of ~0.2 ms. The engine leaves deep sleep within ~0.2 ms; the telemetry's ~6 ms "ramps"
+are the firmware's averaged readings. Per 100 ms repetition the nap is ≤~0.2%, the
+same in every slot, so ratios are unaffected. Pre-roll stays available (`preroll_ns`
+> 0) but is **off** in the battery: not worth 5% more GPU time and a break with b01–b18.
+
+**Keeping the naps out of the telemetry.** `gputelemetry.window` now also reports
+`busy_mhz`/`busy_samples`: the median clock over readings with gfxclk ≥ 500 MHz (the
+lowest real DPM level; deep sleep reads 0–35 MHz) and graphics activity ≥ 50%, attached
+to quiet rows and preferred by the per-cell clock audit. `steady_mhz` and
+`effective_mhz` are kept for continuity.
+
+**Fixing the frequency by profile — what the card allows** (exploratory probes through
+the installed helper, `--set max` then `--set standard`, back to `auto`; desktop
+attached, not timing data):
+| | `max` (manual + top DPM level) | `standard` (`profile_standard`, UMD pstate) |
+|---|---|---|
+| DS_GFXCLK | enabled | **disabled** |
+| GFX_ULV, GFXOFF, power optimizer, OPTIMIZED_VMIN | enabled | enabled |
+| idle gfxclk | 0 MHz (naps) | **1,550–1,554 MHz, no naps** |
+| loaded gfxclk (MB-049v.low LIVE 32 wave32) | 2,231–2,235 MHz | 1,532–1,536 MHz |
+- A UMD stable pstate turns deep sleep off, so a `profile_peak`-based quiet profile
+  would remove the naps at full clock. It would **not** remove the 1–2.5% load-dependent
+  reduction (still ~1.2% under `standard`: 1,552 idle vs 1,534 loaded), which comes with
+  the power optimizer / voltage features that stay enabled.
+- `pp_features` is read-only (mode 444) on this card, so DS, GFXOFF and the optimizer
+  cannot be switched off one by one at runtime. OverDrive (`pp_od_clk_voltage`, min=max
+  sclk) is unavailable because the boot `amdgpu.ppfeaturemask` 0xfff7bfff lacks bit
+  0x4000; clearing PP_SCLK_DEEP_SLEEP_MASK (0x8) / PP_GFXOFF_MASK (0x8000) or setting
+  0x4000 needs a kernel parameter and a reboot (user decision).
+- Recommendation: keep `max` (the naps cost ≤~0.2% and are now excluded from the
+  telemetry). A `peak` profile is worth building only if the TCC needs a nap-free clock
+  for its own sake; it needs a helper change, the user's reinstall and a new reference,
+  and it changes the clock level of all later data.

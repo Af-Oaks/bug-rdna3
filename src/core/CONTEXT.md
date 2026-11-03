@@ -244,6 +244,9 @@ Known problems:
    to ~30 MHz between dispatches (deep sleep, back up within one or two refreshes) and
    lowers it 1-2.5% under heavy ALU load as package power rises (80 -> 100-123 W at 62 C),
    with the same throttle bits as at full clock.
+7. **Busy-only clock.** `window` adds `busy_mhz`/`busy_samples` over readings with gfxclk >=
+   500 MHz and activity >= 50% (`is_busy`), so deep-sleep and ramp readings in host gaps do
+   not stand for the clock of the timed work.
 
 ## gpuenv.py — is this machine fit to time on? (added 2026-09-09)
 

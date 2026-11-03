@@ -214,14 +214,16 @@ def _measure(session: Session, prefix: str, lad: dict, case: dict, unit: dict, s
     rows: list[dict] = []
     for value, slot in _combos(unit, reverse=block % 2 == 1):
         key = f"{value}|{slot}"
-        expected = unit["batch"][key] * unit["per_dispatch_ns"][key] * (unit["warmup"] + unit["repetitions"]) / 1e9
+        pre = int(unit.get("preroll", {}).get(key, 0))
+        expected = (unit["batch"][key] * (unit["warmup"] + unit["repetitions"]) + pre * unit["repetitions"]) \
+            * unit["per_dispatch_ns"][key] / 1e9
         if time.monotonic() - start + expected > budget_s:
             raise run.MechanismsError(f"{unit['id']} block {block}: {key} would overrun the {budget_s:.0f} s step budget")
         base, rss = explore.split_slot(slot)
         data = run.dispatch(session, base, f"{prefix}_v{value}_{_slot_label(slot)}", spvs[value],
                             int(case["count"]), int(case["iterations"]), mode="time", warmup=unit["warmup"],
                             repetitions=unit["repetitions"], batch=unit["batch"][key], required_subgroup=rss,
-                            **_kwargs(lad, value))
+                            preroll=pre, **_kwargs(lad, value))
         code = _digest(data)
         if code != unit["code_sha256"][key]:
             raise run.MechanismsError(f"{unit['id']} {key}: reported code {code[:12]} differs from plan "
@@ -229,15 +231,19 @@ def _measure(session: Session, prefix: str, lad: dict, case: dict, unit: dict, s
         windows = data.get("reps_host_ns") or []
         if len(windows) != len(data["reps_ns"]):
             raise run.MechanismsError(f"{unit['id']} {key}: host windows missing")
+        pre_ns = data.get("preroll_ns") or [None] * len(windows)
+        if pre and len(pre_ns) != len(windows):
+            raise run.MechanismsError(f"{unit['id']} {key}: pre-roll times missing")
         for r, (ns, (t0, t1)) in enumerate(zip(data["reps_ns"], windows, strict=True)):
-            rows.append({"block": block, "value": value, "slot": slot, "rep": r, "batch": unit["batch"][key],
+            extra = {"preroll": pre, "preroll_ns_per_dispatch": float(pre_ns[r]) / pre} if pre else {}
+            rows.append({"block": block, "value": value, "slot": slot, "rep": r, "batch": unit["batch"][key], **extra,
                          "gpu_ns_per_dispatch": float(ns) / unit["batch"][key],
                          "subgroup_size": data["subgroup_size"], "code_sha256": code,
                          "run_directory": data["run_directory"], "_window": (int(t0), int(t1))})
     return rows
 
 
-TELEMETRY_KEYS = ("steady_mhz", "effective_mhz", "clock_cv", "gfx_activity_mean", "umc_activity_mean",
+TELEMETRY_KEYS = ("steady_mhz", "busy_mhz", "busy_samples", "effective_mhz", "clock_cv", "gfx_activity_mean", "umc_activity_mean",
                   "power_mean_w", "hotspot_max_c")
 
 
@@ -277,6 +283,15 @@ def _attach_telemetry(rows: list[dict], samples: list) -> list[dict]:
 
 def _spvs(session: Session, lad: dict, values: list[int]) -> dict[int, Path]:
     return {v: run.variant_spv(session, lad["kernel"], explore._defines(lad, v), lad.get("target_env")) for v in values}
+
+
+def preroll_counts(per_dispatch_ns: dict, bat: dict) -> dict:
+    """Untimed dispatches before each timed batch (battery `preroll_ns`, 2026-11-03): enough to
+    cover that much GPU time after the host gap's deep sleep, at least one; 0 when unset."""
+    target = float(bat.get("preroll_ns", 0))
+    if target <= 0:
+        return {key: 0 for key in per_dispatch_ns}
+    return {key: max(1, min(4096, math.ceil(target / ns))) for key, ns in per_dispatch_ns.items()}
 
 
 def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) -> dict:
@@ -319,7 +334,7 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
                "warmup": int(bat["warmup"]), "repetitions": reps, "batch": batch, "per_dispatch_ns": per,
                "code_sha256": {f"{s['value']}|{s['profile']}": s["code_sha256"] for s in static},
                "subgroup_size": {f"{s['value']}|{s['profile']}": s["subgroup_size"] for s in static},
-               "est_load_s": one_rep_s * reps}
+               "est_load_s": one_rep_s * reps, "preroll": preroll_counts(per, bat)}
     rehearsal = root(label) / "rehearsal" / unit["id"]
     rehearsal.mkdir(parents=True)
     t0 = time.monotonic()
@@ -341,11 +356,13 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     sized = size_for_reference(rows, bat, float(ref["sclk_mhz"]))
     if sized["repetitions"] > int(bat["max_repetitions"]):
         raise run.MechanismsError(f"needs {sized['repetitions']} repetitions for {bat['min_load_s']} s at the reference")
+    pre = preroll_counts(sized["per_dispatch_ns"], bat)
+    pre_s = sum(pre[k] * sized["per_dispatch_ns"][k] for k in pre) * sized["repetitions"] / 1e9
     planned.update({"batch": sized["batch"], "per_dispatch_ns": sized["per_dispatch_ns"],
                     "repetitions": sized["repetitions"], "est_load_s": sized["est_load_s"],
                     "clock_scale": sized["clock_scale"], "reference_sclk_mhz": ref["sclk_mhz"],
-                    "rehearsal_overhead_s": round(overhead_s, 2),
-                    "est_step_s": round(overhead_s + sized["est_timed_s"], 2)})
+                    "rehearsal_overhead_s": round(overhead_s, 2), "preroll": pre,
+                    "est_step_s": round(overhead_s + sized["est_timed_s"] + pre_s, 2)})
     if planned["est_step_s"] > float(bat["step_budget_s"]):
         raise run.MechanismsError(f"estimated step {planned['est_step_s']} s at the reference clock > "
                                   f"{bat['step_budget_s']} s; split the unit")

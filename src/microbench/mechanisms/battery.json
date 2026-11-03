@@ -20,6 +20,8 @@
   "step_budget_note": "Two steps x (36 s + 3 s settle/idle) = 78 s <= 84 s, the 30% margin under the 120 s quiet-run limit. A unit whose rehearsal exceeds it is refused, not truncated.",
   "telemetry_interval_s": 0.01,
   "telemetry_on_change": true,
+  "preroll_ns": 0,
+  "preroll_note": "Off (2026-11-03). The runner can precede each timed repetition with untimed dispatches of the same kernel covering preroll_ns of GPU time and times them separately (third timestamp). qf01_diag_preroll02 (5 ms pre-roll, 5 units, 50/50 valid) measured the deep-sleep wake-up after the host gap: cold vs warm time per dispatch 0.987-1.008, a 37 ms single dispatch +0.5% (~0.2 ms per repetition), i.e. <= ~0.2% of a 100 ms repetition in every slot alike. Not worth 5% more GPU time and a break with b01-b18; set preroll_ns > 0 for a diagnostic batch.",
   "margin": [
     0.98,
     1.02

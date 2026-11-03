@@ -200,11 +200,12 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
              mode: str = "validate", control: str = "normal", warmup: int = 1, repetitions: int = 2,
              batch: int = 1, memory: str = "host", probe_bytes: int = 0, required_subgroup: int = 0,
              heap: int = 0, probe_pattern: str = "zero", output_oracle: str = "float", clock: bool = False,
-             full_subgroups: bool = False) -> dict:
+             full_subgroups: bool = False, preroll: int = 0) -> dict:
     """One recorded runner invocation into its own immutable run directory, checked by both oracles.
     `required_subgroup` (32/64) pins the compute stage's subgroup size through
     VK_EXT_subgroup_size_control; the executable's reported size must then match. `heap` binds the
-    probe as an array of that many descriptors (MB-025's descriptor-heap index)."""
+    probe as an array of that many descriptors (MB-025's descriptor-heap index). `preroll` untimed
+    dispatches precede each timed batch in its command buffer; their own time is `preroll_ns`."""
     oracle.validate_case(count, iterations)
     if (clock or full_subgroups) and (count % oracle.LOCAL_SIZE or required_subgroup not in (32, 64)):
         raise MechanismsError("full subgroups require an explicit subgroup size and full workgroups")
@@ -214,6 +215,8 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
         raise MechanismsError(f"control {control!r} needs validate mode")
     if mode == "time" and not _EXPLORE_ACTIVE:
         raise MechanismsError("timing requires the exploratory telemetry entry point")
+    if not 0 <= preroll <= 4096 or (preroll and (mode != "time" or control != "normal" or clock)):
+        raise MechanismsError("preroll needs time mode, the normal control and no clock stamps (0..4096)")
     if memory not in ("host", "vram") or not 1 <= batch <= 4096:
         raise MechanismsError("memory must be host|vram and batch 1..4096")
     impulse = re.fullmatch(r"impulse:(0|[1-9][0-9]*)", probe_pattern)
@@ -242,6 +245,8 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
             "--repetitions", str(repetitions)]
     if batch != 1:
         argv += ["--batch", str(batch)]
+    if preroll:
+        argv += ["--preroll", str(preroll)]
     if memory != "host":
         argv += ["--memory", memory]
     if probe_bytes:
@@ -282,6 +287,8 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
         wanted["full_subgroups"] = True
     if probe_bytes:
         wanted["probe_pattern"] = probe_pattern
+    if preroll:
+        wanted["preroll"] = preroll
     differing = {k: (data.get(k), v) for k, v in wanted.items() if data.get(k) != v}
     if differing:
         raise MechanismsError(f"runner result does not match the requested run: {differing}")

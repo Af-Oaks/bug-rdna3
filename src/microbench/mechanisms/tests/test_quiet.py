@@ -152,6 +152,18 @@ def test_battery_drops_profile_standard():
     assert "standard" not in bat["rotation"] and set(bat["rotation"]) <= {"max", "max-od", "sclk6", "mclk6", "both6"}
 
 
+def test_preroll_counts_cover_the_target_time_and_default_to_none():
+    per = {"1|stock": 100_000.0, "1|stock-wave32": 40_000_000.0}
+    assert quiet.preroll_counts(per, {}) == {"1|stock": 0, "1|stock-wave32": 0}
+    assert quiet.preroll_counts(per, {"preroll_ns": 5e6}) == {"1|stock": 50, "1|stock-wave32": 1}
+    assert quiet.preroll_counts({"k": 1.0}, {"preroll_ns": 5e6}) == {"k": 4096}
+
+
+def test_preroll_is_refused_outside_timing(tmp_path):
+    with pytest.raises(run.MechanismsError, match="preroll"):
+        run.dispatch(None, "stock", "x", tmp_path / "x.spv", 64, 4, mode="validate", preroll=2)
+
+
 def test_size_for_reference_scales_boost_rehearsal_to_reference_clock():
     bat = {"target_rep_ns": 100e6, "repetitions": 5, "warmup": 1, "min_load_s": 4.0}
     # quiet_battery01 MB-039.full v0 stock: 104.8 us at ~2566 MHz boost; reference 2213 MHz

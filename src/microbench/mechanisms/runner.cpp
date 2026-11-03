@@ -284,7 +284,7 @@ std::string inspect_pipeline(Vulkan &v, const std::string &prefix, uint32_t &wav
 int run(int argc, char **argv) {
     if (argc == 2 && std::string(argv[1]) == "--self-test") { self_test(); return 0; }
     std::string spv_path, output, mode = "validate", control = "normal", memory = "host", probe_pattern = "zero", output_oracle = "float";
-    uint32_t count = 4096, iterations = 100, warmup = 1, repetitions = 2, batch = 1;
+    uint32_t count = 4096, iterations = 100, warmup = 1, repetitions = 2, batch = 1, preroll = 0;
     uint32_t probe_bytes = 0;
     uint32_t clock = 0;
     uint32_t full_subgroups = 0;
@@ -302,7 +302,7 @@ int run(int argc, char **argv) {
             std::puts("tcc-mechanisms --spv FILE --out FILE "
                       "--mode compile|validate|time|counters "
                       "--control normal|zero-work|partial-write|corrupt-output "
-                      "--count N --iterations N --warmup N --repetitions N [--batch N] "
+                      "--count N --iterations N --warmup N --repetitions N [--batch N] [--preroll N] "
                       "[--memory host|vram] [--probe-bytes N] [--probe-pattern zero|index|lcg|impulse:N] [--oracle float|u32-serial|u32-independent] [--heap H] [--subgroup-size 32|64]; "
                       "--self-test is CPU only");
             return 0;
@@ -318,6 +318,7 @@ int run(int argc, char **argv) {
         else if (key == "--warmup") warmup = number(value, 0, 100);
         else if (key == "--repetitions") repetitions = number(value, 1, 100);
         else if (key == "--batch") batch = number(value, 1, BATCH_MAX);
+        else if (key == "--preroll") preroll = number(value, 0, BATCH_MAX);
         else if (key == "--memory") memory = value;
         else if (key == "--probe-bytes") probe_bytes = number(value, 4096, 1u << 30);
         else if (key == "--probe-pattern") probe_pattern = value;
@@ -336,6 +337,12 @@ int run(int argc, char **argv) {
     require(!(clock || full_subgroups) || (required_subgroup != 0 && count % LOCAL_SIZE == 0),
             "full subgroups require an explicit subgroup size and full workgroups");
     require(control == "normal" || batch == 1, "negative controls run one dispatch per repetition");
+    // --preroll N (2026-11-03): N untimed dispatches before the timed batch, in the same
+    // command buffer, so the timed region starts on a clock that has left deep sleep. A
+    // third timestamp brackets them: the pre-roll's own time per dispatch (from the nap)
+    // against the timed batch's (warm) measures what the host gap costs the first dispatches.
+    require(preroll == 0 || (mode == "time" && control == "normal" && !clock),
+            "--preroll needs time mode, the normal control and no clock stamps");
     if (mode == "counters") repetitions = 1;
     require(memory == "host" || memory == "vram", "unknown memory placement");
     require(output_oracle == "float" || output_oracle == "u32-serial" || output_oracle == "u32-independent",
@@ -524,7 +531,7 @@ int run(int argc, char **argv) {
     if (output_oracle == "float") json << ",\"useful_additions\":" << 2ull * count * iterations;
     else json << ",\"useful_updates\":" << uint64_t(count) * iterations;
     json << ",\"warmup\":" << warmup << ",\"repetitions\":" << repetitions
-         << ",\"batch\":" << batch << ',' << inspected;
+         << ",\"batch\":" << batch << ",\"preroll\":" << preroll << ',' << inspected;
     if (heap) json << ",\"heap\":" << heap;
     if (clock || full_subgroups) json << ",\"full_subgroups\":true";
     if (clock) json << ",\"clock_stamps\":true,\"stamp_rows\":" << groups * (LOCAL_SIZE / wave);
@@ -659,7 +666,7 @@ int run(int argc, char **argv) {
     VK_CHECK(vkCreateFence(v.device, &fci, nullptr, &v.fence));
     if (mode == "time") {
         VkQueryPoolCreateInfo qp{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-        qp.queryType = VK_QUERY_TYPE_TIMESTAMP; qp.queryCount = 2;
+        qp.queryType = VK_QUERY_TYPE_TIMESTAMP; qp.queryCount = 3;
         VK_CHECK(vkCreateQueryPool(v.device, &qp, nullptr, &v.queries));
     }
     // Counters: every counter the driver lists for this queue family, in one
@@ -695,7 +702,7 @@ int run(int argc, char **argv) {
         VkDevice device; bool &held;
         ~LockRelease() { if (held) vkReleaseProfilingLockKHR(device); }
     } lock_release{v.device, profiling_lock};
-    std::vector<double> times;
+    std::vector<double> times, preroll_times;
     std::vector<std::array<uint64_t, 2>> windows;
     std::vector<uint32_t> mismatches;
     const uint32_t total_passes = mode == "counters" ? passes : 1;
@@ -735,8 +742,32 @@ int run(int argc, char **argv) {
         bool timed = mode == "time" && r >= warmup;
         bool counted = mode == "counters" && r >= warmup;
         if (timed) {
-            vkCmdResetQueryPool(cb, v.queries, 0, 2);
-            vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, v.queries, 0);
+            vkCmdResetQueryPool(cb, v.queries, 0, 3);
+            if (preroll) {
+                vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, v.queries, 2);
+                for (uint32_t k = 0; k < preroll; k++) {
+                    if (k) {
+                        VkMemoryBarrier serial{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                        serial.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                        serial.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+                        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &serial,
+                                             0, nullptr, 0, nullptr);
+                    }
+                    vkCmdDispatch(cb, groups, 1, 1);
+                }
+                // The timed batch starts only after the pre-roll has finished, and the split
+                // stamp is BOTTOM_OF_PIPE: written once every earlier command completed (a
+                // TOP_OF_PIPE stamp here could land before the pre-roll ends).
+                VkMemoryBarrier rolled{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                rolled.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                rolled.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &rolled, 0, nullptr, 0, nullptr);
+                vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, v.queries, 0);
+            } else {
+                vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, v.queries, 0);
+            }
         }
         if (counted && pass == 0) vkCmdResetQueryPool(cb, v.queries, 0, 1);
         if (counted) vkCmdBeginQuery(cb, v.queries, 0, 0);
@@ -816,13 +847,19 @@ int run(int argc, char **argv) {
                 }
         }
         if (timed) {
-            uint64_t stamps[2]{};
-            VK_CHECK(vkGetQueryPoolResults(v.device, v.queries, 0, 2, sizeof(stamps), stamps,
+            uint64_t stamps[3]{};
+            const uint32_t used = preroll ? 3 : 2;
+            VK_CHECK(vkGetQueryPoolResults(v.device, v.queries, 0, used, sizeof(stamps), stamps,
                                            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT));
             uint64_t mask = bits == 64 ? UINT64_MAX : (uint64_t(1) << bits) - 1;
             double ns = double((stamps[1] - stamps[0]) & mask) * double(period);
             require(std::isfinite(ns) && ns > 0 && ns < double(FENCE_NS), "invalid timestamp delta");
             times.push_back(ns);
+            if (preroll) {
+                double pre = double((stamps[0] - stamps[2]) & mask) * double(period);
+                require(std::isfinite(pre) && pre > 0 && pre < double(FENCE_NS), "invalid pre-roll timestamp delta");
+                preroll_times.push_back(pre);
+            }
             windows.push_back({host_start, host_end});
         }
     }
@@ -868,6 +905,11 @@ int run(int argc, char **argv) {
     json << "],\"reps_ns\":[";
     for (size_t i = 0; i < times.size(); i++) { if (i) json << ','; json << times[i]; }
     json << "]";
+    if (preroll) {
+        json << ",\"preroll_ns\":[";
+        for (size_t i = 0; i < preroll_times.size(); i++) { if (i) json << ','; json << preroll_times[i]; }
+        json << "]";
+    }
     // Host windows only exist for timed runs, so a qualified (untimed) result
     // keeps exactly its earlier shape.
     if (mode == "time") {

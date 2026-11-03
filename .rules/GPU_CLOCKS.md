@@ -86,6 +86,12 @@ User requirement 2026-11-02: while timed work runs, nothing else writes, parses 
   keeping only refreshed tables, so each 50-100 ms repetition gets 5-10 readings). Each
   gpu_metrics read is an SMU table fetch costing ~0.5-0.8 ms CPU (driver cache ~5-6 ms);
   faster polling buys resolution, not accuracy, and is for diagnostic batches.
+- Under `max` the engine deep-sleeps in the host gap before each timed repetition; the
+  wake-up costs <= ~0.2 ms per repetition (qf01_diag_preroll02, runner `--preroll`), the
+  same in every slot. Telemetry summaries use `busy_mhz` (readings >= 500 MHz and >= 50%
+  activity), so naps and averaged ramps do not count as the clock of the timed work.
+  `profile_standard`/`profile_peak` disable deep sleep but not the load-dependent 1-2.5%
+  clock reduction; `pp_features` is read-only and OverDrive is off at boot on this card.
 - New perturbation sources found in a run are fixed in the owner and named here.
   quiet_core01_max found two: the session registry was rewritten and validated after every
   runner dispatch (steps grew 0.2 s per run; `Session.deferred_saves()` now saves once per

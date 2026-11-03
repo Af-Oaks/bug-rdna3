@@ -150,6 +150,10 @@ add/sub per pass), and MB-036u (`kernel_fp32_chains_unrolled.comp`) does the sam
 MB-036 with 32 vec2 adds per pass (gate: 64 FP32 adds); MB-052 (2026-11-03) reuses MB-028's checked kernel with paired power-of-two/odd lane
 strides (16/17 ... 128/129) to separate set/channel alignment from line count; the
 eligible battery is now 81 units.
+The runner's `--preroll N` (2026-11-03) records N untimed dispatches before each timed batch
+in the same command buffer, split by a BOTTOM_OF_PIPE stamp, and reports their time as
+`preroll_ns`; the quiet plan sizes N from battery `preroll_ns` (`quiet.preroll_counts`, off by
+default after qf01_diag_preroll02 measured the deep-sleep wake-up at <= ~0.2 ms per repetition).
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a
