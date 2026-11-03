@@ -1,0 +1,149 @@
+// MB-060: dependent-issue latency per instruction family (2026-11-03, latency table).
+//
+// Why: AMD's RDNA3 ISA guide gives no per-instruction latency (only the S_DELAY_ALU
+// semantics, SALU "typically a single cycle" and SHADER_CYCLES "around 8 cycles"). Each
+// pass runs ONE dependent chain of DEPTH copies of an exact identity through one
+// instruction family, so with one 64-invocation workgroup (one wave64 or two wave32 waves,
+// nothing else to hide the dependency) the time per pass grows by one dependent latency per
+// added step. The slope of time per pass over DEPTH removes loop control and the per-pass
+// accumulation; dividing by the held clock gives cycles per dependent instruction.
+// Every identity is exact (opaque 0/1 from the push constants, unknown to the compiler), so
+// the output is the usual closed form: each pass adds zw exactly once.
+//   OP  0 fadd   c = c + zero                    v_add_f32
+//   OP  1 fmul   c = c * one                     v_mul_f32
+//   OP  2 ffma   c = fma(c, one, zero)           v_fma_f32 / v_fmac_f32
+//   OP  3 iadd   u = u + zu                      ACO fuses pairs: v_add3_u32 (D/2 per pass)
+//   OP  4 ixor   u = u ^ za; u = u ^ zb          two xors per step; ACO fuses: v_xor3_b32
+//   OP  5 ishl   u = u << zu                     v_lshlrev_b32
+//   OP  6 imul   u = u * ou                      v_mul_lo_u32
+//   OP  7 cvth   c = float(float16_t(c)) * one   v_cvt_f16_f32 + v_cvt_f32_f16 + v_mul_f32 per step (c <= 251
+//                exact in binary16). Round trips alone are idempotent and NIR folded them (with an
+//                f16 add between, NIR kept the value in f16; float(int(c)) became one v_trunc_f32);
+//                the pair = slope - fmul latency. NOT MEASURABLE: NIR drops the f16 round trip
+//                even here (static audit 2026-11-03); no ladder uses OP 7.
+//   OP  8 sqrt   t = sqrt(t), t == 1             v_sqrt_f32
+//   OP  9 rsq    t = inversesqrt(t), t == 1      v_rsq_f32
+//   OP 10 exp    t = exp2(t * zero), t == 1      v_mul_f32 + v_exp_f32 (helper mul per step)
+//   OP 11 log    t = log2(t) + one, t == 1       v_log_f32 + v_add_f32 (helper add per step)
+//   OP 12 hadd   h = h + hz (float16)            v_add_f16
+//   OP 13 sadd   s = s + zs (uniform)            s_add_i32/u32 (SALU)
+//   OP 14 cvtu   k = uint(float(k) + zero)       v_cvt_f32_u32 + v_add_f32 + v_cvt_u32_f32 per step
+//                (k < 2^24 exact); the pair = slope - fadd latency.
+//   OP 15 lds    l = lbuf[l] (LDS all 0)         ds_load_b32 + its address shift per step
+//   OP 16 smem   q = probe[q].x (uniform, probe 0) s_buffer_load_b32 (+ scalar address op) per step
+//   OP 17 vmem   v = probe[v + lid].x (probe 0)  buffer_load_b32 + address ops per step (L0 hit:
+//                every pass rereads the same 1 KiB)
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#ifndef OP
+#error "OP must be defined"
+#endif
+#ifndef DEPTH
+#error "DEPTH must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if OP == 16 || OP == 17
+layout(std430, set = 0, binding = 2) readonly buffer Probe { uvec4 data[]; } probe;
+#endif
+#if OP == 15
+shared uint lbuf[64];
+#endif
+
+#if OP == 0
+#define STEP c = c + zero;
+#elif OP == 1
+#define STEP c = c * one;
+#elif OP == 2
+#define STEP c = fma(c, one, zero);
+#elif OP == 3
+#define STEP u = u + zu;
+#elif OP == 4
+#define STEP u = u ^ za; u = u ^ zb;   // two different opaque zeros: u^z^z would cancel in NIR
+#elif OP == 5
+#define STEP u = u << zu;
+#elif OP == 6
+#define STEP u = u * ou;
+#elif OP == 7
+#define STEP c = float(float16_t(c)) * one;
+#elif OP == 8
+#define STEP t = sqrt(t);
+#elif OP == 9
+#define STEP t = inversesqrt(t);
+#elif OP == 10
+#define STEP t = exp2(t * zero);
+#elif OP == 11
+#define STEP t = log2(t) + one;
+#elif OP == 12
+#define STEP h = h + hz;
+#elif OP == 13
+#define STEP s = s + zs;
+#elif OP == 14
+#define STEP k = uint(float(k) + zero);
+#elif OP == 15
+#define STEP l = lbuf[l & 63u];
+#elif OP == 16
+#define STEP q = probe.data[q].x;
+#elif OP == 17
+#define STEP v = probe.data[v + lid].x;
+#else
+#error "unknown OP"
+#endif
+#define S4 STEP STEP STEP STEP
+#define S16 S4 S4 S4 S4
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+#if OP == 15
+    lbuf[lid] = pc.iterations >> 31;                    // all 0, written before any read
+    barrier();
+#endif
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    uint opaque = pc.iterations >> 31;                  // 0 at run time, unknown to the compiler
+    float zero = uintBitsToFloat(opaque);
+    float one = uintBitsToFloat(0x3f800000u + opaque);
+    uint zu = opaque, ou = 1u + opaque;
+    uint za = opaque, zb = pc.count >> 31;              // two distinct opaque zeros (OP 4)
+    uint zs = pc.count >> 31;                           // uniform 0 (count < 2^31)
+    float16_t hz = float16_t(zero);
+    precise float c = input_value.x;
+    precise float t = one;
+    uint u = floatBitsToUint(input_value.x);
+    precise float16_t h = float16_t(one);              // precise: else NIR folds the adds into one fma
+    uint k = gid;
+    uint l = lid, q = zs, v = zu;
+    uint s = zs;
+    precise vec2 acc = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i++) {
+#if DEPTH >= 16
+        S16
+#endif
+#if DEPTH >= 32
+        S16
+#endif
+#if DEPTH >= 48
+        S16
+#endif
+#if DEPTH >= 64
+        S16
+#endif
+        acc = acc + input_value.zw;
+    }
+    // Fold every chain back exactly: each is still its start value.
+    float x = c + uintBitsToFloat(u) - input_value.x + (t - one) + (float(h) - one) + float(s) + float(k - gid)
+#if OP == 15
+              + float(l)
+#endif
+#if OP == 16
+              + float(q)
+#endif
+#if OP == 17
+              + float(v)
+#endif
+              ;
+    dst.data[gid] = vec4(vec2(x, input_value.y) + acc, input_value.zw);
+}

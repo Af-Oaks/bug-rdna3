@@ -5726,3 +5726,25 @@ attached, not timing data):
   telemetry). A `peak` profile is worth building only if the TCC needs a nap-free clock
   for its own sake; it needs a helper change, the user's reinstall and a new reference,
   and it changes the clock level of all later data.
+
+## MB-060 — per-instruction dependent-issue latency table (`max`, 2026-11-03)
+
+User goal: a per-instruction latency table for the basic instructions. New kernel
+`kernel_latency.comp` (one exact identity chain per instruction family, DEPTH 16/32/64,
+one 64-invocation workgroup) and ladders `MB-060-<family>` (17 families, cases `lat` and
+`lat_mem`), each with a frozen work-loop gate counting the chain instructions per pass
+(static audits, session `20261103-*_microbench_mb060-latency-static`). Compiler traps found
+and removed before timing: NIR cancels `u^z^z` and folds conversion round trips (f32↔f16,
+f32↔i32 → one `v_trunc_f32`), non-`precise` FP16 adds were reassociated into one
+`v_fmamk_f16`, and ACO fuses dependent integer adds/xors into `v_add3_u32`/`v_xor3_b32`.
+Quiet batches `qf01_lat01`–`qf01_lat04`: **170/170 unit-runs valid**, integrity audits
+pass, per-cell clock audit flags 0 of 102 cells (2,304 MHz held), CV ≤ 0.09%, A/A within
+[0.9985, 1.0018], every DEPTH fit linear within 0.4%.
+
+Result (cycles, wave32 / wave64): FP32 add/mul/fma, FP16 add, INT `v_add3`/`v_xor3`/shift
+**5 / 5**; `v_mul_lo_u32` **8 / 8**; `v_cvt` u32↔f32 5 / 5.5 each; transcendentals
+(`v_sqrt`/`v_rsq`/`v_exp`/`v_log`, with ACO's TransUse wait) **22 / 27**; SALU `s_add_u32`
+**2 / 2**; scalar-cache load ≈38; LDS load ≈44 / 46; vector L0-hit load ≈86 / 91. AMD's
+ISA guide gives no latencies; the table agrees with its `S_DELAY_ALU` semantics (VALU 1–4
+back, trans 1–3 back, wave64 1 or 2 passes) and with MB-007/MB-009. Full table, method
+and limits: [LATENCY_TABLE.md](LATENCY_TABLE.md).

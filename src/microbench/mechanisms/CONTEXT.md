@@ -154,6 +154,12 @@ The runner's `--preroll N` (2026-11-03) records N untimed dispatches before each
 in the same command buffer, split by a BOTTOM_OF_PIPE stamp, and reports their time as
 `preroll_ns`; the quiet plan sizes N from battery `preroll_ns` (`quiet.preroll_counts`, off by
 default after qf01_diag_preroll02 measured the deep-sleep wake-up at <= ~0.2 ms per repetition).
+MB-060 (2026-11-03): `kernel_latency.comp` runs one exact identity chain of DEPTH 16/32/64
+instructions per pass through one family (OP 0-17; OP 7 unused, the f16 round trip folds) in
+one 64-invocation workgroup (cases `lat`, `lat_mem`); each `MB-060-<family>` ladder freezes a
+work-loop gate with the chain instruction count per DEPTH. `scripts/analyze_latency_table.py`
+fits time per pass against those counts and writes the per-instruction latency table
+(docs/findings/rdna3-behavior/LATENCY_TABLE.md). 17 families add 17 eligible units (98).
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a

@@ -46,6 +46,7 @@ Analyses: `docs/findings/rdna3-behavior/INCREMENTS.md` (`qf01_bNN` sections).
 | b18 | MB-052.stride_full, MB-052.stride_low | 40/40 valid, integrity and per-cell clocks checked; odd lane spacing 0.45–0.83× power-of-two at full occupancy (alignment) |
 | diag | MB-030.full, MB-031.full, MB-049v.full, MB-049v.low (`qf01_diag_clock01` full-resolution, `qf01_diag_clock02` 10 ms telemetry) | 40/40 + 40/40 valid; every cell holds its clock once sampled per refresh; not part of the battery tally |
 | diag | MB-030.full, MB-031.full, MB-037u.fp16_low, MB-049v.low, MB-049v.full (`qf01_diag_preroll02`, 5 ms pre-roll) | 50/50 valid; deep-sleep wake-up ≤ ~0.2 ms per repetition; pre-roll off in the battery |
+| lat01–04 | MB-060-{fadd,fmul,ffma,iadd,ixor,ishl,imul,cvtu,hadd,sadd,sqrt,rsq,exp,log}.lat, MB-060-{lds,smem,vmem}.lat_mem | 170/170 valid, integrity and per-cell clocks checked; per-instruction latency table ([LATENCY_TABLE](../findings/rdna3-behavior/LATENCY_TABLE.md)) |
 
 ## Frozen b15 comparison
 
