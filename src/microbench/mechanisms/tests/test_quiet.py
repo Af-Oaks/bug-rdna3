@@ -93,8 +93,10 @@ def test_battery_runs_every_eligible_unit_with_full_ladders():
     assert "units" not in bat
     units = quiet.units(spec, bat)
     ids = [u["id"] for u in units]
-    assert len(ids) == len(set(ids)) == 59
+    assert len(ids) == len(set(ids)) == 65
     assert {"MB-039.low", "MB-013a.full", "MB-020.full", "MB-033-medium.low"} <= set(ids)
+    # corpus-derived ladders (2026-11-02): scalar-load density, its control, live accumulators
+    assert {"MB-048.full", "MB-048.low", "MB-048b.full", "MB-049.full", "MB-049.low"} <= set(ids)
     assert not any(i.startswith(("MB-034", "MB-038", "MB-015b")) for i in ids)
     assert all("values" not in u and "slots" not in u for u in units)   # the plan takes the ladder's
     broken = {**bat, "units": [{"unit": "MB-039.full", "values": [0, 1], "slots": ["stock"]}]}

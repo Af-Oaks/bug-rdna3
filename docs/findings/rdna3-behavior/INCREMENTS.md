@@ -4595,3 +4595,22 @@ Not analysed as data here: the selection is superseded (below).
   `quiet_full01_max`: all 59 eligible (ladder, case) units with full ladders, 574
   (value, slot) combinations, 17 packs, model estimate ~2h50m of quiet runs + ~23 min plan
   ≈ 3h14m. The plan's rehearsals replace the model before the first run.
+
+## MB-048/048b/049 — corpus-derived ladders from the best/worst uplift contrast (design, 2026-11-02)
+
+Status: built, CPU-tested (every value compiles to SPIR-V and passes the ladder checks); not
+yet planned, statically audited on the device or timed. Source: the case contrast in
+[RX7900XTX_UPLIFT_SUMMARY](../uplift-dissection/RX7900XTX_UPLIFT_SUMMARY.md) (UD-014/UD-016),
+one best title against three worst; a contrast to probe, not a law.
+- **MB-048** (`kernel_scalar_density.comp`, LOADS 1/2/4/8/16 per pass of 8 vector adds):
+  worst titles issue 4.0–5.9 scalar loads and 7.3–10.4 waits per 100 compute instructions,
+  Cyberpunk 2.2 and 6.1. Uniform loads at a pass-varying index from a 4 KiB zero probe; the
+  signature gate requires scalar loads (`s_buffer_load|s_load`) to survive in the code.
+  **MB-048b** is the control with a dispatch-fixed index (LICM may hoist).
+- **MB-049** (`kernel_live_accumulators.comp`, LIVE 8–128 vec2 accumulators, fixed useful
+  work): register demand to the spill point; worst titles spill in 7–8% of pixel shaders,
+  Cyberpunk 0.1%. Read VGPRs, subgroups per SIMD, spilled VGPRs and scratch per value.
+- Middle titles (Control 0.965, Metro Exodus 0.99 of the source average) sit between the two
+  ends on these features; the ladders' intermediate values cover that range.
+Open: device static audit (scalar vs vector loads in MB-048; where MB-049 starts to spill),
+then a quiet battery batch.

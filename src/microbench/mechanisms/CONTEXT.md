@@ -112,6 +112,10 @@ the driver-library hash per process (65 ms per dispatch); `runner.cpp` copies th
 mapping once before the exact check (element-wise reads of uncached memory left 700 ms host
 gaps per `vram` repetition, 56 ms per `host` one). The step model was refitted
 (`COMBO_FIXED_S` 0.35 s, `HOST_S_PER_ELEMENT` 4e-7 s as an upper bound).
+Corpus-derived ladders (2026-11-02, from the uplift best/worst contrast): MB-048/048b
+(`kernel_scalar_density.comp`, uniform scalar loads per fixed vector work, with a hoistable
+control) and MB-049 (`kernel_live_accumulators.comp`, 8–128 live vec2 accumulators up to
+spills; `step` 128 so every case and the short validation run whole passes).
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a

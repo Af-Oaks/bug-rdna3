@@ -1,0 +1,54 @@
+// MB-049 live accumulators: register demand from 8 to 128 independent chains, up to spills.
+//
+// Why (2026-11-02, uplift dissection UD-014): Shadow of the Tomb Raider and Elden Ring, two of
+// the lowest-uplift titles we own, spill registers in 7-8% of their pixel shaders; Cyberpunk
+// 2077, the highest, in 0.1%. Their shaders are large and register-heavy (72 VGPRs median).
+// This ladder holds the useful work fixed (iterations additions of input.zw per lane) and
+// spreads it over LIVE independent vec2 accumulators, so register demand rises (~2 VGPRs per
+// accumulator): occupancy falls step by step, and at the top ACO must spill to scratch.
+// Each pass adds zw once to every accumulator; accumulator k starts at k (distinct, so the
+// compiler cannot merge identical chains) and k is subtracted at the end: exact integers.
+#version 450
+#ifndef LIVE
+#error "LIVE (8, 16, 32, 64 or 128) must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define I1(k) acc[k] = vec2(float(k));
+#define A1(k) acc[k] += input_value.zw;
+#define S1(k) sum += acc[k] - vec2(float(k));
+#define X2(M, k) M(k) M((k) + 1)
+#define X4(M, k) X2(M, k) X2(M, (k) + 2)
+#define X8(M, k) X4(M, k) X4(M, (k) + 4)
+#define X16(M, k) X8(M, k) X8(M, (k) + 8)
+#define X32(M, k) X16(M, k) X16(M, (k) + 16)
+#define X64(M, k) X32(M, k) X32(M, (k) + 32)
+#define X128(M, k) X64(M, k) X64(M, (k) + 64)
+#if LIVE == 8
+#define ALL(M) X8(M, 0)
+#elif LIVE == 16
+#define ALL(M) X16(M, 0)
+#elif LIVE == 32
+#define ALL(M) X32(M, 0)
+#elif LIVE == 64
+#define ALL(M) X64(M, 0)
+#elif LIVE == 128
+#define ALL(M) X128(M, 0)
+#else
+#error "LIVE must be 8, 16, 32, 64 or 128"
+#endif
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 acc[LIVE];
+    ALL(I1)
+    for (uint i = 0; i < pc.iterations; i += uint(LIVE)) {
+        ALL(A1)
+    }
+    precise vec2 sum = input_value.xy;
+    ALL(S1)
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

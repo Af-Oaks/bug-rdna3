@@ -1,0 +1,60 @@
+// MB-048 scalar-load density: uniform (scalar-memory) loads per fixed vector work.
+//
+// Why (2026-11-02, uplift dissection UD-014/UD-016): the lowest-uplift titles we own
+// (Elden Ring, Shadow of the Tomb Raider, Guardians of the Galaxy) issue 4.0-5.9 scalar
+// memory loads per 100 compute instructions and wait 7.3-10.4 times per 100; Cyberpunk 2077,
+// the highest, issues 2.2 and waits 6.1. RDNA3 doubled vector FP32 issue but not the scalar
+// path, so the question is how the cost of a pass grows with the scalar loads it must wait
+// for, at fixed vector work. MB-025 measures descriptor-heap indexing; this isolates plain
+// uniform constant loads (no descriptor indexing).
+// Binding 2 is the zero probe (16 << probe_log2 bytes, small: scalar-cache resident). Each
+// pass adds input.zw eight times and LOADS probe words read at a dynamically uniform index:
+//   MODE 0: the index varies per pass (loads stay in the loop: s_buffer_load + lgkm waits)
+//   MODE 1: the index is fixed for the dispatch (loop-invariant; LICM may hoist: control)
+// Every probe word is +0.0, so the output is the closed form for any LOADS.
+#version 450
+#if !defined(LOADS) || !defined(MODE)
+#error "LOADS and MODE must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly restrict buffer Probe { vec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if MODE == 1
+#define IDX(pass, j) (((j) * 977u + pc.iterations) & 255u)
+#else
+#define IDX(pass, j) (((pass) * 40503u + (j) * 977u + pc.iterations) & 255u)
+#endif
+#define L1(j) sum += probe.data[IDX(pass, j)].xy;
+#define L2(j) L1(j) L1((j) + 1u)
+#define L4(j) L2(j) L2((j) + 2u)
+#define L8(j) L4(j) L4((j) + 4u)
+#define L16(j) L8(j) L8((j) + 8u)
+#if LOADS == 1
+#define LOADS_BODY L1(0u)
+#elif LOADS == 2
+#define LOADS_BODY L2(0u)
+#elif LOADS == 4
+#define LOADS_BODY L4(0u)
+#elif LOADS == 8
+#define LOADS_BODY L8(0u)
+#elif LOADS == 16
+#define LOADS_BODY L16(0u)
+#else
+#error "LOADS must be 1, 2, 4, 8 or 16"
+#endif
+#define ADDS sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; \
+    sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    for (uint i = 0; i < pc.iterations; i += 8u) {
+        uint pass = i >> 3;
+        LOADS_BODY
+        ADDS
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}
