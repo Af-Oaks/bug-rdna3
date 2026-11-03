@@ -1,0 +1,47 @@
+// MB-037u: MB-037's serial vs independent FP16 chains with the loop overhead amortized.
+//
+// Why (qf01_b09, 2026-11-03): MB-037 times 4 vec2 FP16 adds per pass, and binary16's exact
+// integer bound (2048) caps a case at 256 iterations; fp16_low ran 6.7 us per dispatch and
+// serial was only 1.035-1.050x independent (fp16_full 1.004x), the MB-039.low loop-bound
+// signature. The bound limits the *net* additions, not the chain length, so each pass here
+// keeps MB-037's 4 net `+= step` (the oracle contract: zw added exactly once per iteration)
+// and adds 7 `+= step; -= step` pairs per chain. Every intermediate stays below
+// final + step < 2048 (fp16 cases), so each FP16 operation is exact; `precise` forbids
+// folding a pair. 60 vec2 operations per pass in both modes:
+//   SERIAL 1: one 60-deep chain on a (latency-bound)
+//   SERIAL 0: four chains a, b, c, d of 15 each (latency hidden by ILP)
+// MB-037 itself is unchanged.
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#ifndef SERIAL
+#error "SERIAL must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define N(x) x += step;
+#define P(x) x += step; x -= step;
+#if SERIAL
+#define NET N(a) N(a) N(a) N(a)
+#define PAIRS P(a) P(a) P(a) P(a)
+#else
+#define NET N(a) N(b) N(c) N(d)
+#define PAIRS P(a) P(b) P(c) P(d)
+#endif
+#define BODY NET PAIRS PAIRS PAIRS PAIRS PAIRS PAIRS PAIRS
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    f16vec2 step = f16vec2(input_value.zw);
+    precise f16vec2 a = f16vec2(input_value.xy);
+    precise f16vec2 b = f16vec2(0.0hf), c = f16vec2(0.0hf), d = f16vec2(0.0hf);
+    for (uint i = 0u; i < pc.iterations; i += 4u) {
+        BODY
+    }
+#if !SERIAL
+    a = ((a + b) + c) + d;
+#endif
+    dst.data[gid] = vec4(vec2(a), input_value.zw);
+}

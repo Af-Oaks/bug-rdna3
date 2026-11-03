@@ -55,13 +55,15 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   oracles; quiet runs with the desktop detached, clocks held at `max` (top DPM level) and
   verified from in-window gpu_metrics samples, 10 valid runs per unit with a palindromic A/A.
   [GPU_CLOCKS](../.rules/GPU_CLOCKS.md), [quiet-run plan](plans/GPU_QUIET_RUN_AND_CLOCKS.md).
-- **Battery validity** (`pilot`, `open`): b01–b07 produced exploratory readings, 50/50
+- **Battery validity** (`pilot`, `open`): b01–b12 produced exploratory readings, 50/50
   or 20/20 valid runs each and retained-run integrity audits passing. b03 needed a
   third label (`qf01_b03_retry02`): the first lost console isolation and the second
   was refused while a desktop editor held the GPU; the client list was never
   relaxed. A per-value A/A correction reclassifies one b02 reading as within noise.
   The runner reports plan refusals as incomplete and runs a root-visible preflight
-  before rehearsals. b08–b14 remain, then b15 (density) and b16 (MB-049v). Each batch's
+  before rehearsals. b13–b14 remain, then b15 (density) and b16 (MB-049v, MB-036u, MB-037u). Four
+  ladders were found to time something else than their question (MB-036, MB-037, MB-039
+  loop-bound; MB-020 compiles identically) and got loop-amortized replacements or a null record. Each batch's
   static claims come from untimed audits whose code hashes match the timed plan.
   See [b04](findings/rdna3-behavior/INCREMENTS.md#qf01_b04--occupancy-divergence-and-lds-stride-ladders-max-2026-11-03).
 - **Microbenchmark battery** (`tool built`; timing `pilot`): 59 eligible (ladder, case) units
@@ -101,7 +103,11 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   instruction-cache cliff (≈2.2×) appears past 32 KiB only at low occupancy (MB-018);
   wave64's lane-mask cost survives the removal of all its hazard waits (MB-023b),
   and the `maskvcc` compiler patch removes only one of three (MB-023c). Nulls are
-  results too: three memory qualifiers compile to identical stores (MB-020). Changed work
+  results too: three memory qualifiers compile to identical stores (MB-020). ACO's
+  scheduler undoes a hand-filled TransUse gap (MB-024b); descriptor-heap footprint, not
+  code, sets MB-025's cost (2.3–2.4× at 65,536, low occupancy; pipelining recovers
+  ≤22%). Memory-pattern ladders show reproducible but unexplained reversals (MB-030,
+  MB-032 64 KiB, MB-033 1 MiB), recorded as observations with static code checks. Changed work
   and resource demand limit causal attribution; clocked-twin qualification and
   replication remain open. [b07](findings/rdna3-behavior/INCREMENTS.md#qf01_b07--lane-mask-remedies-and-transuse-placement-max-2026-11-03),
   [b03](findings/rdna3-behavior/INCREMENTS.md#qf01_b03_retry02--b03-completed-max-2026-11-03),
@@ -138,6 +144,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
+- 2026-11-03: b08–b12 recorded (MB-036u/MB-037u added, memory-pattern reversals).
 - 2026-11-03: b05–b07 recorded (instruction cache, lane-mask remedies, MB-020 null).
 - 2026-11-03: b03 (retry02) and b04 recorded; exploratory examples and figure candidate updated.
 - 2026-11-03: audited the middle-title density assumption and retained the sample limits.

@@ -143,7 +143,11 @@ control) and MB-049 (`kernel_live_accumulators.comp`, 8–128 live vec2 accumula
 spills; `step` 128 so every case and the short validation run whole passes). MB-049v
 (2026-11-03) reuses MB-049's kernel at LIVE 8/32/64 with a `stock-wave32-novopd` slot, so
 the wave32-vs-novopd contrast changes only VOPD pairing (static audit: equal VGPRs and
-subgroups per SIMD); it raises the eligible battery from 73 to 75 units.
+subgroups per SIMD); it raised the eligible battery from 73 to 75 units. MB-037u
+(`kernel_fp16_chains_unrolled.comp`, 2026-11-03) amortizes MB-037's loop with exact
+`+= step; -= step` pairs on top of the 4 net adds per pass (frozen gate: 120 scalar FP16
+add/sub per pass), and MB-036u (`kernel_fp32_chains_unrolled.comp`) does the same for
+MB-036 with 32 vec2 adds per pass (gate: 64 FP32 adds); the eligible battery is now 79 units.
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a

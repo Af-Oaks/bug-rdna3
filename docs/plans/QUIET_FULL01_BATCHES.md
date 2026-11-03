@@ -34,14 +34,14 @@ Analyses: `docs/findings/rdna3-behavior/INCREMENTS.md` (`qf01_bNN` sections).
 | b06 | MB-018.full_ic, MB-019.full, MB-020.full, MB-023.full, MB-023.low | 50/50 valid, integrity checked; MB-020 QUAL values compile to identical code (null by construction) |
 | b07 | MB-023b.full, MB-023b.low, MB-023c.full, MB-023c.low, MB-024.full | 50/50 valid, integrity checked; wave64 mask cost survives removal of all depctr waits (MB-023b); maskvcc partial |
 | b08 | MB-024.low, MB-024b.full, MB-024b.low, MB-025.full, MB-025.low | 50/50 valid, integrity checked; hand-filled TransUse gap undone by the scheduler (MB-024b) |
-| b09 | MB-025b.full, MB-025b.low, MB-039.full, MB-037.fp16_full, MB-037.fp16_low | todo |
-| b10 | MB-036.full, MB-036.low, MB-033-small.full, MB-033-small.low, MB-033-medium.full | todo |
-| b11 | MB-033-large.full, MB-033-large.low, MB-032-small.full, MB-032-small.low, MB-032-large.full | todo |
-| b12 | MB-032-large.low, MB-031.full, MB-031.low, MB-030.full, MB-030.low | todo |
+| b09 | MB-025b.full, MB-025b.low, MB-039.full, MB-037.fp16_full, MB-037.fp16_low | 50/50 valid, integrity checked; MB-037 launch/loop-bound → MB-037u (static gate passed) |
+| b10 | MB-036.full, MB-036.low, MB-033-small.full, MB-033-small.low, MB-033-medium.full | 50/50 valid, integrity checked; MB-036 loop-bound → MB-036u; 1 MiB dependent reads faster at full |
+| b11 | MB-033-large.full, MB-033-large.low, MB-032-small.full, MB-032-small.low, MB-032-large.full | 50/50 valid, integrity checked; MB-032-small.full dependent 0.47–0.50× (static: code as designed; memory-system effect) |
+| b12 | MB-032-large.low, MB-031.full, MB-031.low, MB-030.full, MB-030.low | 50/50 valid, integrity checked; MB-030 non-monotonic, 2 cells unresolved (CV/A/A); MB-031 flat |
 | b13 | MB-029.stride_full, MB-029.stride_low, MB-028.stride_low, MB-027.full, MB-027.low | todo |
 | b14 | MB-026.full, MB-026.low, MB-025c.full, MB-025c.low | todo |
 | b15 | MB-051.full, MB-051.low, MB-050.full, MB-050.low | corpus-density follow-up frozen; todo after b14 |
-| b16 | MB-049v.low, MB-049v.full | VOPD-off control for MB-049.low (static audit passed); todo after b15 |
+| b16 | MB-049v.low, MB-049v.full, MB-037u.fp16_full, MB-037u.fp16_low, MB-036u.full, MB-036u.low | VOPD-off control for MB-049.low; loop-amortized FP16/FP32 add chains (static audits passed); todo after b15 (two packs if needed) |
 
 ## Frozen b15 comparison
 

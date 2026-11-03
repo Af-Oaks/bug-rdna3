@@ -1,0 +1,39 @@
+// MB-036u: MB-036's serial vs independent FP32 addition chains with the loop overhead amortized.
+//
+// Why (qf01_b10, 2026-11-03): MB-036 holds four vec2 adds per pass. Its serial chain was
+// 1.016-1.024x its independent chains at full occupancy and 1.20x (wave64) / 1.34x (wave32)
+// at low, the loop-bound signature MB-039.low showed before MB-039u. Here each pass holds
+// 32 vec2 adds (one 32-deep chain, or four of 8); each add contributes zw exactly once, so
+// the oracle contract and its FP32 exact-integer bound are those of MB-036 (step 32).
+// MB-036 itself is unchanged.
+//   SERIAL 1: a += zw 32 times per pass (latency-bound)
+//   SERIAL 0: four chains a, b, c, d, 8 adds each per pass (latency hidden by ILP)
+#version 450
+#ifndef SERIAL
+#error "SERIAL must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define A(x) x += input_value.zw;
+#if SERIAL
+#define GROUP A(a) A(a) A(a) A(a)
+#else
+#define GROUP A(a) A(b) A(c) A(d)
+#endif
+#define BODY GROUP GROUP GROUP GROUP GROUP GROUP GROUP GROUP
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 a = input_value.xy;
+    precise vec2 b = vec2(0.0), c = vec2(0.0), d = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i += 32u) {
+        BODY
+    }
+#if !SERIAL
+    a = ((a + b) + c) + d;
+#endif
+    dst.data[gid] = vec4(a, input_value.zw);
+}

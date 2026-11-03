@@ -5279,3 +5279,125 @@ exact outputs, hashes equal to the timed code (12/12, 10/10). Clock-held explora
 
 Gates: identity, coverage (50/50), execution and clock PASS; interpretation
 exploratory.
+
+## qf01_b09 — heap pipelining, FMA and FP16 chains; MB-037u (`max`, 2026-11-03)
+
+Units MB-025b.full, MB-025b.low, MB-039.full, MB-037.fp16_full, MB-037.fp16_low:
+**50/50 unit-runs valid on the first attempt**, every step `clock: ok`.
+Retained-run audit passes (`qf01_b09/report_integrity01/`). CV 0.01–0.37%; every
+per-value A/A inside [0.98, 1.02]. Clock-held exploratory.
+- **MB-025b** (descriptor heap with software pipelining) against MB-025 (b08,
+  unpaired medians): full 0.97× at 16,384/65,536 descriptors; low 0.78× at 1,
+  0.84–0.85× at 64–1,024, 0.90× at 16,384, **0.92× at 65,536** (both wave sizes).
+  Pipelining recovers 3–22%, most at low occupancy, but the footprint growth
+  remains (2.66–2.82× of one descriptor at 65,536, low). One anomaly: full,
+  HEAP 64, wave32 is 1.20× its HEAP 1 (wave64 1.05×); not investigated.
+- **MB-039.full**: serial 1.022× (wave64) and 0.966× (wave32) of independent: the
+  same loop-bound signature as MB-039.low (b01). MB-039u (b02/b03) already
+  answers the chain question: 1.03–1.05× full, 1.89–1.90× low.
+- **MB-037 is set up wrong for timing.** FP16 serial vs independent is 1.004×
+  (fp16_full, 73 µs per dispatch) and 1.035–1.050× (fp16_low, **6.7 µs** per
+  dispatch). Binary16's exact-integer bound (2048) caps the fp16 cases at 256
+  iterations of 4 vec2 adds, so launch and loop control dominate. MB-037's own
+  question (do the dependencies survive compilation) is static and stands; its
+  timing does not measure FP16 chain latency. **Added MB-037u**
+  (`kernel_fp16_chains_unrolled.comp`): each pass keeps MB-037's 4 net `+= step`
+  (the oracle contract) and adds 7 exact `+= step; -= step` pairs per chain,
+  60 vec2 operations per pass (one 60-deep chain, or four of 15). The bound is
+  on net additions, so every intermediate stays below final + step < 2048 and
+  each operation is exact. Static audit `static_MB-037u_20261103` (session
+  `20261103-102243_microbench_mb037u-static-audit`): exact outputs in every slot;
+  frozen work-loop gate **120/120 scalar FP16 add/sub per pass** (no pair folded)
+  in all four slots; 31 dependency hints in serial vs 11 independent. MB-037 is
+  unchanged. Queued with MB-049v (b16).
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory.
+
+## qf01_b10 — FP32 add chains and permutation reads (`max`, 2026-11-03)
+
+Units MB-036.full, MB-036.low, MB-033-small.full, MB-033-small.low,
+MB-033-medium.full: **50/50 unit-runs valid on the first attempt**, every step
+`clock: ok`. Retained-run audit passes (`qf01_b10/report_integrity01/`). CV
+0.02–0.56%; every per-value A/A inside [0.98, 1.02] (widest MB-036.full SERIAL=0,
+[1.000, 1.006]). Clock-held exploratory.
+- **MB-036 is loop-bound like MB-039 was.** Serial vs independent FP32 adds:
+  1.016× (wave64) / 1.024× (wave32) full; 1.20× / 1.34× low. Four vec2 adds per
+  pass (source check). Its question (do the dependencies survive compilation)
+  is static and stands. **Added MB-036u** (`kernel_fp32_chains_unrolled.comp`,
+  32 vec2 adds per pass, step 32, same oracle contract). Static audit
+  `static_MB-036u_20261103` (session `20261103-103824_microbench_mb036u-static-audit`):
+  exact outputs; frozen work-loop gate **64/64 scalar FP32 adds per pass** in all
+  four slots; 20/17 dependency hints in serial vs 2/6 independent. MB-036 is
+  unchanged; MB-036u is queued in b16.
+- **MB-033 (stored dependent vs independent permutation reads).** 64 KiB probe:
+  full 0.995× (wave64) / 0.983× (wave32), so with a cache-resident probe and many
+  waves the dependency costs nothing; low **1.33× / 1.49×**. 1 MiB probe, full:
+  **dependent 0.85× (wave64) / 0.95× (wave32) of independent**, i.e. faster (low,
+  b01: 1.30–1.32× slower). Candidate, not tested: at full occupancy the
+  independent reads put more lines in flight than the 1 MiB set's cache share
+  sustains, and serialization reduces contention. Wave64 0.86–0.97× wave32 except
+  medium independent (1.07×).
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory.
+
+## qf01_b11 — large permutation reads and index-derived dependency (`max`, 2026-11-03)
+
+Units MB-033-large.full, MB-033-large.low, MB-032-small.full, MB-032-small.low,
+MB-032-large.full: **50/50 unit-runs valid on the first attempt**, every step
+`clock: ok`. Retained-run audit passes (`qf01_b11/report_integrity01/`). CV
+0.02–0.29%; every per-value A/A inside [0.98, 1.02]. Clock-held exploratory.
+- **MB-033-large** (16 MiB probe): dependent vs independent 1.022–1.027× full
+  and **0.82× (wave32) / 0.92× (wave64) low**; 17.7–19.6 ms per dispatch in all
+  four slots. With a DRAM-resident set, serializing the reads costs nothing and
+  at low occupancy is faster (the same direction as MB-033-medium full, b10).
+- **MB-032** (four reads per pass; dependent: each index comes from the loaded
+  word; independent: `(base + i·67) & MASK`; the same address sequence).
+  64 KiB: low **1.88× (wave64) / 2.01× (wave32)**, as designed, but full
+  **0.465× / 0.503×**: the dependent variant takes half the independent time.
+  16 MiB, full: 2.28× / 2.34×. The 64 KiB full reversal is not explained by
+  index arithmetic alone (both variants compute `expected_index` for the
+  mismatch check). Static audit `qf01_b12_static_032-small` (session
+  `20261103-104858_microbench_qf01-b11-b12-static-audit`, hashes 4/4 equal to the
+  timed code): the independent variant issues its four reads in **one clause**
+  (79/74 instructions); the dependent variant has no clause and 19 dependency
+  hints (109/104). The code is as designed, so the reversal is a memory-system
+  observation: four clause'd reads per wave from a cache-resident 64 KiB set at
+  full occupancy take twice as long as the serialized chain. Candidate (not
+  tested): per-wave bursts of clause'd reads contend in the texture/L0 path.
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory.
+
+## qf01_b12 — indexed-locality ladders (`max`, 2026-11-03)
+
+Units MB-032-large.low, MB-031.full, MB-031.low, MB-030.full, MB-030.low:
+**50/50 unit-runs valid on the first attempt**, every step `clock: ok`.
+Retained-run audit passes (`qf01_b12/report_integrity01/`). Static audits
+`qf01_b12_static_{030,031}` (session `20261103-104858_microbench_qf01-b11-b12-static-audit`):
+exact outputs, hashes 8/8 equal to the timed code. Clock-held exploratory.
+- **MB-032-large.low**: dependent 2.68× (wave64) / 2.96× (wave32) independent;
+  with MB-032-large.full (b11, 2.28–2.34×), index-derived dependency serializes
+  DRAM-resident reads in both occupancies.
+- **MB-031** (volatile indexed reads): 36.6–37.1 ms in every RANGE, case and wave
+  size (all within 0.5%): volatile reads cost the same whatever the repeated
+  address set. Static: RANGE 0 keeps the full load structure (70/66
+  instructions); RANGE 2–8 101/97.
+- **MB-030** (non-volatile indexed reads; static: RANGE 2/4/8 compile to the same
+  structure, 101/97 instructions and one clause, RANGE 0 to 51/46 with fewer
+  reads). **Timing is erratic and wave-size dependent with the code fixed:**
+  full: RANGE 2–8 3.4–3.8× RANGE 0, wave64 0.96× wave32. Low: wave64 **12.06×**
+  wave32 at RANGE 2 (28.6 vs 2.37 ms), then wave64 0.60× / 0.52× wave32 at RANGE
+  4/8, where wave32 reaches the volatile MB-031 level (35–37 ms). **Two cells are
+  unresolved** under the frozen gates: full RANGE 0 (A/A [0.974, 1.010],
+  inconclusive) and low RANGE 8 wave32 (CV 2.39% > 2%, A/A [0.968, 1.063]). The
+  other cells are stable (CV ≤0.39%), so the swings are reproducible across ten
+  runs, but their cause is a memory-system effect of the address pattern per
+  wave (candidates: cache-set or channel conflicts of the repeated address
+  set), not the instruction stream. MB-030 answers its compile question
+  statically; its timing needs a dedicated address-pattern ladder before any
+  mechanism claim (not designed).
+
+Gates: identity, coverage (50/50), execution and clock PASS; MB-030 two cells
+unresolved (noise gates); interpretation exploratory.
