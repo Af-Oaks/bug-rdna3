@@ -5624,3 +5624,52 @@ median of per-run paired ratios with a 2,000-resample whole-run bootstrap (seed 
 
 Gates: identity, coverage (40/40), execution, clock (step and per cell) PASS;
 interpretation exploratory (single battery, no clocked twin).
+
+## Why the clock looked unheld — telemetry resolution, deep sleep and load-dependent clocks (2026-11-03)
+
+User question: why does the clock not hold? Answer from two diagnostic quiet batches
+(`qf01_diag_clock01`, `qf01_diag_clock02`: MB-030.full, MB-031.full, MB-049v.full,
+MB-049v.low; 40/40 valid each, integrity audits pass) and unprivileged sysfs probes:
+- **Mostly it was the telemetry, not the clock.** The battery read `gpu_metrics` at
+  20 Hz (`battery.json` `telemetry_interval_s` 0.05), so a 50–100 ms repetition had
+  1–2 readings, often taken in an idle gap between dispatches (gfxclk 0–35 MHz) or
+  carried in from before the window. Read at every refresh (~6.5 ms) or every 10 ms,
+  **every cell holds its clock**: late-window clock 2,231–2,294 MHz, 0 of 60
+  repetitions below the 2% floor in all 34 cells of each batch (the per-cell audit
+  flags 0). MB-030.full RANGE 0, the cell recorded above as "clock not held"
+  (median 2,141 MHz at 20 Hz), reads 2,279–2,287 MHz, and its timing now passes the
+  gates (CV 0.58–0.92%, A/A [0.993, 1.010]). **That verdict and the 4 below-floor
+  / 43 low-share flags of the 20 Hz audit are withdrawn as sampling artifacts**;
+  the qf01_b12 cell itself stays unresolved as recorded (no rescue), and the b01–b18
+  timings are unaffected (GPU timestamps do not depend on telemetry).
+- **What the clock really does under `max`:** the profile pins the top DPM level, and
+  the firmware still moves gfxclk inside it. (1) **Deep sleep** between dispatches:
+  1,679–1,711 idle episodes per batch at ~30 MHz with 8–9% activity, back to full
+  within one or two refreshes (a refresh caught mid-ramp reads ~1,800 MHz). Rows'
+  `effective_mhz` (whole-window integral) includes these ramps and reads 1,860–2,170
+  MHz in full-occupancy cells (activity 74–92%: gaps between dispatches); the late-
+  window `steady_mhz` is the held clock. (2) **A load-dependent reduction of up to
+  2.5%:** 2,276–2,294 MHz at light ALU load (≈80 W), 2,231–2,257 MHz at MB-049v LIVE
+  32/64 (100–123 W), hotspot 62 °C, far below the 228 W cap, with the same two
+  throttle-bit patterns at every clock band. Between slots of one ladder this can
+  differ by ~1% (MB-049v.low LIVE 32: wave32 2,233 vs novopd 2,253 MHz), small next to
+  the 1.33× effect but not next to effects of ≤2%; rows already carry
+  `cycles_steady_per_dispatch` for a clock-normalized reading.
+- **The `gpu_metrics` read is not free.** The driver fetches the table from the SMU on
+  demand and caches it ~5–6 ms (3 ms polls see a new table every other read, 10 ms
+  polls every read); each fetch costs ~0.5–0.8 ms of CPU while the kernel waits on the
+  SMU. `system_clock_counter` changes once per fetch; `firmware_timestamp`,
+  `gfx_activity_acc` and the energy accumulator are unset on this card.
+
+**Fix (user request: sample faster, keep only what changes):** `gputelemetry.Sampler`
+gains `on_change=True`: it compares the raw refresh counter before decoding and keeps
+a read only when the table was refreshed, recording the counter as a new last column
+(older records still parse). The battery now polls every 10 ms with `on_change` (6–11
+readings per repetition, ~5% of a core); full resolution (≤6 ms poll, ~10% of a core)
+gave identical dispatch times (diag01 vs diag02 median ratio 1.0003, 34 cells) and is
+kept for diagnostics. Both diagnostic batches are ~0.4% slower than the original
+batches for the same cells (median 1.0036–1.0039); since half the sampler cost gives
+the same times, this is attributed to drift between sessions, not to the sampler,
+without an interleaved test. Plans written before keep their 20 Hz setting.
+GPU_CLOCKS's sampling rule and the core CONTEXT were updated; CPU tests cover the
+counter dedup, the raw-counter offset and old-record parsing.

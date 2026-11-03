@@ -44,6 +44,7 @@ Analyses: `docs/findings/rdna3-behavior/INCREMENTS.md` (`qf01_bNN` sections).
 | b16 | MB-049v.low, MB-049v.full, MB-036u.low | 30/30 valid, integrity checked; novopd reproduces the whole wave64 gap at low occupancy (VOPD); MB-036u.low 1.97–2.49× |
 | b17 | MB-036u.full, MB-037u.fp16_full, MB-037u.fp16_low | 30/30 valid, integrity checked; chains hidden at full (1.03–1.04×), FP16 exposed at low (1.49–1.70×, short dispatch) |
 | b18 | MB-052.stride_full, MB-052.stride_low | 40/40 valid, integrity and per-cell clocks checked; odd lane spacing 0.45–0.83× power-of-two at full occupancy (alignment) |
+| diag | MB-030.full, MB-031.full, MB-049v.full, MB-049v.low (`qf01_diag_clock01` full-resolution, `qf01_diag_clock02` 10 ms telemetry) | 40/40 + 40/40 valid; every cell holds its clock once sampled per refresh; not part of the battery tally |
 
 ## Frozen b15 comparison
 
@@ -70,8 +71,10 @@ MB-030.full RANGE 0 (clock not held), MB-030.low RANGE 8 wave32 and MB-027.low S
 shows power-of-two lane alignment drives the full-occupancy stride costs. Open follow-ups:
 - separate which structure the aligned addresses conflict in (L0/L1 sets, L2 channels,
   DRAM banks), e.g. spacings that are odd multiples of 64/128/256 B;
-- per-cell clock: 43 full-occupancy cells read low in 26–48% of sampled repetitions
-  (`scripts/audit_qf01_cell_clocks.py`); check whether that is telemetry lag;
+- per-cell clock: resolved — the 20 Hz telemetry caused the low readings; the battery now
+  samples every 10 ms keeping refreshed tables only (`qf01_diag_clock01/02`: every cell held);
+- clock-normalized ratios (`cycles_steady_per_dispatch`) where effects are ≤2%: under `max`
+  the clock still drops up to 2.5% with ALU load;
 - a two-wave wave64 LDS control (needs `LOCAL_SIZE` != 64 in the runner) for MB-015;
 - a policy-changing store for MB-020 (qualifiers emit identical code);
 - the wave64 lane-mask cost that survives removal of all depctr waits (MB-023b);

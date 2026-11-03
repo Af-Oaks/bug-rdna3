@@ -82,7 +82,10 @@ User requirement 2026-11-02: while timed work runs, nothing else writes, parses 
 - Dirty pages are flushed before each step's settle, so writeback of earlier output never
   lands inside timed work. Output files are written only between timed regions.
 - Reports, summaries and CSVs are built only after the battery (or a unit's 10 runs), never
-  between steps. Sampling is as slow as its purpose allows (gpu_metrics 20 Hz, hwmon 10 Hz).
+  between steps. Sampling is as slow as its purpose allows (hwmon 10 Hz; gpu_metrics every 10 ms,
+  keeping only refreshed tables, so each 50-100 ms repetition gets 5-10 readings). Each
+  gpu_metrics read is an SMU table fetch costing ~0.5-0.8 ms CPU (driver cache ~5-6 ms);
+  faster polling buys resolution, not accuracy, and is for diagnostic batches.
 - New perturbation sources found in a run are fixed in the owner and named here.
   quiet_core01_max found two: the session registry was rewritten and validated after every
   runner dispatch (steps grew 0.2 s per run; `Session.deferred_saves()` now saves once per

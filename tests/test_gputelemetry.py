@@ -76,6 +76,32 @@ def test_sampler_child_records_through_the_file(tmp_path):
         g.Sampler(tmp_path / "t.csv", path=table).__enter__()
 
 
+def test_new_reading_is_keyed_on_the_refresh_counter():
+    a = g.Sample(**{**g.asdict(_s(0, 2000)), "system_clock_counter": 7})
+    assert g.is_new_reading(a, None)
+    assert not g.is_new_reading(a, 7)
+    assert g.is_new_reading(a, 6)
+    assert g.is_new_reading(_s(0, 2000), 0)          # no counter: never deduplicated
+
+
+def test_records_without_the_counter_column_still_parse(tmp_path):
+    rec = tmp_path / "old.csv"
+    rec.write_text("host_ns,gfxclk_mhz\n1,2268,2268,1218,99,0,70,50,60,0,0\n")
+    sampler = g.Sampler(rec, path=tmp_path / "unused")
+    assert sampler.samples[0].gfxclk_mhz == 2268 and sampler.samples[0].system_clock_counter == 0
+
+
+def test_on_change_keeps_one_row_per_table_refresh(tmp_path):
+    import time
+    table = tmp_path / "gpu_metrics"
+    table.write_bytes(_table(current_gfxclk=2268, system_clock_counter=100))
+    with g.Sampler(tmp_path / "t.csv", path=table, interval_s=0.001, on_change=True) as s:
+        time.sleep(0.08)                                    # ~80 polls of one refresh
+        table.write_bytes(_table(current_gfxclk=30, system_clock_counter=200))
+        time.sleep(0.08)
+    assert [(x.system_clock_counter, x.gfxclk_mhz) for x in s.samples] == [(100, 2268), (200, 30)]
+
+
 def test_session_ledger_sums_cycles_dram_and_energy_and_splits_busy_time():
     ms = 1_000_000
     samples = [_s(0, 2000, act=0), _s(500 * ms, 2000, act=100), _s(1500 * ms, 1000, act=100),

@@ -76,6 +76,10 @@ class Sample:
     hotspot_c: int
     throttle_status: int
     indep_throttle_status: int
+    # Driver stamp of the table fetch (boot-time ns). On this card (SMU 13, 2026-11-03)
+    # it changes once per table refresh, ~every 6.2 ms, while `firmware_timestamp` is
+    # unset; it is what identifies a new reading. 0 in records written before it existed.
+    system_clock_counter: int = 0
 
 
 def decode(raw: bytes) -> dict[str, int | None]:
@@ -101,9 +105,19 @@ def find_metrics(drm_root: Path = Path("/sys/class/drm")) -> Path:
     return found[0]
 
 
-def read_sample(path: Path) -> Sample:
-    host = time.monotonic_ns()
-    d = decode(path.read_bytes())
+# Byte offset of `system_clock_counter` in the v1.3 table (header + the fields before it).
+_COUNTER_OFFSET = struct.calcsize("<4x" + _V13_CODES[:_V13_FIELDS.index("system_clock_counter")])
+
+
+def raw_counter(raw: bytes) -> int:
+    """The refresh counter straight from the raw table, without decoding the rest (the
+    on_change poll's cheap test). Only meaningful for a table `decode` accepts."""
+    return struct.unpack_from("<Q", raw, _COUNTER_OFFSET)[0]
+
+
+def read_sample(path: Path, raw: bytes | None = None, host: int | None = None) -> Sample:
+    host = time.monotonic_ns() if host is None else host
+    d = decode(path.read_bytes() if raw is None else raw)
     return Sample(host_ns=host, gfxclk_mhz=d["current_gfxclk"] or 0,
                   gfxclk_avg_mhz=d["average_gfxclk_frequency"] or 0,
                   uclk_mhz=d["current_uclk"] or 0, gfx_activity=d["average_gfx_activity"] or 0,
@@ -111,7 +125,8 @@ def read_sample(path: Path) -> Sample:
                   power_w=d["average_socket_power"] or 0, edge_c=d["temperature_edge"] or 0,
                   hotspot_c=d["temperature_hotspot"] or 0,
                   throttle_status=d["throttle_status"] or 0,
-                  indep_throttle_status=d["indep_throttle_status"] or 0)
+                  indep_throttle_status=d["indep_throttle_status"] or 0,
+                  system_clock_counter=d["system_clock_counter"] or 0)
 
 
 class Sampler:
@@ -128,6 +143,15 @@ class Sampler:
     firmware refreshes the table itself only every ~5-7 ms, so consecutive reads
     often repeat a value.
 
+    `on_change=True` keeps a read only when the table was refreshed since the last kept
+    read (its `system_clock_counter` changed, tested on the raw bytes before decoding).
+    Measured 2026-11-03 on this card: the driver fetches the table from the SMU on demand
+    and caches it ~5-6 ms; each fetch costs ~0.5-0.8 ms of CPU while the kernel waits on
+    the SMU, and a cached re-read is cheap. So `interval_s` sets both resolution and cost:
+    below ~6 ms every refresh is kept once (~6.5 ms apart, ~10% of a core), at 10 ms
+    every read is a new refresh (~5% of a core). Dispatch times were the same at both
+    (qf01_diag_clock01 vs 02: median ratio 1.0003). A table without a counter is never deduplicated.
+
     `buffered=True` keeps every line after the first sample in the child's memory and
     writes the record once, on exit: no file write happens while the measured work
     runs (quiet-run battery rule, .rules/GPU_CLOCKS.md). `samples` is then complete
@@ -135,11 +159,12 @@ class Sampler:
     """
 
     def __init__(self, record: Path, path: Path | None = None, interval_s: float = 0.002,
-                 buffered: bool = False):
+                 buffered: bool = False, on_change: bool = False):
         self.path = path or find_metrics()
         self.record = Path(record)
         self.interval_s = interval_s
         self.buffered = buffered
+        self.on_change = on_change
         self._samples: list[Sample] = []
         self._offset = 0
         self._child: subprocess.Popen | None = None
@@ -170,7 +195,7 @@ class Sampler:
             [sys.executable, "-I", "-c",
              f"import sys; sys.path.insert(0, {str(src)!r}); from core import gputelemetry; "
              f"gputelemetry.record({str(self.path)!r}, {str(self.record)!r}, {self.interval_s!r}, "
-             f"{self.buffered!r})"])
+             f"{self.buffered!r}, {self.on_change!r})"])
         deadline = time.monotonic() + 5
         while not self.samples and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -189,21 +214,40 @@ class Sampler:
         _ = self.samples
 
 
-def record(path: str, out: str, interval_s: float, buffered: bool = False) -> None:
-    """Child-process loop: one CSV line per read until SIGTERM. Buffered: the header and
-    first sample are written at once (the parent's start handshake), the rest on exit."""
+def is_new_reading(sample: Sample, last_counter: int | None) -> bool:
+    """Whether a read is a new table refresh: always, unless both it and the last kept
+    read carry a counter and the counter is unchanged."""
+    return not (sample.system_clock_counter and last_counter == sample.system_clock_counter)
+
+
+def record(path: str, out: str, interval_s: float, buffered: bool = False,
+           on_change: bool = False) -> None:
+    """Child-process loop: one CSV line per read (per new table refresh with `on_change`)
+    until SIGTERM. Buffered: the header and first sample are written at once (the parent's
+    start handshake), the rest on exit."""
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     fields = [f.name for f in dataclasses.fields(Sample)]
     errors = 0
     held: list[str] = []
+    last_counter: int | None = None
     with open(out, "w", buffering=1, encoding="utf-8") as f:
         f.write(",".join(fields) + "\n")
         first = True
         try:
             while not stop:
                 try:
-                    s = read_sample(Path(path))
+                    host = time.monotonic_ns()
+                    raw = Path(path).read_bytes()
+                    if on_change and last_counter and len(raw) >= _V13.size \
+                            and raw_counter(raw) == last_counter:
+                        time.sleep(interval_s)                 # unchanged table: no decode
+                        continue
+                    s = read_sample(Path(path), raw, host)
+                    if on_change and not is_new_reading(s, last_counter):
+                        time.sleep(interval_s)
+                        continue
+                    last_counter = s.system_clock_counter
                     line = ",".join(str(getattr(s, k)) for k in fields) + "\n"
                 except (OSError, TelemetryError) as exc:     # recorded, never silent
                     errors += 1

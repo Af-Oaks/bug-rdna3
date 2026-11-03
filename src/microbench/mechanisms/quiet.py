@@ -325,7 +325,8 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     t0 = time.monotonic()
     with run.exploratory_timing(), gputelemetry.Sampler(rehearsal / "telemetry.csv",
                                                         interval_s=float(bat["telemetry_interval_s"]),
-                                                        buffered=True) as sampler:
+                                                        buffered=True,
+                                                        on_change=bool(bat.get("telemetry_on_change", False))) as sampler:
         rows = _measure(session, f"{tag}_rh", lad, case, planned, spvs, 0, float(bat["step_budget_s"]), sampler)
     rows = _attach_telemetry(rows, sampler.samples)
     planned["rehearsal_s"] = round(time.monotonic() - t0, 2)
@@ -452,7 +453,8 @@ def _step(session: Session, label: str, unit_id: str) -> dict:
     measured: dict[str, tuple[list[dict], float]] = {}
     with run.exploratory_timing(), gputelemetry.Sampler(run_dir / f"step{block:02d}.gpu_metrics.csv",
                                                         interval_s=float(data["battery"]["telemetry_interval_s"]),
-                                                        buffered=True) as sampler:
+                                                        buffered=True,
+                                                        on_change=bool(data["battery"].get("telemetry_on_change", False))) as sampler:
         for unit, lad, case, spvs in order:
             u0 = time.monotonic()
             prefix = f"q{label}_{unit['id']}_{env['TCC_QUIET_RUN']}_s{block}"
@@ -495,7 +497,8 @@ def load(session: Session, seconds: float) -> dict:
     windows: list[tuple[int, int]] = []
     record = Path(env["TCC_QUIET_RUN_DIR"] or root("load")) / "load.telemetry.csv"
     with run.exploratory_timing(), gputelemetry.Sampler(record, interval_s=float(battery()["telemetry_interval_s"]),
-                                                        buffered=True) as sampler:
+                                                        buffered=True,
+                                                        on_change=bool(battery().get("telemetry_on_change", False))) as sampler:
         first = run.dispatch(session, base, f"{tag}_0", spv, int(case["count"]), int(case["iterations"]), mode="time",
                              warmup=1, repetitions=1, batch=1, required_subgroup=rss, **_kwargs(lad, value))
         batch = max(1, min(4096, round(1.5e9 / max(1.0, float(first["reps_ns"][0])))))

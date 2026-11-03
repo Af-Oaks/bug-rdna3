@@ -15,10 +15,11 @@
   "target_rep_ns": 100000000,
   "max_dispatch_ns": 500000000,
   "min_load_s": 2.0,
-  "min_load_note": "Clock verification uses in-window evidence: gpu_metrics current clocks read at 20 Hz inside the timed windows; gpu_quiet_run needs >= 20 such samples (1 s of windows). Repetitions are raised per unit until the timed work is >= 2 s per step at the reference clock (2x margin), at least 3. Revised 2026-11-02 after quiet_battery02 (was 4 s / 5 for 100 ms hwmon samples): every timed second must buy a statistic (.rules/GPU_CLOCKS.md).",
+  "min_load_note": "Clock verification uses in-window evidence: gpu_metrics current clocks read every 10 ms inside the timed windows (20 Hz before 2026-11-03); gpu_quiet_run needs >= 20 such samples (1 s of windows). Repetitions are raised per unit until the timed work is >= 2 s per step at the reference clock (2x margin), at least 3. Revised 2026-11-02 after quiet_battery02 (was 4 s / 5 for 100 ms hwmon samples): every timed second must buy a statistic (.rules/GPU_CLOCKS.md).",
   "step_budget_s": 36.0,
   "step_budget_note": "Two steps x (36 s + 3 s settle/idle) = 78 s <= 84 s, the 30% margin under the 120 s quiet-run limit. A unit whose rehearsal exceeds it is refused, not truncated.",
-  "telemetry_interval_s": 0.05,
+  "telemetry_interval_s": 0.01,
+  "telemetry_on_change": true,
   "margin": [
     0.98,
     1.02
@@ -30,5 +31,5 @@
     "MB-039": "Same reason as MB-036; its CLOCK=6 twin passed the untimed bracket audit (mb039qualify01)."
   },
   "excluded_note": "Ladders blocked for substantive reasons (MB-015b unsynchronized, MB-034/038 failed work gates, MB-040..047 unqualified contrasts, MB-039 baselines) stay out.",
-  "telemetry_note": "gpu_metrics is read at 20 Hz into the sampler child's memory and written once after the step (no file writes during timed work). Clock verification itself is gpu_quiet_run's 100 ms hwmon telemetry."
+  "telemetry_note": "gpu_metrics is read every 10 ms (each read a new SMU table fetch: the driver caches it ~5-6 ms; ~0.5-0.8 ms CPU per fetch, ~5% of a core) and a read is kept only when its system_clock_counter changed, into the sampler child's memory and written once after the step (no file writes during timed work). Revised 2026-11-03 (user request): the earlier 20 Hz reads gave 1-2 readings per repetition and could make a single idle-gap read (gfxclk 0-35 MHz) a repetition's whole clock; qf01_diag_clock01 at full resolution (~6.5 ms) and qf01_diag_clock02 at 10 ms found every cell held with identical dispatch times (median ratio 1.0003), so 10 ms, half the CPU, is used: 6-11 readings per repetition. Plans written before keep their own interval and no on_change. Clock verification itself is gpu_quiet_run's 100 ms hwmon telemetry."
 }

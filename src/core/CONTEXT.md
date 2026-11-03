@@ -216,7 +216,10 @@ timing could start before the root grant exists. `Sampler` reads amdgpu's
 `gpu_metrics` (v1.3, SMU 13) in a background thread, about 400 reads/s here.
 `Sampler(..., buffered=True)` (2026-11-02) keeps all but the first sample in the child's
 memory and writes the record on exit, so no file write happens during timed work; samples
-are complete only after the `with` block. `window(samples, start, end)` summarizes one CLOCK_MONOTONIC window: mean, min and
+are complete only after the `with` block. `Sampler(..., on_change=True)` (2026-11-03) keeps
+a read only when the table's `system_clock_counter` changed (checked on the raw bytes before
+decoding); records now carry that counter as a last column, and older records still parse.
+`window(samples, start, end)` summarizes one CLOCK_MONOTONIC window: mean, min and
 max clock and its coefficient of variation, the clock-time integral (`cycles_est`),
 graphics and memory-controller activity, power, hotspot and the raw throttle bits.
 
@@ -232,6 +235,15 @@ Known problems:
    timed batch) give a meaningful clock.
 4. **`cycles_est` is an estimate.** It is exact only if the sampled clock is the
    clock the shader saw for the whole interval between reads.
+5. **Each read is an SMU fetch (measured 2026-11-03).** The driver caches the table
+   ~5-6 ms; a read after that fetches a new one and costs ~0.5-0.8 ms of CPU while the
+   kernel waits on the SMU, so resolution and cost are one dial: ~6.5 ms resolution is
+   ~10% of a core, 10 ms ~5%. `firmware_timestamp`, `gfx_activity_acc` and the energy
+   accumulator are unset on this card.
+6. **`max` pins the DPM level, not the clock.** Under it the firmware still drops gfxclk
+   to ~30 MHz between dispatches (deep sleep, back up within one or two refreshes) and
+   lowers it 1-2.5% under heavy ALU load as package power rises (80 -> 100-123 W at 62 C),
+   with the same throttle bits as at full clock.
 
 ## gpuenv.py — is this machine fit to time on? (added 2026-09-09)
 
