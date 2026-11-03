@@ -5,6 +5,8 @@ A backward branch is a loop and a forward one is not; `s_cbranch_execz` is
 divergence handling; a VMEM load's distance runs to the first wait on vmcnt; every
 count column exists in every row; densities are per the shader's own length.
 """
+import pytest
+
 from analysis import isa_structure as s
 
 DUMP = """Pixel Shader
@@ -58,3 +60,17 @@ def test_loop_pointer_loads_counts_only_descriptor_loads_inside_a_loop() -> None
             "\ts_endpgm"]
     f = isa_structure.features(body)
     assert f["loop_pointer_loads"] == 1 and f["smem_loads"] == 4 and f["backward_branches"] == 1
+
+
+def test_repeated_instructions_affect_counts_density_and_load_distance():
+    body = ["BB0:", "\tbuffer_load_b32 v0, v1, s[0:3], 0", "\tv_add_f32 v2, v2, v3",
+            "\t(then repeated 2 times)", "\ts_waitcnt vmcnt(0)", "\ts_endpgm"]
+    f = s.features(body)
+    assert f["instructions"] == 6
+    assert f["cls_valu_f32"] == 3
+    assert f["load_use_distance_mean"] == 4
+    for malformed in (["\t(then repeated 1 times)"], ["BB0:", "\t(then repeated 1 times)"],
+                      ["\tv_add_f32 v0, v0, v1", "\t(then repeated 4097 times)"],
+                      ["\tv_add_f32 v0, v0, v1", "\t(then repeated bad times)"]):
+        with pytest.raises(s.IsaStructureError, match="invalid repeated"):
+            s.features(malformed)

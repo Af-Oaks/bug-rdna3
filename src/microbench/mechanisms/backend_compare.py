@@ -137,7 +137,8 @@ def compare(session: Session, ladder: str, label: str, profiles: list[str], valu
             if _backend(v["data"]) != backend:
                 raise run.MechanismsError(f"{profile} value {value}: backend changed")
             signature = explore.signature_count(c["assembly"], lad["signature"])
-            work_loop = explore.work_loop_audit(c["assembly"], lad["work_loop_gate"]) if "work_loop_gate" in lad else None
+            work_loop = (explore.work_loop_audit(c["assembly"], explore.work_loop_gate_for_value(ladder, lad, value))
+                         if "work_loop_gate" in lad else None)
             row = {"slot": profiles[index], "value": value, "backend_representation": backend,
                    "code_identity_scope": "reported_assembly_not_verified_uploaded_binary",
                    "identity": c["identity"], "code_sha256": c["code"],

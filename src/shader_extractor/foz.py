@@ -525,10 +525,8 @@ def replay_stats(
     stderr_log = session.subdir("logs") / f"{step.replace('/', '_').replace(' ', '_')}.stderr.log"
     failure_count = 0
     if stderr_log.is_file():
-        failure_count = sum(
-            1 for line in stderr_log.read_text(encoding="utf-8", errors="replace").splitlines()
-            if "fail" in line.lower() or "timeout" in line.lower()
-        )
+        with stderr_log.open(encoding="utf-8", errors="replace") as stream:
+            failure_count = sum(1 for line in stream if "fail" in line.lower() or "timeout" in line.lower())
 
     num_rows = 0
     if out_path.exists():

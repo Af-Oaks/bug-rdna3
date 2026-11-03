@@ -4675,3 +4675,607 @@ unit-runs valid on the first attempt**, 7m33s (plan estimate 9m10s). CV 0.03–1
   ladder); **LIVE 128 (VGPR spill to scratch) is 14.8–15.2×**. Wave size within ±4%.
 - **MB-039u.low**: serial 1.89–1.90× independent (MB-039.low: 1.17×): the loop-amortized
   design measures the chain. Wave-size neutral.
+
+## qf01_b03 — interrupted quiet battery (2026-11-03)
+
+The requested five units were MB-048b.full, MB-048b.low, MB-048c.low, MB-049.low
+and MB-039u.full. The plan and recorded source identities are in
+`data/microbench/mechanisms/quiet/qf01_b03/plan.json`; the report has **0/10 valid
+runs for each unit and no result rows**. All three attempted pack runs aborted with
+`QuietError: console was switched during the run` (run IDs
+`20261103-003037-p01_r01`, `20261103-003100-p01_r01`, and
+`20261103-003123-p01_r01`). The first reports clock `ok` but `vt_ok: false` and
+restoration to `auto` without errors; a clock readback cannot repair lost isolation.
+
+Gate 1 identity/input: recorded in the plan and run artifacts. Gate 2 effect/null:
+NOT RUN for inference; gate 3 coverage: FAIL (0/10 per unit); gate 4 correct
+execution/timing: FAIL (console isolation); gate 5 interpretation/replication:
+NOT RUN. No ratio or mechanistic conclusion is supported by this attempt. Rehearsal
+values are planning data, not replacements for valid quiet measurements. A fresh,
+separately labelled retry is needed, retaining this failed record.
+
+**Retry `qf01_b03_retry01`:** preflight refused three times because
+`gnome-text-edit` held a GPU device; no new quiet run was created and its report
+has 0/10 per unit. The orchestrator misleadingly printed the original console-switch
+reason because pack labels are reused and it selected an older `result.json`.
+`scripts/run_quiet_battery.py` now snapshots existing result paths before each
+invocation and reads a result and step error only from a newly created artifact;
+the same correction applies to calibration. A CPU regression test covers refusal
+with a prior result and a subsequent new result. No tolerance or client list was
+relaxed. Close the client and retry only after the preflight can pass.
+
+## qf01 middle-title density audit (2026-11-03)
+
+**Correction to the MB-048/048b/049 design record above:** an intermediate uplift
+label does not establish an intermediate scalar-load density, and the ladder's
+LOADS values have not been calibrated to a corpus per-instruction density. The
+original claim that both middle titles sit between the extremes on these features,
+and that intermediate ladder values cover their range, is not established.
+
+Reproduce with `./build/venv/bin/python scripts/audit_qf01_middle.py`. The script
+reads the UD-014 `*.n1000.csv` samples, prints each input's SHA-256, filters
+`stage == compute` and takes the median of `smem_loads_p100` across sampled
+executables (equal weight per executable, not sum/sum). Results, loads per 100
+final instructions: Cyberpunk 2.207 (n=101), Control 3.718 (n=270), Metro EE
+1.038 (n=2), Elden Ring 4.390 (n=23), SOTTR 5.882 (n=14), Guardians 4.048
+(n=90). The sample and parser limitations in UD-014 apply; two Metro compute
+executables cannot characterize the title. These observations describe selected
+samples, not dynamic traffic or a cause of uplift.
+
+Gate 1 identity/input: PASS for the named local CSVs and their printed hashes;
+gate 2 effect/null: N/A for descriptive medians; gate 3 coverage: limited to
+sampled compute executables, with Metro particularly sparse; gate 4 execution:
+N/A for static data; gate 5 interpretation: no title-level causal inference.
+Next: use Control as a candidate for an explicitly calibrated middle-density
+fixture, and audit its emitted instruction denominator and useful work before
+calling it representative. Keep Metro's sparse result as a separate case, not an
+assumed midpoint.
+
+## MB-050 — corpus-density calibration candidate (2026-11-03)
+
+**OPEN; timing blocked.** A separate `kernel_scalar_density_long.comp` extends
+MB-048's pass from eight to 32 vec2 additions, with 1/2/4/8 pass-varying uniform
+probe loads. Full and low cases, stock wave64 and stock-wave32, use the same
+closed-form output and 32-add work budget. The probe is zero, so correct output
+alone cannot establish that each intended load reaches the sum. This is an
+exploratory density fixture, not a game shader.
+
+Frozen ladder/source and runner identity are in session
+`20261103-075316_microbench_qf01-mb050-static` and
+`data/microbench/mechanisms/static/mb050_static01/summary.json`. Command:
+`./build/venv/bin/tcc microbench mechanisms --session 20261103-075316_microbench_qf01-mb050-static --mode static --ladder MB-050 --label mb050_static01`.
+It recorded 8/8 broad signatures and 16/16 exact-output case/profile/value
+checks; its generic corrupt-output, zero-work and partial-write controls ran.
+`./build/venv/bin/python scripts/audit_mb050.py` hashes the eight recorded
+listings, expands repeat markers for the loop gate, and checks each has exactly
+64 useful scalar additions plus 2 per probe load, and the requested 1/2/4/8
+`s_buffer_load_b64` instructions in BB4. All 8/8 checks pass; this offline gate
+is not yet enforced by the timing owner.
+
+The UD-014 parser's **whole-listing** numerator includes descriptor loads as well
+as probe loads, and its unexpanded representation counts respectively 4/112,
+5/122, 7/141, 11/177 SMEM loads/instructions in wave64 and 4/63, 5/73, 7/90,
+11/122 in wave32. Repeated-instruction markers compress these listings: expanding
+them gives denominators 113/122/142/178 and 80/88/106/138 respectively. Thus the
+wave64 1-load candidate is near Control's sampled 3.718 per 100 (3.54 expanded),
+but the parser representation mismatch and other instructions prevent a precise
+corpus match. Wave32 differs; no common best/middle/worst calibration is proven.
+
+Gate 1 identity/input: recorded; gate 2 effect/null: static comparisons only, no
+timed null; gate 3 coverage: 8/8 emitted listings and 16/16 output cases for this
+fixture; gate 4 execution/timing: untimed outputs and generic controls pass, but
+load-specific negative controls and timing isolation are open; gate 5: a density
+candidate, not a performance or game claim. Next: make the emitted work/load
+gate enforceable per value, add an address/value-sensitive load fault, and resolve
+the corpus parser's repeat handling before timing or title calibration.
+
+**Per-value gate follow-up:** `explore.work_loop_gate_for_value` now resolves an
+explicit complete count map for every ladder value; both static/quiet planning and
+backend comparison use the selected value, and incomplete or ambiguous maps fail
+closed. A fresh static audit, session `20261103-075544_microbench_qf01-mb050-gated`,
+label `mb050_gated01`, passed the enforced load/add counts for all 8/8 listings
+and the exact-output checks for 16/16 cases. Tests exercise a mismatched value,
+missing and extra map entries, and selection through `_static`. This removes the
+gate-enforcement gap only; the zero-probe fault control, representation matching,
+and timing block remain open.
+
+**Address-observable control:** session `20261103-075803_microbench_mb050-fault`,
+command `./build/venv/bin/tcc microbench mechanisms --session 20261103-075803_microbench_mb050-fault --mode scalar-density-fault --label mb050_fault01 --profiles stock@64,stock-wave32@32`.
+The separate checked shader uses the same pass/index formula and 32-add work,
+but compares an address-unique `index` probe against its expected word pair and
+adds a mismatch flag to output. Across LOADS 1/2/4/8, both wave sizes passed all
+8/8 normal cases; each of the 15 individual load sites was separately shifted
+to `index ^ 1`, and 30/30 fault cases produced an independently verified output
+mismatch for all 64 invocations. Compile/validate identity and code checks pass;
+artifacts are under `data/microbench/mechanisms/scalar_density_fault/mb050_fault01/`.
+This checks that the **instrumented control** detects each wrong address. It adds
+comparisons and changes the probe type and emitted code, so it does not prove
+dataflow or address sensitivity of the original zero-probe timing kernel. That
+kernel's load observability and corpus calibration remain open; timing stays blocked.
+
+**Unchanged-shader impulse control:** session `20261103-080114_microbench_mb050-impulse`,
+command `./build/venv/bin/tcc microbench mechanisms --session 20261103-080114_microbench_mb050-impulse --mode scalar-density-impulse --label mb050_impulse01 --profiles stock@64,stock-wave32@32`.
+The same MB-050 SPIR-V and reported assembly used in the normal zero-probe case
+were run with an untimed host-initialized probe containing one `(1.0, 1.0)` at a
+selected element and zero elsewhere. Each of the 1/2/4/8 load sites in each of
+two passes has a unique address under the 64-iteration control. Across both wave
+sizes, 8/8 zero-probe cases passed; all 60/60 individual impulses changed both
+output components by exactly one in all 64 invocations. The C++ and Python
+zero-probe oracles rejected all impulses; a separate exact increment check also
+passed. The enforced work gate, SPIR-V hash, reported code digest, profile,
+device and compiler identity matched within each baseline/impulse comparison.
+`data/microbench/mechanisms/scalar_density_impulse/mb050_impulse01/summary.json`
+retains the cases and artifact hashes. The nonzero probe uses host-visible
+device-local memory, so this proves the sampled short-run dataflow, not identical
+memory placement or performance in a quiet run. The runner permits `impulse:N`
+only in untimed compile/validate modes and checks the element bound. Corpus
+representation matching remains unresolved, so MB-050's timing block stays set.
+
+**Repeat-parser correction and Control extraction attempt:** the original
+`analysis.isa_structure.features` ignored RADV `(then repeated N times)` markers.
+The retained MB-050 wave32 LOADS=1 listing demonstrates a 63-to-80 instruction
+denominator change on expansion; this is a parser representation issue, not a
+change in executed work. The parser now expands markers, fails closed for malformed
+or excessive repeats, and has a CPU regression covering instruction classes and
+load-to-wait distance. `scripts/audit_mb050.py` still reproduces both the old and
+new counts. The historical UD-014 `n1000` tables are unchanged and their original
+assembly dumps were deleted: whether their source dumps contained repeat markers
+and the resulting bias remain unknown. The separate `isa_mix` parsing paths also
+need review before using repeat-compressed inputs.
+
+To inspect the source format without modifying a corpus, five Control compute
+pipelines were requested using `tcc isa extract --session
+20261103-080429_control_qf01-density-asm-pilot --driver stock --hash
+0016ca8b0b7bc04a --hash 0043dbedb8bce133 --hash 01eeb046c0f5b5bd --hash
+02bd038bd40846f8 --hash 033fd5409b2887af`. The first `fossilize-disasm` process
+exited -11 before producing a file; the remaining four were not attempted. The
+failed command and effective profile are in the session. Current Control corpus
+SHA-256 is `aed534724beb12680f78f69d3f858b431ae23d641435cfce7f5378564727c17f`;
+the 20261009 stats table used to choose the five has SHA-256
+`d775e7d317f305b2b1938b82f60257e32401a5002cb323621376e7921997506c`.
+No corpus repeat-rate or corrected title median follows from this failed pilot.
+Next: use a recorded single-thread RADV assembly replay of a frozen, hashed sample
+and recompute both historical and repeat-aware metrics before mapping MB-050 values.
+
+**Recorded repeat-aware replay:** `tcc isa repeat-audit` now freezes the sampled
+pipeline hashes, source/whitelist hashes, stock profile and replayer identity; it
+replays one thread under the device lease, retains the assembly log, and produces
+legacy and repeat-expanded tables from the same dump. The audit refuses to parse
+logs over 128 MiB; failure-line scanning in the replay owner now streams the log.
+All runs were untimed, seed 0, 1,000 requested sample entries (or all when fewer).
+
+| Title/session | Selected pipelines | Stats rows / parsed shader rows | Compute rows | Compute rows with changed instruction count | Old → repeat-aware compute SMEM median per 100 |
+|---|---:|---:|---:|---:|---:|
+| Control `20261103-080756_control_qf01-repeat-full` | 772 | 1,275 / 1,275 | 270 | 41 | 3.718 → 3.718 |
+| Cyberpunk `20261103-080902_cyberpunk2077_qf01-repeat-archive` | 1,000 | 2,138 / 1,960 | 101 | 16 | 2.207 → 2.207 |
+| Elden Ring `20261103-081021_eldenring_qf01-repeat-full` | 1,000 | 2,037 / 1,949 | 23 | 0 | 4.390 → 4.390 |
+
+The frozen input JSON, selected IDs, CSVs, logs and hashes are retained under
+each session's `isa/<label>/` and `logs/`. The old vs new columns are paired by
+the same output order, not a shader-identity join. For each title the multiset
+of `(instructions, smem_loads)` across the replay's legacy compute rows matches
+the corresponding historical `n1000` table (270/270, 101/101 and 23/23). This
+supports reproducing that pair of metrics, not per-pipeline identity or unbiased
+corpus coverage. Reproduce the multiset comparison and print all CSV hashes with
+`./build/venv/bin/python scripts/audit_qf01_repeat_compare.py`. Stats rows exceed parsed rows for the latter two titles; these
+are distinct boundaries, and the missing representation is not assumed random.
+The replay log contains 83/518/645 repeat markers and 54/387/159 changed shader
+instruction counts, respectively; unchanged medians do not mean no rows changed.
+
+Cyberpunk's current corpus refused the frozen selection because one pipeline was
+absent; its preserved `data/archive/corpus-before-2026-10-24/cyberpunk2077/corpus.foz`
+(SHA-256 `8de2f241a95ce138563a3629058f8a954beba7ed74ee866e0cc19b3ccc7ed552`)
+contained the selected sample. No current corpus was modified. Control and Elden
+Ring used their current corpora, with hashes recorded in the input manifests.
+
+MB-050's wave64 1/2/4/8-load whole-listing repeat-aware densities are approximately
+3.54/4.10/4.93/6.18 per 100 (including descriptor loads); its 1-load point is
+near the Control sample median and its 2-load point is near Elden Ring, but none
+reaches Cyberpunk's 2.207. These are static whole-program densities with changed
+instruction mixes, not matched game workloads or dynamic rates. Wave32 has a
+different denominator. Next: add and qualify a longer-work, lower-density fixture
+before assigning a best-title candidate; keep MB-050 timing blocked until the
+intended comparisons and controls are frozen.
+
+## MB-051 — lower scalar-density candidate and b15 freeze (2026-11-03)
+
+Separate source `kernel_scalar_density_xlong.comp` SHA-256
+`d9908e944ed4fedd89101ad08ebccb26be2a7f18c62032f7783175cca6e7696a` retains
+the MB-050 probe pattern but does 64 vec2 additions per loop pass. LOADS=1/2/4/8,
+stock/stock-wave32 and full/low cases use the same closed-form output. Static
+command: `./build/venv/bin/tcc microbench mechanisms --session
+20261103-081327_microbench_qf01-mb051-static --mode static --ladder MB-051 --label
+mb051_static01`. It passed all 8/8 enforced per-value work gates (128 useful
+scalar adds plus two adds per probe load and the selected number of scalar loads)
+and 16/16 normal output cases; generic runner negative controls were checked.
+Static summary SHA-256 `309f4b42bdd44b58ec0cc86e67a9f0d6885b3c2c4f3bcc4df46c094d2d6329ba`.
+
+`./build/venv/bin/python scripts/audit_mb051.py` reproduces listing hashes, gate
+counts and repeat-aware whole-listing densities. Wave64 at LOADS 1/2/4/8 has
+4/197, 5/207, 7/225 and 11/261 scalar loads/instructions (2.030/2.415/3.111/4.215
+per 100); wave32 has 4/128, 5/136, 7/154 and 11/186 (3.125/3.676/4.545/5.914).
+The first two wave64 values bracket Cyberpunk's sampled 2.207; this is a static
+whole-listing analogy, not a matched shader or dynamic rate. Descriptor loads are
+included in numerator; the compiler/wave and changed instruction mix matter.
+
+The unchanged-shader impulse command `./build/venv/bin/tcc microbench mechanisms
+--session 20261103-081410_microbench_qf01-mb051-impulse --mode
+scalar-density-impulse --ladder MB-051 --label mb051_impulse01 --profiles
+stock@64,stock-wave32@32` passed 8/8 zero-probe cases and 60/60 single-address
+impulses across both 64-add passes and wave sizes, with all 64 invocations showing
+the exact expected increments and matching compiled identities within each
+comparison. Summary SHA-256
+`6c90138bdf009d7d412ff80fe05f845eec660958d1e75122e2460f12f2eef883`.
+The injected probe uses host-visible device-local memory and a short 128-iteration
+test; it does not establish performance or all runtime addresses.
+
+Gate 1 identity: recorded in sessions and hashes above. Gate 2 effect/null: no
+timed null yet. Gate 3 coverage: 8/8 listings, 16/16 output cases and 60/60
+impulses, limited to named profiles and test geometries. Gate 4: untimed output
+and impulse checks pass; quiet isolation and clocks not run. Gate 5: no timing
+inference. The `qf01_b15` plan freezes both MB-050 and MB-051 full/low, 10 runs,
+actual wave checks and within-ladder contrasts. These cases are eligible for that
+exploratory battery after b14; clocked twins and confirmatory timing remain open.
+
+## qf01_b01/b02 correction — per-value A/A noise floors (2026-11-03)
+
+The original quiet report pooled A/A ratios from every ladder value as if they
+were independent samples. Values in one run share that run; the pooled sample
+size (for example 50 for five values in ten runs) overstated independent evidence
+and supplied the same noise floor to every value. `quiet.report` now forms one
+reference step-1/step-0 ratio per independent run **for each value**, then uses
+the same 2,000-resample, seed-42 whole-run bootstrap and frozen [0.98, 1.02]
+margin. Other time and paired-contrast estimators are unchanged. A CPU regression
+uses deliberately different value-level A/A ratios and checks ten runs per value.
+
+Reanalysis command: `./build/venv/bin/python scripts/audit_qf01_aa.py` (the
+existing `report_aa_fix02` directories must not be overwritten). It records
+hashes of plan, original and revised summaries, report code, audit code and every
+available input result/step JSON. The original reports remain intact; revised
+reports, the hashed audit script used for the reanalysis and the full value-level comparison are in each label's
+`report_aa_fix02/`. b01: 41 report rows, 19 value-level A/A checks, **0 changed
+reading labels**; per-value A/A medians 0.9980–1.0013, interval half-widths
+0.00015–0.00649, all 19 intervals inside the frozen equivalence margin. b02: 38
+rows, 19 value-level checks, **1 changed reading label**; medians 0.9971–1.0013,
+half-widths 0.00041–0.02424. MB-048.full LOADS=4 and MB-049.full LIVE=32 have
+A/A intervals not entirely within the margin.
+
+Specifically, b02 MB-049.full LIVE=32 stock wave64 versus stock-wave32 remains a
+median time ratio 0.9894 (95% interval [0.9800, 0.9936], 10 runs), but its own
+A/A interval is [0.9778, 1.0263] (10 runs), not the former pooled 50-value
+interval [0.9996, 1.0009]. Its reading is **within noise**, replacing the earlier
+"faster than reference" label. This does not erase the other reported ratios,
+but the earlier batch-wide A/A summaries in the b01/b02 entries are superseded
+by these per-value floors. Clocked-twin and confirmatory limitations are unchanged.
+The `report_aa_fix02/quiet_source.py` and `analyze_source.py` copies retain the
+exact report and bootstrap source versions named by `audit.json`; their hashes
+were checked against that manifest after the later plan-coverage changes.
+
+## qf01 runner plan-coverage correction (2026-11-03)
+
+The orchestrator previously dropped plan-refused units from its completion
+denominator and could return success for the accepted remainder. `quiet.report`
+also omitted those units. Both now retain explicit `refused` entries with zero
+valid runs; an all-refused or partially refused batch returns exit 3, and the
+denominator includes every planned unit. A resumed explicit unit list must match
+the full frozen plan, including refused units; the requested profile and run
+budget must also match. New plans record the requested profile and run budget,
+including an accurate `both6` claim label. A dry run rejects unknown/duplicate
+units rather than silently omitting them. CPU tests cover partial and total refusal,
+resume mismatches, and plan metadata; no timing was run for this correction.
+
+`./build/venv/bin/python scripts/audit_qf01_plans.py` hashes and checks the four
+recorded b01/b02/b03/retry01 plans: each contains five `ok` units and the
+`max,max` rotation, with no plan refusals. This defect therefore did not hide a
+refused unit in those plans; b03 remains incomplete for the previously recorded
+console-switch and preflight reasons. Their raw reports are unchanged.
+
+The earlier b03 retry plan's source identity no longer matches the current ladder,
+runner and `quiet.py` hashes. Once preflight is clear, use a fresh label such as
+`qf01_b03_retry02`; do not overwrite or resume the stale `retry01` plan.
+
+## qf01_b01/b02 — retained-run integrity audit (2026-11-03)
+
+`./build/venv/bin/python scripts/audit_qf01_integrity.py --manifest
+data/verification/qf01_b01_b02_integrity01.json` independently read 232 unique
+input files. For all ten planned units it found 10/10 valid runs, no invalid runs,
+both `max` steps with clock `ok` and exit 0, matching run/step/plan identities,
+and the complete expected value/slot/repetition matrix with matching batch size,
+reported code digest, subgroup and finite positive duration. The input-hash map's
+SHA-256 is `ba97b64235242732c13c916f63a56eb26a69d90e211e13b612eb6406aaf69eb8`;
+the manifest and a hash-matched source copy are retained in `data/verification/`.
+These checks do not establish the clocked-twin or causal interpretation gates.
+
+The previous `quiet.collect` trusted `valid: true` and step-file count without
+independently checking the frozen identities or repetition matrix. It now rejects
+and lists a run if quiet-step status, profile, clock, plan, run/unit/block identity,
+row coverage, code, subgroup, batch or duration is inconsistent. Malformed JSON or
+row types also fail closed. Tests inject mismatched clocks, plans, block indices,
+missing/duplicate rows, code, subgroup, NaN and malformed row/step types. This
+protects future batches from producing plausible numbers out of inconsistent data.
+
+`./build/venv/bin/python scripts/audit_qf01_collector.py` checked the frozen input
+hash manifest, reran the stricter collector, and produced `report_integrity03/`
+for each batch: **5/5 units and all 41 b01 / 38 b02 rows exactly match the
+per-value A/A-corrected `report_aa_fix02` JSON**. Original reports were not
+modified. A first `report_integrity01` b01 attempt falsely flagged a comparison
+because Python tuples were compared directly to JSON lists; its persisted JSON
+matched. The audit now compares normalized JSON and reran under fresh labels;
+the retained `report_integrity02/` and `report_integrity03/` contain hashes and
+source copies. The current b03 retry must still use a fresh plan because the
+collector source changed after `retry01`.
+
+## qf01 preflight before rehearsal (2026-11-03)
+
+The earlier `qf01_b03_retry01` planned and rehearsed five units before the
+root-visible quiet preflight rejected `gnome-text-edit`; those rehearsals are not
+quiet-run data. The orchestrator now runs the existing read-only helper preflight
+before creating a session, calibrating or rehearsing a plan. If calibration is
+needed, it checks calibration mode first and checks the requested profile again
+after calibration. A missing reference with `--skip-calibration`, malformed
+preflight output, or a blocker stops the run. A blocked battery dry-run now exits
+nonzero. The quiet-run owner still repeats its own preflight immediately before
+detaching; the early check does not substitute for that later check.
+
+CPU tests cover a blocker stopping before session/plan creation, malformed helper
+output, calibration/profile rechecking, and dry-run exit status. A live invocation
+of `./scripts/run_quiet_battery.sh --units
+MB-048b.full,MB-048b.low,MB-048c.low,MB-049.low,MB-039u.full --label
+qf01_b03_retry02 </dev/null` returned exit 1 at the read-only preflight, naming
+`gnome-text-edit` as an unrecognized GPU client. No `retry02` plan, rehearsal or
+measurement was created. This check does not relax the client list; resume with
+that fresh label after the client closes.
+
+## qf01_b03_retry02 — b03 completed (`max`, 2026-11-03)
+
+The user closed `gnome-text-edit`; the unchanged preflight then passed with no
+`--keep-client` exemption. Label `qf01_b03_retry02` (fresh plan; the failed
+`qf01_b03` and `qf01_b03_retry01` records are retained). Units MB-048b.full,
+MB-048b.low, MB-048c.low, MB-049.low and MB-039u.full in one pack: **50/50
+unit-runs valid on the first attempt**, 6m55s, every step `clock: ok`. Retained-run
+audit: `scripts/audit_qf01_integrity.py --labels qf01_b03_retry02` (new option;
+default unchanged) passes, 111 hashed inputs, manifest in
+`qf01_b03_retry02/report_integrity01/audit.json`. CV 0.03–1.10%; every per-value
+A/A interval lies inside the frozen [0.98, 1.02] margin (widest MB-049.low
+LIVE=64, [0.987, 1.008]). Clock-held exploratory (no clocked twin qualified).
+Readings (median time ratios, run-resampled 95% intervals):
+- **MB-048b.full** (scalar loads at a dispatch-fixed index): wave64/wave32 0.938
+  [0.934, 0.944] at 1 load, **0.636 [0.635, 0.636] at 16**; 16 vs 1 load 3.34×
+  (wave32), 2.27× (wave64). Medians against b02's MB-048.full (unpaired, other
+  batch): 391 vs 476 µs (wave32) and 248 vs 300 µs (wave64) at 16 loads. Removing
+  the per-pass index arithmetic shortens the pass but **does not remove the
+  wave-size gap** (0.64 here, 0.63 in MB-048), so that gap is not index
+  arithmetic. The per-wave scalar-load issue explanation remains a candidate.
+- **MB-048b.low**: wave-size equivalent (1.002–1.004); 16 vs 1 load 2.17×
+  (MB-048.low, b02: 2.44×).
+- **MB-048c.low** (hoisted): 16 vs 1 load 1.92–1.93×, wave-size equivalent; 589–591
+  µs at 16 against MB-048b.low's 1108–1110 µs in the same runs (medians): at low
+  occupancy, keeping the 16 loads in the loop roughly doubles the pass.
+- **MB-049.low** (live accumulators, low occupancy): time vs LIVE 8 is 0.69/0.47/0.39
+  (wave64) and 0.57/0.40/0.28 (wave32) at LIVE 16/32/64: with few waves, independent
+  accumulators buy a lot (b02 full occupancy: 0.86–0.95). **Wave64/wave32 1.13,
+  1.37, 1.33, 1.59** at LIVE 8–64; LIVE 128 (scratch 1792/1024 B) is 24.1×/26.9×
+  LIVE 8 and wave-size equivalent (1.013). Static record
+  (`static_MB-049_20261102`): equal VGPRs per slot; wave64 has 0 VOPD, wave32
+  31/63/127/255 at LIVE 8–64. Candidate: wave32's dual-issue pairs supply the
+  instruction-level parallelism that, at full occupancy, other waves supply.
+  Not isolated here → **MB-049v** (below).
+- **MB-039u.full**: serial/independent 1.034 [1.032, 1.034] (wave64), 1.049 [1.044,
+  1.054] (wave32), against 1.89–1.90 at low occupancy (b02): full occupancy hides
+  the FP32 dependency chain almost entirely. Wave64 0.807–0.819× wave32 here,
+  wave-size equivalent at low.
+
+Gates: identity (plan, retained-run audit) PASS; coverage 50/50 PASS; execution and
+clock PASS; interpretation exploratory (no clocked twin, single battery).
+
+**MB-049v (new ladder, static audit passed):** MB-049's kernel at LIVE 8/32/64,
+cases low and full, slots stock, stock-wave32 and `stock-wave32-novopd`. Static
+audit `static_MB-049v_20261103` (session `20261103-085847_microbench_mb049v-static-audit`):
+exact outputs; novopd has 0 VOPD with VGPRs (24/72/144) and subgroups per SIMD
+(16/16/10) equal to stock-wave32, and the same instruction count as wave64. The
+stock-wave32 vs novopd contrast therefore changes dual-issue pairing only (with
+instruction count, which pairing itself removes). Queued after b15.
+
+## qf01_b04 — occupancy, divergence and LDS-stride ladders (`max`, 2026-11-03)
+
+Units MB-013a.full, MB-013b.full, MB-014.full, MB-014.low (pack 1) and MB-015.full
+(pack 2): **50/50 unit-runs valid on the first attempt**, every step `clock: ok`;
+pack run time 52.9–53.0 s and 24.0–24.4 s. Retained-run audit
+(`audit_qf01_integrity.py --labels qf01_b04`) passes, 121 hashed inputs,
+`qf01_b04/report_integrity01/audit.json`. CV 0.01–1.38%; every per-value A/A
+interval inside [0.98, 1.02] (widest MB-013b.full LDS=0, [0.986, 1.007]).
+Untimed static audits `qf01_b04_static_{013b,014,015}` (session
+`20261103-083301_microbench_qf01-b04-static-audit`) validated exact outputs and are
+used below only for emitted-code and resource facts. Clock-held exploratory.
+- **MB-013a.full** (per-lane random DRAM chain, occupancy set by LDS): 49.0 ms at
+  every LDS value, ≤1.9% from LDS=0, wave-size equivalent. This reproduces the
+  bandwidth-bound null the kernel header records (each lane chases its own line,
+  so even one wave per SIMD keeps the DRAM busy). It does not answer the
+  occupancy question for latency; MB-013c (b01: 3.34–3.39× at 64 KiB) is the
+  latency-bound replacement. No new ladder.
+- **MB-013b.full** (dependent FP32 FMA chain, occupancy set by LDS; static
+  subgroups per SIMD wave64 32/8/4/2/2, wave32 16/8/4/2/1 at 0/8/16/32/64 KiB, code
+  otherwise fixed): time vs LDS=0 is 1.02/1.30/2.08/**4.30** (wave64) and
+  0.98/1.10/2.00/**3.41** (wave32) at 8/16/32/64 KiB. Wave64/wave32 0.79, 0.83,
+  0.94, 0.83, 1.00. Answer to the ladder's question under these conditions: the
+  dependency chain is hidden down to the 8 KiB setting; from 16 KiB (wave64) or
+  32 KiB (wave32) the time rises steeply. Together with MB-039u (full 1.03–1.05×
+  vs low 1.89–1.90×), the sequence is: **VALU latency is an occupancy problem only
+  below a few resident waves per SIMD**. This is the occupancy-only counterpart
+  MB-049 lacked (its ILP and register demand change together).
+- **MB-014** (branch divergence, 16 FMA steps per side; static: equal instruction
+  count and 4 branches in every slot). Time vs uniform, low occupancy: alternate
+  lanes, one-in-four and one-per-workgroup all **1.25–1.28×** in both wave sizes;
+  **lane-32 split: wave32 1.004, wave64 1.250**, so the split costs wave64 exactly
+  the full divergence penalty and wave32 nothing, as designed. Full occupancy:
+  divergent patterns 1.56–1.59× (wave32) and 1.26–1.30× (wave64); split 0.996
+  (wave32) vs 1.26 (wave64). Wave64/wave32 0.80 uniform, 0.65–0.66 divergent,
+  1.014 split. The divergent cost is below the doubled FMA work in every case;
+  why wave32 pays more at full occupancy is not tested.
+- **MB-015.full** (LDS stride, write-barrier-read): time vs stride 1 is
+  1.02/1.07/1.29/2.36/**4.58/4.58** (wave32) and 1.03/1.11/1.48/2.70/**5.23/5.24**
+  (wave64) at stride 2/4/8/16/32/64; times saturate at stride 32 (32 and 64 equal
+  within 0.1%). Candidate, not tested: the conflict degree stops growing at 32,
+  consistent with 32 distinct banks per access. **Set-up limitation for the wave
+  contrast:** with 64-invocation workgroups a wave64 workgroup is one wave, and
+  the wave64 listing has **0 `s_barrier`** (wave32: 9, each preceded by
+  `s_waitcnt_depctr`). Wave64/wave32 0.875–0.905 at strides 1–4 therefore mixes
+  barrier elision with wave size; at strides ≥8 both converge (1.000–1.005),
+  where conflicts dominate. The per-slot stride readings stand; the wave contrast
+  is not a barrier or wave-size effect by itself. The runner fixes
+  `LOCAL_SIZE = 64`, so a two-wave wave64 control needs runner work; the ordered
+  LDS controls MB-044/044b/044c already isolate barrier presence and remain
+  timing-blocked pending qualification. The MB-015b address/synchronization
+  correction is unaffected.
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory (no clocked twin, single battery).
+
+## qf01_b05 — transcendental, load-clause and instruction-cache ladders (`max`, 2026-11-03)
+
+Units MB-016.full, MB-017.low, MB-017b.full (pack 1), MB-017.full and MB-018.low
+(pack 2): **50/50 unit-runs valid on the first attempt**, every step `clock: ok`,
+packs 49.4 s and 50.5 s. Retained-run audit passes (121 hashed inputs,
+`qf01_b05/report_integrity01/audit.json`). CV 0.01–0.87%; every per-value A/A
+interval inside [0.98, 1.02] (widest MB-018.low BODY=4096, [0.996, 1.010]).
+Clock-held exploratory.
+- **MB-016.full** (exp2 chains; MODE 0 one chain, 1 four interleaved chains, 2
+  VALU_TRANS_USE): four chains 0.934× one chain (wave32) at full occupancy, against
+  b01's low-occupancy 2.03× the other way round (one chain vs four): with many
+  waves, ILP inside a wave buys almost nothing. Forced full dependency waits cost
+  1.11×/1.21×/1.07× (MODE 0/1/2) here vs 1.60×/3.00×/1.93× at low (b01). Wave64
+  1.02×/0.96×/0.99× wave32 (low: 1.14–1.17×).
+- **MB-017** (independent L2 loads grouped before one wait). **Full:** time scales
+  with the load count (1.97/3.87/7.72/15.4× at 2/4/8/16), i.e. throughput-bound;
+  forced waits ≤1.008×, no scheduling 1.022–1.024×. **Low:** 1.35/2.63/5.24/10.47×;
+  forced waits cost 1.07/1.41/1.36/1.32/1.30× at 1/2/4/8/16 loads, no scheduling is
+  equivalent up to 2 loads then 1.19/1.27/1.31× at 4/8/16. Clauses and scheduling
+  matter only when few waves are resident.
+- **MB-017b.full** (4 L2 loads, occupancy set by LDS): forced waits are equivalent
+  (0.998–1.014×) from 0 to 32 KiB and cost **1.347× only at 64 KiB**; the stock
+  time is flat (≤0.3%) across LDS. Answer to the ladder's question: only at the
+  lowest occupancy tested do forced waits reach AC6's replayed +25–34%.
+- **MB-018.low** (loop body size): time per step vs BODY 64 falls to 0.69–0.72× at
+  BODY 1024–4096 (loop overhead amortized), then rises to **1.38× (wave64) /
+  1.52× (wave32) at BODY 8192**, about 2.2× BODY 4096. Static code size from
+  `qf01_b06_static_018` (all 15 hashes match the timed code of b05 and b06; the
+  older `s1-mb-018` matched only stock-wave32): 18,708 B at BODY 4096 and 37,140 B
+  at 8192, so the cliff lies where the body passes the
+  32 KiB instruction cache. VOPD vs novopd is equivalent at the cliff (0.999) and
+  1.005–1.029 below it. In that record VOPD does **not** shrink the code (4,108
+  VOPD at 8192, +16 B vs novopd): its "denser encoding" premise does not hold for
+  this body. Wave64 1.13–1.18× wave32 below the cliff, 1.03× at it. This replicates the
+  2026-10-25 exploratory record (cliff 1.58×, VOPD saves no bytes) under the
+  quiet protocol.
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory.
+
+## qf01_b06 — instruction cache at full occupancy, subgroup ops, store policy, mask hazards (`max`, 2026-11-03)
+
+Units MB-018.full_ic, MB-019.full, MB-020.full, MB-023.full (pack 1) and MB-023.low
+(pack 2): **50/50 unit-runs valid on the first attempt**, every step `clock: ok`.
+Retained-run audit passes (121 hashed inputs, `qf01_b06/report_integrity01/`).
+CV 0.02–0.58%; every per-value A/A inside [0.98, 1.02] (widest MB-018.full_ic
+BODY=8192, [1.000, 1.015]). Fresh untimed static audit `qf01_b06_static_018`
+(session `20261103-094531_microbench_qf01-b05-b06-static-audit`): exact outputs,
+hashes equal to the timed MB-018 code in b05 and b06. Clock-held exploratory.
+- **MB-018.full_ic** (480 workgroups, many waves): time vs BODY 64 0.93–0.96 up to
+  BODY 4096 and **0.98–1.02 at 8192**: no cliff once many waves share the fetched
+  lines (low occupancy, b05: 1.38–1.52×). Wave64 0.94–0.97× wave32; VOPD off
+  1.02–1.07×. Replicates the 2026-10-25 record (full_ic 1.03).
+- **MB-019.full** (subgroup ops, size pinned per pipeline): wave64 is faster for
+  every operation, 0.79–0.90× wave32 (add 0.86, inclusive scan 0.88, shuffleXor
+  0.90, broadcastFirst 0.79, max 0.86). The kernel header's premise (wave64 needs
+  extra cross-half steps) does not show up as a cost at full occupancy; per-wave
+  work halving is a candidate, not tested. Relative to subgroupAdd, the scan costs
+  1.08–1.10×, shuffleXor 0.36–0.38× and broadcastFirst 0.37–0.40×; max equals add.
+- **MB-020.full** (store cache policy): QUAL 0/1/2 (none/coherent/volatile) times
+  equal within 0.03%, and the plan records **one code hash for all three**: ACO
+  emits identical stores for the three qualifiers here. The ladder's first
+  question is answered statically (no change of cache-policy bits for these
+  stores); the timing contrast is a null by construction, not a measured
+  equivalence of policies. No rerun; a policy contrast would need a qualifier or
+  extension that changes the emitted bits (not designed).
+- **MB-023** (compare-written lane masks read by `v_cndmask`): time vs 1 mask, full:
+  1.33/1.93/3.39× (wave32) and 1.51/2.15/3.62× (wave64) at 2/4/8 masks; low:
+  1.32/1.36/2.04× (wave32) and 1.70/2.10/3.27× (wave64). **Wave64/wave32 at low
+  occupancy 1.00/1.29/1.54/1.60** at 1/2/4/8 masks (full: 1.01/1.15/1.13/1.08).
+  Corpus link (Track A2): mask-heavy code costs wave64 more, most when few waves
+  are resident. Static audit `qf01_b07_static_023` (hashes equal to the timed
+  code): wave64 has 3 `s_waitcnt_depctr` at 2–8 masks (0 at 1), wave32 none;
+  see qf01_b07 for what removing them does.
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory.
+
+## qf01_b07 — lane-mask remedies and TransUse placement (`max`, 2026-11-03)
+
+Units MB-023b.full, MB-023b.low, MB-023c.full, MB-023c.low (pack 1) and MB-024.full
+(pack 2): **50/50 unit-runs valid on the first attempt**, every step `clock: ok`.
+Retained-run audit passes (121 hashed inputs, `qf01_b07/report_integrity01/`).
+CV 0.02–0.10%; every per-value A/A inside [0.98, 1.02] (widest MB-024.full GAP=2,
+[0.996, 1.001]). Untimed static audits `qf01_b07_static_{023,023b,023c,024}`
+(session `20261103-095853_microbench_qf01-b06-b07-static-audit`): exact outputs;
+hashes equal to the timed code (MB-023 8/8 in b06; MB-023b 8/8, MB-023c 12/12,
+MB-024 12/12 in b07). Clock-held exploratory.
+- **The wave64 lane-mask cost is not the hazard waits.** MB-023b (selects built
+  from bits) has **0 `s_waitcnt_depctr` in wave64** at every MASKS value (MB-023:
+  3 at 2–8), yet at low occupancy wave64/wave32 is still 1.10/1.29/1.59/1.57 at
+  1/2/4/8 masks (MB-023, b06: 1.00/1.29/1.54/1.60). At full occupancy 1.04–1.05.
+  Removing the waits does not remove the gap; it also makes both wave sizes slower
+  than MB-023 at most mask counts (b06 medians, unpaired: wave32 low 643 vs 657 µs
+  at 1 mask, 1749 vs 1341 µs at 8), so the bit construction is not a remedy here.
+  The remaining wave64 cost is unexplained (candidate: per-wave issue of the
+  select sequence, not tested).
+- **MB-023c (`maskvcc` ACO patch)** spreads masks over SGPR pairs but removes only
+  one of three waits (3→2 at 2 and 4 masks, 3→3 at 8; hashes differ from stock at
+  every value, so the patch applies, but partially). Timing against stock wave64:
+  low 1.026/1.021/1.000 at 2/4/8 and **1.242 at 1 mask**; full 1.029 at 1, 1.000–
+  1.002 otherwise. Wave32 stays 0.63–0.78× wave64 at low. At 1 mask the listing
+  differs only in encoding (`v_cmp_class_f16_e64`/`v_cndmask_b32_e64` with
+  `s[6:7]` instead of the 4-byte VCC forms) and `s_set_inst_prefetch_distance`
+  1 instead of 2; the regression's cause is a candidate among those two, not
+  tested. The compiler remedy as written does not recover the wave64 cost.
+- **MB-024.full** (independent FMAs after a transcendental's use, GAP 0–6): time vs
+  GAP 0 1.03–1.44× (wave64) and 1.08–2.17× (wave32), growing with the added work;
+  wave64 0.68–0.98× wave32 (0.68 at GAP 6). Static: `s_waitcnt_depctr` 8 at GAP
+  0–2 and 5–7 at GAP 3–6 in both wave sizes: **ACO only partly fills the gap
+  with the independent work**; most TransUse waits remain. Every remaining wait is
+  an `s_waitcnt_depctr 0xfff` immediately after a `v_exp_f32` (listing check);
+  MB-024b (the gap filled by hand) is in qf01_b08.
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory.
+
+## qf01_b08 — TransUse source remedy and descriptor-heap footprint (`max`, 2026-11-03)
+
+Units MB-024.low, MB-024b.full, MB-024b.low (pack 1), MB-025.full and MB-025.low:
+**50/50 unit-runs valid on the first attempt**, every step `clock: ok`.
+Retained-run audit passes (`qf01_b08/report_integrity01/`). CV 0.01–0.09%; every
+per-value A/A inside [0.98, 1.02]. Untimed static audits
+`qf01_b08_static_{024b,025}` (session `20261103-101250_microbench_qf01-b08-static-audit`):
+exact outputs, hashes equal to the timed code (12/12, 10/10). Clock-held exploratory.
+- **MB-024.low**: time vs GAP 0 0.94–1.05× (wave64), 0.95–1.05× (wave32): at low
+  occupancy the added independent FMAs are nearly free (GAP 3–4 is even 3–6%
+  faster). Wave64 1.13–1.20× wave32.
+- **MB-024b (the gap filled by hand in the source) does not remove the waits:** its
+  listings keep 8/8/8/6–7/6/4–5 `s_waitcnt_depctr` at GAP 0–6 (MB-024: 8/8/8/6–7/
+  5–6/5–6), each an `s_waitcnt_depctr 0xfff` directly after `v_exp_f32`. Only 3
+  of 12 codes are identical to MB-024, so the source order reaches the compiler,
+  but the scheduler places the wait right after the transcendental and moves the
+  filler. Timing follows: full occupancy within 0–2% of MB-024 (GAP 6: 479 vs
+  489 µs wave32), low GAP 6 0.93× (wave32) and 0.96× (wave64) of MB-024 (medians,
+  same batch). The source remedy is not effective under ACO's scheduling; a
+  compiler change would have to keep the filler between the transcendental and
+  its use (not built).
+- **MB-025** (loop-varying descriptor-heap index; static: same 73/63 instructions
+  for HEAP ≥64, 1 clause, 0 depctr): time vs one descriptor, full: 1.02–1.05×
+  up to 1,024 descriptors, **1.31–1.33× at 16,384 and 65,536**; low: 1.22–1.26×
+  at 64–1,024, 1.74–1.81× at 16,384, **2.30–2.41× at 65,536**. Wave64 1.02–1.07×
+  wave32. The footprint, not the instruction stream, sets the cost (the code is
+  the same from 64 descriptors up); few resident waves expose it most. MB-025b
+  (software pipelining) runs in b09.
+
+Gates: identity, coverage (50/50), execution and clock PASS; interpretation
+exploratory.

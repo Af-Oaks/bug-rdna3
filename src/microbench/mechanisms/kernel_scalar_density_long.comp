@@ -1,0 +1,62 @@
+// MB-050: longer fixed-work loop for corpus-density calibration. This separate
+// fixture preserves MB-048 while amortizing its loop and index instructions.
+//
+// The corpus medians are per final instruction, not per source addition; verify
+// emitted loads and denominator before naming any title correspondence. Each pass
+// adds input.zw 32 times plus LOADS words from a 4 KiB zero probe. The MB-050
+// ladder uses MODE 0 (pass-varying uniform index). Every probe word is +0.0, so
+// output has the same independent closed form for all LOADS values.
+#version 450
+#if !defined(LOADS) || !defined(MODE)
+#error "LOADS and MODE must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly restrict buffer Probe { vec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if MODE == 1
+#define IDX(pass, j) (((j) * 977u + pc.iterations) & 255u)
+#else
+#define IDX(pass, j) (((pass) * 40503u + (j) * 977u + pc.iterations) & 255u)
+#endif
+#if MODE == 2
+#define L1(j) sum += pre[j];
+#else
+#define L1(j) sum += probe.data[IDX(pass, j)].xy;
+#endif
+#define L2(j) L1(j) L1((j) + 1u)
+#define L4(j) L2(j) L2((j) + 2u)
+#define L8(j) L4(j) L4((j) + 4u)
+#define L16(j) L8(j) L8((j) + 8u)
+#if LOADS == 1
+#define LOADS_BODY L1(0u)
+#elif LOADS == 2
+#define LOADS_BODY L2(0u)
+#elif LOADS == 4
+#define LOADS_BODY L4(0u)
+#elif LOADS == 8
+#define LOADS_BODY L8(0u)
+#elif LOADS == 16
+#define LOADS_BODY L16(0u)
+#else
+#error "LOADS must be 1, 2, 4, 8 or 16"
+#endif
+#define ADDS sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; \
+    sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+#if MODE == 2
+    vec2 pre[LOADS];
+    for (uint j = 0u; j < uint(LOADS); ++j) pre[j] = probe.data[IDX(0u, j)].xy;
+#endif
+    for (uint i = 0; i < pc.iterations; i += 32u) {
+        uint pass = i >> 5;
+        LOADS_BODY
+        ADDS ADDS ADDS ADDS
+    }
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

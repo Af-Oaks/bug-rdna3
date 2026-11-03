@@ -1,0 +1,46 @@
+// Untimed address-observability control for MB-050. Extra checks change codegen;
+// this does not establish dataflow in the zero-probe timing kernel.
+#version 450
+#if !defined(LOADS) || !defined(FAULT)
+#error "LOADS and FAULT must be defined"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly restrict buffer Probe { uvec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#define IDX(pass, j) (((pass) * 40503u + (j) * 977u + pc.iterations) & 255u)
+#define L1(j) { uint idx = IDX(pass, j); uint actual_idx = idx ^ uint(FAULT == ((j) + 1u)); \
+    uvec2 actual = probe.data[actual_idx].xy; \
+    uvec2 expected = uvec2(idx * 4u, idx * 4u + 1u) ^ uvec2(0xa5a5a5a5u); \
+    mismatch |= uint(any(notEqual(actual, expected))); }
+#define L2(j) L1(j) L1((j) + 1u)
+#define L4(j) L2(j) L2((j) + 2u)
+#define L8(j) L4(j) L4((j) + 4u)
+#if LOADS == 1
+#define LOADS_BODY L1(0u)
+#elif LOADS == 2
+#define LOADS_BODY L2(0u)
+#elif LOADS == 4
+#define LOADS_BODY L4(0u)
+#elif LOADS == 8
+#define LOADS_BODY L8(0u)
+#else
+#error "unsupported LOADS"
+#endif
+#define ADDS sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; \
+    sum += input_value.zw; sum += input_value.zw; sum += input_value.zw; sum += input_value.zw;
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    precise vec2 sum = input_value.xy;
+    uint mismatch = 0u;
+    for (uint i = 0u; i < pc.iterations; i += 32u) {
+        uint pass = i >> 5;
+        LOADS_BODY
+        ADDS ADDS ADDS ADDS
+    }
+    sum.x += float(mismatch);
+    dst.data[gid] = vec4(sum, input_value.zw);
+}

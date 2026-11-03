@@ -3,6 +3,7 @@
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -71,15 +72,176 @@ def test_failure_reason_names_the_clock_state():
     assert rqb.failure_reason(None, 2) == "no result.json (exit 2)"
 
 
+def test_refused_plan_unit_keeps_batch_incomplete(tmp_path, monkeypatch, capsys):
+    accepted = {"id": "A", "status": "ok", "est_step_s": 1.0}
+    refused = {"id": "B", "status": "refused", "reason": "work gate failed"}
+    monkeypatch.setattr(rqb.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(rqb, "quiet_run_argv", lambda *_a, **_k: ["quiet"])
+    monkeypatch.setattr(rqb, "announce_preflight", lambda *_a, **_k: True)
+    monkeypatch.setattr(rqb.explore, "definition", lambda: {})
+    monkeypatch.setattr(rqb.quiet, "battery", lambda: BAT)
+    monkeypatch.setattr(rqb.quiet, "root", lambda _label: tmp_path)
+    monkeypatch.setattr(rqb.quiet, "collect", lambda *_a, **_k: ({str(i): {} for i in range(10)}, []))
+    monkeypatch.setattr(rqb.quiet, "report", lambda _label: {"units": [accepted, refused]})
+    monkeypatch.setattr(rqb.Session, "load", lambda _id: SimpleNamespace(session_id="fixture"))
+    monkeypatch.setattr(rqb, "check_calibration", lambda: (True, {"sclk_mhz": 1, "mclk_mhz": 1}))
+    monkeypatch.setattr(rqb, "plan_battery", lambda *_a, **_k: {"units": [accepted, refused]})
+    assert rqb.main(["--session", "fixture", "--label", "test"]) == 3
+    output = capsys.readouterr().out
+    assert "BATTERY INCOMPLETE" in output and "1/2" in output
+    assert "INCOMPLETE B: plan refused (work gate failed)" in output
+
+
+def test_all_refused_still_writes_report_and_returns_incomplete(tmp_path, monkeypatch):
+    monkeypatch.setattr(rqb.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(rqb, "quiet_run_argv", lambda *_a, **_k: ["quiet"])
+    monkeypatch.setattr(rqb, "announce_preflight", lambda *_a, **_k: True)
+    monkeypatch.setattr(rqb.explore, "definition", lambda: {})
+    monkeypatch.setattr(rqb.quiet, "battery", lambda: BAT)
+    monkeypatch.setattr(rqb.quiet, "root", lambda _label: tmp_path)
+    monkeypatch.setattr(rqb.Session, "load", lambda _id: SimpleNamespace(session_id="fixture"))
+    monkeypatch.setattr(rqb, "check_calibration", lambda: (True, {"sclk_mhz": 1, "mclk_mhz": 1}))
+    monkeypatch.setattr(rqb, "plan_battery", lambda *_a, **_k: {"units": [{"id": "R", "status": "refused"}]})
+    reports = []
+    monkeypatch.setattr(rqb.quiet, "report", reports.append)
+    assert rqb.main(["--session", "fixture", "--label", "test"]) == 3
+    assert reports == ["test"]
+
+
+def test_blocked_preflight_stops_before_session_and_plan(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rqb.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(rqb, "quiet_run_argv", lambda *_a, **_k: ["quiet"])
+    monkeypatch.setattr(rqb.explore, "definition", lambda: {})
+    monkeypatch.setattr(rqb.quiet, "battery", lambda: BAT)
+    monkeypatch.setattr(rqb, "check_calibration", lambda: (True, {"sclk_mhz": 1, "mclk_mhz": 1}))
+    monkeypatch.setattr(rqb, "quiet_preflight", lambda *_a, **_k: (False, ["unrecognized GPU client"]))
+    monkeypatch.setattr(rqb.Session, "create", lambda *_a, **_k: pytest.fail("session must not start"))
+    monkeypatch.setattr(rqb, "plan_battery", lambda *_a, **_k: pytest.fail("plan must not run"))
+    assert rqb.main(["--label", "blocked"]) == 1
+    assert "unrecognized GPU client" in capsys.readouterr().out
+
+
+def test_quiet_preflight_fails_closed_on_invalid_output(monkeypatch):
+    monkeypatch.setattr(rqb, "quiet_run_argv", lambda *_a, **_k: ["quiet"])
+    monkeypatch.setattr(rqb.subprocess, "run", lambda *_a, **_k: SimpleNamespace(returncode=0, stdout="garbage", stderr=""))
+    ready, blockers = rqb.quiet_preflight("python", ["max", "max"], [])
+    assert not ready and "invalid or unavailable" in blockers[0]
+    monkeypatch.setattr(rqb.subprocess, "run", lambda *_a, **_k: SimpleNamespace(
+        returncode=0, stdout='{"blockers": ["client"]}\ndry-run', stderr=""))
+    ready, blockers = rqb.quiet_preflight("python", ["max", "max"], [])
+    assert not ready and blockers == ["client"]
+
+
+def test_quiet_preflight_checks_calibration_mode_when_needed(monkeypatch):
+    monkeypatch.setattr(rqb, "quiet_run_argv", lambda *_a, **_k: ["quiet"])
+    commands = []
+    def execute(argv, **_kwargs):
+        commands.append(argv)
+        return SimpleNamespace(returncode=0, stdout='{"blockers": []}\ndry-run: READY', stderr="")
+    monkeypatch.setattr(rqb.subprocess, "run", execute)
+    assert rqb.quiet_preflight("python", ["both6", "both6"], [], calibrate_first=True) == (True, [])
+    assert "--calibrate" in commands[0] and "--profiles" not in commands[0]
+
+
+def test_blocked_dry_run_returns_nonzero(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rqb.quiet, "root", lambda _label: tmp_path)
+    monkeypatch.setattr(rqb.quiet, "units", lambda _spec, _bat: [{"id": "U", "est_step_s": 1.0}])
+    monkeypatch.setattr(rqb, "announce_preflight", lambda *_a, **_k: False)
+    monkeypatch.setattr(rqb, "estimate_plan_s", lambda *_a, **_k: 1.0)
+    args = SimpleNamespace(label="dry", profile="max", runs=10, keep_client=[])
+    assert rqb.dry_run(args, {}, BAT, "python", None, True) == 1
+    assert "Dry-run blocked" in capsys.readouterr().out
+
+
+def test_calibration_is_rechecked_for_requested_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(rqb.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(rqb, "quiet_run_argv", lambda *_a, **_k: ["quiet"])
+    monkeypatch.setattr(rqb.explore, "definition", lambda: {})
+    monkeypatch.setattr(rqb.quiet, "battery", lambda: BAT)
+    monkeypatch.setattr(rqb.quiet, "root", lambda _label: tmp_path)
+    monkeypatch.setattr(rqb, "check_calibration", lambda: (False, None))
+    monkeypatch.setattr(rqb.Session, "load", lambda _id: SimpleNamespace(session_id="fixture"))
+    monkeypatch.setattr(rqb, "calibrate", lambda *_a, **_k: True)
+    calls = []
+    def check(_python, _rotation, _keep, *, calibrate_first=False):
+        calls.append(calibrate_first)
+        return calibrate_first
+    monkeypatch.setattr(rqb, "announce_preflight", check)
+    monkeypatch.setattr(rqb, "plan_battery", lambda *_a, **_k: pytest.fail("plan must not run"))
+    assert rqb.main(["--session", "fixture", "--label", "test", "--profile", "both6"]) == 1
+    assert calls == [True, False]
+
+
+def test_skip_calibration_without_reference_stops_before_preflight(monkeypatch):
+    monkeypatch.setattr(rqb.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(rqb, "quiet_run_argv", lambda *_a, **_k: ["quiet"])
+    monkeypatch.setattr(rqb.explore, "definition", lambda: {})
+    monkeypatch.setattr(rqb.quiet, "battery", lambda: BAT)
+    monkeypatch.setattr(rqb, "check_calibration", lambda: (False, None))
+    monkeypatch.setattr(rqb, "announce_preflight", lambda *_a, **_k: pytest.fail("must stop first"))
+    assert rqb.main(["--label", "test", "--skip-calibration"]) == 1
+
+
+def test_resumed_plan_must_match_explicit_selection(tmp_path, monkeypatch):
+    data = {"battery": {"rotation": ["max", "max"], "runs_per_unit": 10},
+            "units": [{"id": "A", "status": "ok"}, {"id": "B", "status": "refused"}]}
+    monkeypatch.setattr(rqb.quiet, "root", lambda _label: tmp_path)
+    monkeypatch.setattr(rqb.quiet, "load_plan", lambda _label: data)
+    (tmp_path / "plan.json").write_text("{}")
+    assert rqb.plan_battery(None, "existing", ["B", "A"]) == data
+    assert rqb.plan_battery(None, "existing") == data
+    with pytest.raises(rqb.run.MechanismsError, match="do not match frozen plan"):
+        rqb.plan_battery(None, "existing", ["A"])
+    with pytest.raises(rqb.run.MechanismsError, match="does not match frozen rotation"):
+        rqb.plan_battery(None, "existing", ["A", "B"], profile="both6")
+    with pytest.raises(rqb.run.MechanismsError, match="do not match frozen plan"):
+        rqb.plan_battery(None, "existing", ["A", "B"], runs=20)
+    for bad in (["A", "A"], ["A", ""], []):
+        with pytest.raises(rqb.run.MechanismsError, match="distinct nonempty"):
+            rqb.plan_battery(None, "existing", bad)
+
+
+def test_new_plan_freezes_requested_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(rqb.quiet, "root", lambda _label: tmp_path)
+    seen = {}
+    def fake_plan(_session, _label, only, profile, runs_per_unit):
+        seen.update(only=only, profile=profile, runs_per_unit=runs_per_unit)
+        return {"battery": {"rotation": [profile, profile], "runs_per_unit": runs_per_unit},
+                "units": [{"id": "A", "status": "ok"}]}
+    monkeypatch.setattr(rqb.quiet, "plan", fake_plan)
+    result = rqb.plan_battery(None, "new", ["A"], profile="both6", runs=20)
+    assert seen == {"only": ["A"], "profile": "both6", "runs_per_unit": 20}
+    assert result["battery"]["rotation"] == ["both6", "both6"]
+
+
 def test_step_error_reads_the_runner_line(tmp_path, monkeypatch):
     run = tmp_path / "20261102-221012-p04_r02"
     run.mkdir()
     (run / "step00-max.out.log").write_text("noise\nerror: MB-033-large.low block 0: 1|stock-wave32 "
                                              "would overrun the 7 s step budget\n")
     monkeypatch.setattr(rqb, "QUIET_RUNS_DIR", tmp_path)
-    err = rqb.step_error("p04_r02")
+    err = rqb.step_error(run / "result.json")
     assert err.startswith("error: MB-033-large.low") and rqb.OVERRUN_MARK in err
-    assert rqb.step_error("p09_r01") is None
+    assert rqb.step_error(None) is None
+
+
+def test_preflight_refusal_cannot_reuse_old_result_or_step_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(rqb, "QUIET_RUNS_DIR", tmp_path)
+    old = tmp_path / "20261103-003037-p01_r01"
+    old.mkdir()
+    (old / "result.json").write_text('{"aborted": "console switched"}')
+    (old / "step00.out.log").write_text("error: would overrun\n")
+    before = rqb.result_paths("p01_r01")
+    path, result = rqb.new_result("p01_r01", before)
+    assert path is None and result is None
+    assert rqb.step_error(path) is None
+    assert rqb.failure_reason(result, 2) == "no result.json (exit 2)"
+    new = tmp_path / "20261103-080000-p01_r01"
+    new.mkdir()
+    (new / "result.json").write_text('{"aborted": "new failure"}')
+    path, result = rqb.new_result("p01_r01", before)
+    assert path == new / "result.json" and result["aborted"] == "new failure"
+    assert rqb.step_error(path) is None
 
 
 def test_pinned_copy_counts_only_when_identical_but_for_its_repo_line(tmp_path):

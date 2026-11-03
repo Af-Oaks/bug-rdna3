@@ -22,6 +22,7 @@ from pathlib import Path
 import pandas as pd
 
 from analysis import isa_mix
+from core.errors import TccError
 from shader_extractor import foz as foz_mod
 
 _LABEL = re.compile(r"^(BB\d+):\s*$")
@@ -31,6 +32,28 @@ _DELAY_FIELD = re.compile(r"(VALU_DEP_\d|TRANS32_DEP_\d|SALU_CYCLE_\d)")
 _VMEM = re.compile(r"^(image_|buffer_load|buffer_atomic|global_load|global_atomic|flat_load|scratch_load|tbuffer_load)")
 _VMEM_STORE = re.compile(r"^(buffer_store|global_store|flat_store|scratch_store|tbuffer_store|image_store)")
 _EXEC_WRITE = re.compile(r"^s_\w+\s+exec\b|^s_\w*saveexec")
+_REPEATED = re.compile(r"^\(then repeated (\d+) times\)$")
+
+
+class IsaStructureError(TccError):
+    """A retained ISA listing cannot be counted reliably."""
+
+
+def expand_repetitions(body: list[str]) -> list[str]:
+    """Expand RADV repeat markers before counting instructions and distances."""
+    result: list[str] = []
+    previous: str | None = None
+    for line in body:
+        stripped = line.strip()
+        if stripped.startswith("(then repeated"):
+            match = _REPEATED.fullmatch(stripped)
+            if not match or previous is None or int(match.group(1)) > 4096:
+                raise IsaStructureError("invalid repeated-instruction marker")
+            result.extend([previous] * int(match.group(1)))
+            continue
+        previous = line if _MNEMONIC.match(line.split(";")[0].rstrip()) else None
+        result.append(line)
+    return result
 
 #: Every count feature, present (0) in every row so tables of different titles share columns.
 COUNTS = ("branches", "cond_branches", "execz_branches", "backward_branches", "exec_writes", "waitcnt",
@@ -66,7 +89,7 @@ def features(body: list[str]) -> dict:
     distances: list[int] = []
     pos = 0
     instrs: list[tuple[int, str, str]] = []
-    for line in body:
+    for line in expand_repetitions(body):
         code = line.split(";")[0].rstrip()
         lab = _LABEL.match(code)
         if lab:

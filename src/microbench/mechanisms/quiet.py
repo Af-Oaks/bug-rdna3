@@ -26,6 +26,7 @@ import os
 import re
 import statistics
 import time
+from collections import Counter
 from pathlib import Path
 
 from core import gpuenv, gputelemetry, paths, provenance, util
@@ -350,11 +351,22 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     return planned
 
 
-def plan(session: Session, label: str, only: list[str] | None = None) -> dict:
+def plan(session: Session, label: str, only: list[str] | None = None, profile: str = "max",
+         runs_per_unit: int | None = None) -> dict:
     out = root(label)
     if (out / "plan.json").exists():
         raise run.MechanismsError(f"refusing to overwrite {out / 'plan.json'}")
     spec, bat = explore.definition(), battery()
+    if profile not in ("max", "both6"):
+        raise run.MechanismsError(f"unsupported quiet profile {profile!r}")
+    bat = {**bat, "rotation": [profile] * len(bat["rotation"])}
+    if runs_per_unit is not None:
+        if isinstance(runs_per_unit, bool) or not isinstance(runs_per_unit, int) or runs_per_unit < 10:
+            raise run.MechanismsError("quiet runs per unit must be an integer of at least 10")
+        bat["runs_per_unit"] = runs_per_unit
+    if profile == "both6":
+        bat["claim_level"] = ("Clock-held (`both6`: OverDrive sclk/mclk targets up to +6%) and desktop-detached. "
+                              "Confirmatory only for a fully qualified clocked twin; otherwise exploratory.")
     reference()                      # fail before building anything when uncalibrated
     chosen = units(spec, bat)
     if only:
@@ -522,42 +534,98 @@ def collect(label: str, unit: dict, blocks: int) -> tuple[dict, list[dict]]:
     runs_dir = paths.data_dir() / "gpu_quiet" / "runs"
     good, bad = {}, []
     base = root(label) / unit["id"]
+    plan_path = root(label) / "plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    rotation = plan["battery"]["rotation"]
+    if len(rotation) != blocks:
+        raise run.MechanismsError("requested block count differs from frozen rotation")
+    plan_sha = provenance.sha256_file(plan_path)
+    expected = {(v, slot, rep) for v in unit["values"] for slot in unit["slots"]
+                for rep in range(unit["repetitions"])}
+    if not expected or len(expected) != len(unit["values"]) * len(unit["slots"]) * unit["repetitions"]:
+        raise run.MechanismsError("frozen unit has empty or duplicate value/slot/repetition coverage")
     for run_dir in sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []:
         record = runs_dir / run_dir.name / "result.json"
-        quiet = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else None
-        steps = sorted(run_dir.glob("step*.json"))
-        reason = ("quiet-run result.json missing" if quiet is None else
-                  f"valid={quiet.get('valid')} aborted={quiet.get('aborted')}" if quiet.get("valid") is not True else
-                  f"{len(steps)} of {blocks} step files" if len(steps) != blocks else None)
-        if reason:
-            bad.append({"run_id": run_dir.name, "reason": reason})
-            continue
-        per_block: dict[int, dict] = {}
-        for path in steps:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            cells: dict[tuple[int, str], list[float]] = {}
-            for r in data["rows"]:
-                cells.setdefault((r["value"], r["slot"]), []).append(r["gpu_ns_per_dispatch"])
-            per_block[data["block"]] = {k: statistics.median(v) for k, v in cells.items()}
-        good[run_dir.name] = {"blocks": per_block,
-                              "clock": [(s.get("profile"), s.get("clock"), (s.get("load") or {}).get("sclk_mhz"))
-                                        for s in quiet["steps"]]}
+        try:
+            if not record.is_file():
+                raise run.MechanismsError("quiet-run result.json missing")
+            quiet = json.loads(record.read_text(encoding="utf-8"))
+            if not isinstance(quiet, dict):
+                raise run.MechanismsError("quiet-run result is not an object")
+            if quiet.get("valid") is not True:
+                raise run.MechanismsError(f"valid={quiet.get('valid')} aborted={quiet.get('aborted')}")
+            quiet_steps = quiet["steps"]
+            if (quiet.get("run_id") != run_dir.name or not isinstance(quiet_steps, list) or len(quiet_steps) != blocks
+                    or any(not isinstance(s, dict) or type(s.get("index")) is not int or s["index"] != i
+                           or s.get("profile") != rotation[i] or s.get("clock") != "ok"
+                           or type(s.get("exit_code")) is not int or s["exit_code"] != 0
+                           for i, s in enumerate(quiet_steps))):
+                raise run.MechanismsError("quiet-run identity, profile, clock or step status mismatch")
+            steps = sorted(run_dir.glob("step*.json"))
+            if [p.name for p in steps] != [f"step{i:02d}.json" for i in range(blocks)]:
+                raise run.MechanismsError("step files do not match frozen rotation")
+            per_block: dict[int, dict] = {}
+            for block, path in enumerate(steps):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict) or not isinstance(data.get("quiet"), dict):
+                    raise run.MechanismsError(f"step {block} is not a valid object")
+                env = data["quiet"]
+                if (data.get("label") != label or data.get("unit") != unit["id"]
+                        or type(data.get("block")) is not int or data["block"] != block
+                        or data.get("plan_sha256") != plan_sha or env.get("TCC_QUIET_RUN") != run_dir.name
+                        or env.get("TCC_QUIET_STEP") != str(block) or env.get("TCC_CLOCK_PROFILE") != rotation[block]):
+                    raise run.MechanismsError(f"step {block} identity or plan mismatch")
+                rows = data["rows"]
+                if (not isinstance(rows, list) or any(not isinstance(r, dict) or type(r.get("value")) is not int
+                        or not isinstance(r.get("slot"), str) or type(r.get("rep")) is not int for r in rows)):
+                    raise run.MechanismsError(f"step {block} has malformed row identifiers")
+                actual = Counter((r["value"], r["slot"], r["rep"]) for r in rows)
+                if set(actual) != expected or any(n != 1 for n in actual.values()):
+                    raise run.MechanismsError(f"step {block} repetition coverage mismatch")
+                cells: dict[tuple[int, str], list[float]] = {}
+                for row in rows:
+                    key = f"{row['value']}|{row['slot']}"
+                    ns = row["gpu_ns_per_dispatch"]
+                    if (type(row["block"]) is not int or row["block"] != block or type(row["batch"]) is not int
+                            or row["batch"] != unit["batch"][key] or type(row["subgroup_size"]) is not int
+                            or row["code_sha256"] != unit["code_sha256"][key]
+                            or row["subgroup_size"] != unit["subgroup_size"][key]
+                            or isinstance(ns, bool) or not isinstance(ns, (int, float))
+                            or not math.isfinite(ns) or ns <= 0):
+                        raise run.MechanismsError(f"step {block} measurement identity or duration mismatch ({key})")
+                    cells.setdefault((row["value"], row["slot"]), []).append(ns)
+                per_block[block] = {k: statistics.median(v) for k, v in cells.items()}
+            good[run_dir.name] = {"blocks": per_block,
+                                  "clock": [(s.get("profile"), s.get("clock"), (s.get("load") or {}).get("sclk_mhz"))
+                                            for s in quiet_steps]}
+        except (OSError, ValueError, KeyError, TypeError, run.MechanismsError) as exc:
+            bad.append({"run_id": run_dir.name, "reason": str(exc)})
     return good, bad
 
 
-def report(label: str) -> dict:
+def report(label: str, *, out_name: str = "report") -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", out_name):
+        raise run.MechanismsError("report output name must be simple")
+    out = root(label) / out_name
+    if out_name != "report" and out.exists():
+        raise run.MechanismsError(f"refusing to overwrite {out}")
     data = json.loads((root(label) / "plan.json").read_text(encoding="utf-8"))
     bat = data["battery"]
     blocks, need = len(bat["rotation"]), int(bat["runs_per_unit"])
     out_rows, units_out = [], []
-    for unit in (u for u in data["units"] if u["status"] == "ok"):
+    for unit in data["units"]:
+        if unit.get("status") != "ok":
+            units_out.append({"unit": unit["id"], "status": "refused", "reason": unit.get("reason"),
+                              "valid_runs": 0, "required_runs": need, "invalid_runs": [], "clock": {}})
+            continue
         good, bad = collect(label, unit, blocks)
         ref = unit["reference"]
         first = unit["values"][0]
-        aa = [r["blocks"][1][(v, ref)] / r["blocks"][0][(v, ref)] for r in good.values() for v in unit["values"]]
-        aa_stat = _ratio(aa, bat["margin"])
-        aa_half = (aa_stat["ci"][1] - aa_stat["ci"][0]) / 2 if aa_stat else None
         for v in unit["values"]:
+            # Each value has its own noise floor, with one paired ratio per independent run.
+            aa = [r["blocks"][1][(v, ref)] / r["blocks"][0][(v, ref)] for r in good.values()]
+            aa_stat = _ratio(aa, bat["margin"])
+            aa_half = (aa_stat["ci"][1] - aa_stat["ci"][0]) / 2 if aa_stat else None
             ref_runs = [statistics.fmean(r["blocks"][b][(v, ref)] for b in range(blocks)) for r in good.values()]
             ref_cv = _describe(ref_runs)["cv_pct"] if len(ref_runs) > 1 else None
             for s in unit["slots"]:
@@ -598,8 +666,7 @@ def report(label: str) -> dict:
                           "invalid_runs": bad, "clock": {k: r["clock"] for k, r in good.items()}})
     result = {"kind": "mechanisms_quiet_report", "label": label, "claim_level": bat["claim_level"],
               "units": units_out, "rows": out_rows}
-    out = root(label) / "report"
-    out.mkdir(exist_ok=True)
+    out.mkdir(exist_ok=out_name == "report")
     util.write_json(out / "summary.json", result)
     with (out / "summary.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)

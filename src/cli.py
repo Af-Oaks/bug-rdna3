@@ -1230,6 +1230,15 @@ def cmd_isa_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_isa_repeat_audit(args: argparse.Namespace) -> int:
+    from analysis import isa_repeat_audit
+
+    session = session_mod.Session.load(args.session)
+    print(json.dumps(isa_repeat_audit.audit(session, args.label, Path(args.stats), args.sample_size, args.seed,
+                                           Path(args.corpus) if args.corpus else None), indent=2))
+    return 0
+
+
 def cmd_isa_metrics(args: argparse.Namespace) -> int:
     session = session_mod.Session.load(args.session)
     rows = isa_mod.parse_dir(session.subdir("isa") / args.driver)
@@ -1355,6 +1364,15 @@ def _add_isa_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentPa
     p.add_argument("--hash", action="append", default=None, help="explicit hash (repeatable)")
     p.add_argument("--top", type=int, default=25, help="or: top N by offender score")
     p.set_defaults(func=cmd_isa_extract)
+
+    p = isa_sub.add_parser("repeat-audit", parents=[common], help="record a bounded, repeat-aware corpus ISA sample")
+    p.add_argument("--session", required=True)
+    p.add_argument("--label", required=True)
+    p.add_argument("--stats", required=True, help="recorded per-pipeline stats CSV")
+    p.add_argument("--corpus", default=None, help="explicit frozen corpus, otherwise the session game's corpus")
+    p.add_argument("--sample-size", type=int, required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(func=cmd_isa_repeat_audit)
 
     p = isa_sub.add_parser("metrics", parents=[common])
     p.add_argument("--session", required=True)
@@ -1568,7 +1586,7 @@ def _add_microbench_parser(sub, common) -> None:
     p = mb_sub.add_parser("mechanisms", parents=[common],
                           help="MB-013..020 mechanism ladders (exploratory, telemetry, A/A twin)")
     p.add_argument("--session", default=None)
-    p.add_argument("--mode", choices=["build", "list", "static", "explore", "compare-backends", "select-fault", "address-fault", "address-observe", "probe-fault", "probe-fault-volatile", "pointer-fault", "permutation-fault", "integer-fault", "nonlinear-fault", "fp32-chain-fault", "fp16-chain-fault", "fma-chain-fault", "transuse-fault", "transuse-gap-fault", "transuse-marker-fault", "lds-private-fault", "lds-ordered-fault", "lds-exchange-fault", "lds-fixed-fault", "branch-select-fault", "clock-twin-pilot", "clock-twin-fault", "quiet-plan", "quiet-step", "quiet-load", "quiet-report"], default="explore",
+    p.add_argument("--mode", choices=["build", "list", "static", "explore", "compare-backends", "select-fault", "address-fault", "address-observe", "probe-fault", "probe-fault-volatile", "scalar-density-fault", "scalar-density-impulse", "pointer-fault", "permutation-fault", "integer-fault", "nonlinear-fault", "fp32-chain-fault", "fp16-chain-fault", "fma-chain-fault", "transuse-fault", "transuse-gap-fault", "transuse-marker-fault", "lds-private-fault", "lds-ordered-fault", "lds-exchange-fault", "lds-fixed-fault", "branch-select-fault", "clock-twin-pilot", "clock-twin-fault", "quiet-plan", "quiet-step", "quiet-load", "quiet-report"], default="explore",
                    help="static: compile, signature gate, controls and exact validation, no timing")
     p.add_argument("--ladder", default=None, help="ladder id from src/microbench/mechanisms/ladders.json")
     p.add_argument("--label", default=None)
@@ -1658,7 +1676,7 @@ def cmd_microbench_mechanisms(args: argparse.Namespace) -> int:
         result = owner(session, args.label, [p.strip() for p in args.profiles.split(",")])
         print(json.dumps({"cases": len(result["rows"]), "timing": result["timing"]}))
         return 0
-    if args.mode in ("select-fault", "address-fault", "address-observe", "probe-fault", "probe-fault-volatile", "pointer-fault", "permutation-fault", "integer-fault", "nonlinear-fault", "fp32-chain-fault", "fp16-chain-fault", "fma-chain-fault", "transuse-fault", "transuse-gap-fault", "transuse-marker-fault", "lds-private-fault", "lds-ordered-fault", "lds-exchange-fault", "lds-fixed-fault", "branch-select-fault"):
+    if args.mode in ("select-fault", "address-fault", "address-observe", "probe-fault", "probe-fault-volatile", "scalar-density-fault", "scalar-density-impulse", "pointer-fault", "permutation-fault", "integer-fault", "nonlinear-fault", "fp32-chain-fault", "fp16-chain-fault", "fma-chain-fault", "transuse-fault", "transuse-gap-fault", "transuse-marker-fault", "lds-private-fault", "lds-ordered-fault", "lds-exchange-fault", "lds-fixed-fault", "branch-select-fault"):
         from microbench.mechanisms import (
             address_fault,
             address_observe,
@@ -1666,6 +1684,8 @@ def cmd_microbench_mechanisms(args: argparse.Namespace) -> int:
             integer_fault,
             nonlinear_fault,
             probe_fault,
+            scalar_density_fault,
+            scalar_density_impulse,
             select_fault,
         )
 
@@ -1673,7 +1693,7 @@ def cmd_microbench_mechanisms(args: argparse.Namespace) -> int:
             raise mech_run.MechanismsError(f"{args.mode} needs --label and --profiles")
         owner = {"select-fault": select_fault, "address-fault": address_fault,
                  "address-observe": address_observe, "probe-fault": probe_fault,
-                 "probe-fault-volatile": probe_fault, "pointer-fault": probe_fault,
+                 "probe-fault-volatile": probe_fault, "scalar-density-fault": scalar_density_fault, "scalar-density-impulse": scalar_density_impulse, "pointer-fault": probe_fault,
                  "permutation-fault": probe_fault, "integer-fault": integer_fault,
                  "nonlinear-fault": nonlinear_fault, "fp32-chain-fault": fp32_chain_fault,
                  "fp16-chain-fault": fp32_chain_fault, "fma-chain-fault": fp32_chain_fault,
@@ -1682,7 +1702,9 @@ def cmd_microbench_mechanisms(args: argparse.Namespace) -> int:
                  "lds-ordered-fault": fp32_chain_fault, "lds-exchange-fault": fp32_chain_fault,
                  "lds-fixed-fault": fp32_chain_fault, "branch-select-fault": fp32_chain_fault}[args.mode]
         slots = [p.strip() for p in args.profiles.split(",")]
-        if args.mode == "probe-fault-volatile":
+        if args.mode == "scalar-density-impulse":
+            result = owner.check(session, args.label, slots, ladder=args.ladder or "MB-050")
+        elif args.mode == "probe-fault-volatile":
             result = owner.check(session, args.label, slots, volatile=True)
         elif args.mode == "pointer-fault":
             result = owner.check(session, args.label, slots, pointer=True)

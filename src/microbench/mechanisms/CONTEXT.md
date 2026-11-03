@@ -93,6 +93,31 @@ owner (`scripts/run_quiet_battery.py`), with `plan` (outside quiet-run, sizing
 batches and verifying 36s step budget), `step` (executed only under
 `scripts/gpu_quiet_run.py`), `load` (10s saturating load for `--calibrate`),
 and `report` (aggregating >=10 valid runs per unit with within-run A/A noise floor).
+The report computes each value's A/A from its own independent runs; older pooled
+across-value A/A floors in qf01 b01/b02 are superseded by separately retained
+`report_aa_fix02` analyses. The paired contrast ratios themselves are unchanged.
+Plan-refused units remain explicit in report coverage. The orchestrator fails the
+batch on refusal and refuses resume requests with different units, clock profile or
+run budget; new plans record the requested profile and budget.
+The collector checks quiet-step status and clock, frozen plan/run/unit/block identity,
+complete per-value/slot/repetition coverage, batch, reported code, subgroup and
+positive finite durations before accepting a run. B01/B02 artifacts pass this
+audit and reproduce the corrected reports; malformed input is listed as invalid.
+The battery orchestrator performs root-visible, read-only preflight before any
+session, calibration or plan rehearsal, and repeats the profile check after an
+automatic calibration. The quiet-run owner still checks again before detaching.
+MB-050 is a separate longer-loop scalar-density candidate. Its per-value work
+gate is enforced in static, quiet planning and backend comparison and passed both
+ACO wave sizes. An untimed, unchanged-shader impulse control observed all 60
+individual probe-address contributions in a 64-iteration run on both wave sizes;
+the nonzero probe uses host-visible device-local memory. MB-051 is a separately
+audited 64-add-per-pass companion, covering lower static densities; its own 60
+impulses pass. Their four-unit b15 protocol is frozen for exploratory timing;
+clocked twins and confirmatory qualification remain open. A different checked
+variant also detected 30 individually injected wrong-address faults but changes code.
+The orchestrator associates failure diagnostics only with a result created by the
+current invocation; reused pack labels cannot attribute an older abort to a new
+preflight refusal. CPU regression coverage exists; this change awaits a GPU run.
 Since 2026-11-02 (after quiet_battery01): the rotation is `max,max`; `plan` needs a
 `max` reference (`reference()`) and sizes batches at that clock (`size_for_reference`:
 rehearsal per-dispatch time × rehearsal sclk / reference sclk, because the rehearsal runs
@@ -115,7 +140,10 @@ gaps per `vram` repetition, 56 ms per `host` one). The step model was refitted
 Corpus-derived ladders (2026-11-02, from the uplift best/worst contrast): MB-048/048b
 (`kernel_scalar_density.comp`, uniform scalar loads per fixed vector work, with a hoistable
 control) and MB-049 (`kernel_live_accumulators.comp`, 8–128 live vec2 accumulators up to
-spills; `step` 128 so every case and the short validation run whole passes).
+spills; `step` 128 so every case and the short validation run whole passes). MB-049v
+(2026-11-03) reuses MB-049's kernel at LIVE 8/32/64 with a `stock-wave32-novopd` slot, so
+the wave32-vs-novopd contrast changes only VOPD pairing (static audit: equal VGPRs and
+subgroups per SIMD); it raises the eligible battery from 73 to 75 units.
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a

@@ -1,5 +1,8 @@
 # `shader_extractor/` — getting real shaders out of real games
 
+`foz.replay_stats` scans recorded stderr line by line when counting failure/timeout
+messages, so an assembly audit does not load the entire log merely to count them.
+
 > Human context. Read this before the code, not instead of it.
 > **Update obligation:** any change under `src/shader_extractor/` updates this
 > file in the same commit. See REPOCONTEXT.md § "Folder CONTEXT.md protocol".

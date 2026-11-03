@@ -303,7 +303,7 @@ int run(int argc, char **argv) {
                       "--mode compile|validate|time|counters "
                       "--control normal|zero-work|partial-write|corrupt-output "
                       "--count N --iterations N --warmup N --repetitions N [--batch N] "
-                      "[--memory host|vram] [--probe-bytes N] [--probe-pattern zero|index|lcg] [--oracle float|u32-serial|u32-independent] [--heap H] [--subgroup-size 32|64]; "
+                      "[--memory host|vram] [--probe-bytes N] [--probe-pattern zero|index|lcg|impulse:N] [--oracle float|u32-serial|u32-independent] [--heap H] [--subgroup-size 32|64]; "
                       "--self-test is CPU only");
             return 0;
         }
@@ -341,8 +341,16 @@ int run(int argc, char **argv) {
     require(output_oracle == "float" || output_oracle == "u32-serial" || output_oracle == "u32-independent",
             "unknown output oracle");
     require(output_oracle == "float" || iterations % 4u == 0u, "integer oracle needs iterations divisible by four");
-    require(probe_pattern == "zero" || probe_pattern == "index" || probe_pattern == "lcg", "unknown probe pattern");
+    bool impulse = probe_pattern.rfind("impulse:", 0) == 0;
+    require(probe_pattern == "zero" || probe_pattern == "index" || probe_pattern == "lcg" || impulse, "unknown probe pattern");
     require(probe_pattern == "zero" || probe_bytes, "nonzero probe pattern needs --probe-bytes");
+    uint32_t impulse_index = 0;
+    if (impulse) {
+        require(mode == "compile" || mode == "validate", "impulse probe is untimed");
+        std::string suffix = probe_pattern.substr(8);
+        impulse_index = number(suffix, 0, probe_bytes / 16u - 1u);
+        require(suffix == std::to_string(impulse_index), "impulse index must be canonical");
+    }
     require(required_subgroup == 0 || required_subgroup == 32 || required_subgroup == 64,
             "--subgroup-size must be 32 or 64");
     // The probe buffer is read by kernel_wset.comp through a power-of-two mask,
@@ -595,7 +603,12 @@ int run(int argc, char **argv) {
             void *mapped_probe = nullptr;
             VK_CHECK(vkMapMemory(v.device, v.probe_memory, 0, probe_bytes, 0, &mapped_probe));
             auto words = static_cast<uint32_t *>(mapped_probe);
-            for (uint32_t k = 0; k < probe_bytes / sizeof(uint32_t); k++) words[k] = k ^ 0xa5a5a5a5u;
+            for (uint32_t k = 0; k < probe_bytes / sizeof(uint32_t); k++)
+                words[k] = impulse ? 0u : k ^ 0xa5a5a5a5u;
+            if (impulse) {
+                words[4u * impulse_index] = 0x3f800000u;
+                words[4u * impulse_index + 1u] = 0x3f800000u;
+            }
             if (probe_pattern == "lcg") {
                 const uint32_t elements = probe_bytes / 16u;
                 for (uint32_t i = 0; i < elements; i++) {

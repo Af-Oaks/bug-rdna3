@@ -16,8 +16,9 @@ Usage:
     ./scripts/run_quiet_battery.sh                                # full battery at `max`
     ./scripts/run_quiet_battery.sh --profile both6                # the same at OverDrive +6% (another day)
     ./scripts/run_quiet_battery.sh --units MB-039.full,MB-039.low --label NAME
-Run it as your user; only the gpu_quiet_run.py calls use sudo. Exit 3: some packs were dropped
-(named at the end); rerunning the same command resumes the missing runs only.
+Run it as your user; only the gpu_quiet_run.py calls use sudo. Exit 3: some units were
+refused or packs were dropped. A matching plan may resume missing valid runs; a refused
+unit needs its cause addressed and a fresh plan.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 from core import paths  # noqa: E402
 from core.session import Session  # noqa: E402
-from microbench.mechanisms import explore, quiet  # noqa: E402
+from microbench.mechanisms import explore, quiet, run  # noqa: E402
 
 REFERENCE_JSON = paths.data_dir() / "gpu_quiet" / "reference.json"
 QUIET_RUN_SCRIPT = REPO / "scripts" / "gpu_quiet_run.py"
@@ -251,14 +252,20 @@ class Progress:
 
 # --------------------------------------------------------------------------- quiet-run helpers
 
-def newest_result(run_label: str) -> dict | None:
-    found = sorted(QUIET_RUNS_DIR.glob(f"*-{run_label}/result.json"), key=lambda q: q.stat().st_mtime)
-    if not found:
-        return None
+def result_paths(run_label: str) -> set[Path]:
+    return set(QUIET_RUNS_DIR.glob(f"*-{run_label}/result.json"))
+
+
+def new_result(run_label: str, before: set[Path]) -> tuple[Path | None, dict | None]:
+    """Only associate an artifact created by this invocation, never an earlier label reuse."""
+    found = result_paths(run_label) - before
+    if len(found) != 1:
+        return None, None
+    path = found.pop()
     try:
-        return json.loads(found[-1].read_text(encoding="utf-8"))
+        return path, json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
+        return None, None
 
 
 def failure_reason(result: dict | None, returncode: int) -> str:
@@ -280,12 +287,11 @@ def failure_reason(result: dict | None, returncode: int) -> str:
 OVERRUN_MARK = "would overrun"
 
 
-def step_error(run_label: str) -> str | None:
-    """The runner's own error line from the newest quiet run with this label, if a step failed."""
-    found = sorted(QUIET_RUNS_DIR.glob(f"*-{run_label}"), key=lambda q: q.stat().st_mtime)
-    if not found:
+def step_error(result_path: Path | None) -> str | None:
+    """The runner's own error line from this invocation, if a step failed."""
+    if result_path is None:
         return None
-    for log in sorted(found[-1].glob("step*.out.log")):
+    for log in sorted(result_path.parent.glob("step*.out.log")):
         try:
             lines = [ln.strip() for ln in log.read_text(encoding="utf-8", errors="replace").splitlines()]
         except OSError:
@@ -332,9 +338,11 @@ def calibrate(session: Session, python_bin: str, keep: list[str]) -> bool:
                        "expected_step_s": 12.0})
     argv = [*quiet_run_argv(python_bin, "--calibrate"),
             "--calibrate", "--label", "ref", "--yes", "--progress", prog, *keep_args(keep), "--", *load_cmd]
+    prior_results = result_paths("ref")
     res = run_cmd(argv, check=False)
     if res.returncode != 0 or not check_calibration()[0]:
-        print(f"[CALIBRATE] Error: calibration failed ({failure_reason(newest_result('ref'), res.returncode)})")
+        _, result = new_result("ref", prior_results)
+        print(f"[CALIBRATE] Error: calibration failed ({failure_reason(result, res.returncode)})")
         return False
     ref = json.loads(REFERENCE_JSON.read_text(encoding="utf-8"))
     print(f"[CALIBRATE] Success: reference clock sclk={ref.get('sclk_mhz')} MHz, mclk={ref.get('mclk_mhz')} MHz "
@@ -342,44 +350,91 @@ def calibrate(session: Session, python_bin: str, keep: list[str]) -> bool:
     return True
 
 
-def plan_battery(session: Session, label: str, units_filter: list[str] | None = None) -> dict:
+def check_plan_units(data: dict, units_filter: list[str] | None, profile: str, runs: int) -> None:
+    """An explicit resume request must agree with every unit in the frozen plan."""
+    rotation = data["battery"]["rotation"]
+    if not rotation or any(value != profile for value in rotation):
+        raise run.MechanismsError(f"requested profile {profile!r} does not match frozen rotation {rotation}")
+    if data["battery"]["runs_per_unit"] != runs:
+        raise run.MechanismsError(f"requested {runs} runs do not match frozen plan "
+                                  f"({data['battery']['runs_per_unit']})")
+    if units_filter is None:
+        return
+    if not units_filter or any(not u for u in units_filter) or len(set(units_filter)) != len(units_filter):
+        raise run.MechanismsError("unit selection must contain distinct nonempty IDs")
+    planned = [u["id"] for u in data["units"]]
+    if len(planned) != len(set(planned)) or set(planned) != set(units_filter):
+        raise run.MechanismsError(f"requested units do not match frozen plan: requested={sorted(units_filter)}, "
+                                  f"planned={sorted(planned)}")
+
+
+def plan_battery(session: Session, label: str, units_filter: list[str] | None = None, profile: str = "max",
+                 runs: int = DEFAULT_RUNS) -> dict:
+    if units_filter is not None and (not units_filter or any(not u for u in units_filter)
+                                     or len(set(units_filter)) != len(units_filter)):
+        raise run.MechanismsError("unit selection must contain distinct nonempty IDs")
     plan_path = quiet.root(label) / "plan.json"
     if plan_path.is_file():
-        return quiet.load_plan(label)
+        data = quiet.load_plan(label)
+        check_plan_units(data, units_filter, profile, runs)
+        return data
     print(f"\n[PLAN] Generating execution plan for battery '{label}'...")
-    data = quiet.plan(session, label, only=units_filter)
+    data = quiet.plan(session, label, only=units_filter, profile=profile, runs_per_unit=runs)
+    check_plan_units(data, units_filter, profile, runs)
     print(f"[PLAN] Plan generated with {len(data['units'])} unit(s) at {plan_path}")
     return data
 
 
 # --------------------------------------------------------------------------- main
 
+def quiet_preflight(python_bin: str, rotation: list[str], keep: list[str], *, calibrate_first: bool = False) -> tuple[bool, list[str]]:
+    """Run the root-visible read-only check before any calibration or plan rehearsal."""
+    mode = ["--calibrate"] if calibrate_first else ["--profiles", ",".join(rotation)]
+    res = subprocess.run([*quiet_run_argv(python_bin, "--dry-run"), "--dry-run", *mode, *keep_args(keep), "--", "true"],
+                         cwd=REPO, capture_output=True, text=True)
+    try:
+        payload, _ = json.JSONDecoder().raw_decode(res.stdout.lstrip())
+        if not isinstance(payload, dict) or not isinstance(payload.get("blockers"), list):
+            raise ValueError("missing blocker list")
+        blockers = payload["blockers"]
+        if any(not isinstance(item, str) for item in blockers):
+            raise ValueError("invalid blocker list")
+    except (ValueError, TypeError):
+        tail = (res.stderr or res.stdout).strip().splitlines()
+        return False, [f"preflight output invalid or unavailable: {tail[-1] if tail else f'exit {res.returncode}'}"]
+    if res.returncode != 0 and not blockers:
+        tail = (res.stderr or res.stdout).strip().splitlines()
+        blockers = [f"preflight did not run: {tail[-1] if tail else f'exit {res.returncode}'}"]
+    return res.returncode == 0 and not blockers, blockers
+
+
+def announce_preflight(python_bin: str, rotation: list[str], keep: list[str], *, calibrate_first: bool = False) -> bool:
+    ready, blockers = quiet_preflight(python_bin, rotation, keep, calibrate_first=calibrate_first)
+    print("Quiet-run preflight:", "READY" if ready else "BLOCKED")
+    for blocker in blockers:
+        print(f"  - {blocker}")
+    return ready
+
+
 def dry_run(args, spec: dict, bat: dict, python_bin: str, units_filter: list[str] | None, has_cal: bool) -> int:
     blocks = len(bat["rotation"])
     plan_path = quiet.root(args.label) / "plan.json"
     planned = plan_path.is_file()
     if planned:
-        units = [u for u in quiet.load_plan(args.label)["units"] if u.get("status") == "ok"]
+        data = quiet.load_plan(args.label)
+        check_plan_units(data, units_filter, args.profile, args.runs)
+        units = [u for u in data["units"] if u.get("status") == "ok"]
     else:
         units = quiet.units(spec, bat)
         if units_filter:
+            if any(not u for u in units_filter) or len(set(units_filter)) != len(units_filter):
+                raise run.MechanismsError("unit selection must contain distinct nonempty IDs")
+            unknown = set(units_filter) - {u["id"] for u in units}
+            if unknown:
+                raise run.MechanismsError(f"unknown or excluded units {sorted(unknown)}")
             units = [u for u in units if u["id"] in units_filter]
     print("\n=== DRY-RUN PREFLIGHT ===")
-    # Under sudo so root-owned GPU clients are classified, as in the real run.
-    res = subprocess.run([*quiet_run_argv(python_bin, "--dry-run"), "--dry-run",
-                          "--profiles", ",".join(bat["rotation"]), *keep_args(args.keep_client), "--", "true"],
-                         cwd=REPO, capture_output=True, text=True)
-    blockers = []
-    try:
-        blockers = json.loads(res.stdout[:res.stdout.rindex("}") + 1]).get("blockers", [])
-    except ValueError:
-        pass
-    print("Quiet-run preflight:", "READY" if res.returncode == 0 else "BLOCKED")
-    for b in blockers:
-        print(f"  - {b}")
-    if res.returncode and not blockers:
-        tail = (res.stderr or res.stdout).strip().splitlines()
-        print(f"  - preflight did not run: {tail[-1] if tail else f'exit {res.returncode}'}")
+    ready = announce_preflight(python_bin, bat["rotation"], args.keep_client)
     steps = {u["id"]: est_step(spec, bat, u) for u in units}
     packs = make_packs(units, steps, pack_limit_s(bat))
     need = {u["id"]: max(0, args.runs - (len(quiet.collect(args.label, u, blocks=blocks)[0]) if planned else 0))
@@ -403,8 +458,9 @@ def dry_run(args, spec: dict, bat: dict, python_bin: str, units_filter: list[str
     print(f"Estimated quiet-run time: {format_duration(total)} (unpacked: {format_duration(unpacked)})")
     print(f"Calibration + plan phase: {format_duration(extra)}; total ≈ {format_duration(total + extra)}")
     print("Estimates come from the plan's rehearsals (else the step model refitted on quiet_core01_max); "
-          "the ETA replaces them with measured step times as runs pass.\nDry-run complete. Run without --dry-run to start.")
-    return 0
+          "the ETA replaces them with measured step times as runs pass.")
+    print("Dry-run complete. Run without --dry-run to start." if ready else "Dry-run blocked; address the listed blockers.")
+    return 0 if ready else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -437,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     units_filter = [u.strip() for u in args.units.split(",")] if args.units else None
     args.label = args.label or f"{DEFAULT_LABEL}_{args.profile}"
     spec, bat = explore.definition(), quiet.battery()
-    bat = {**bat, "rotation": [args.profile] * len(bat["rotation"])}
+    bat = {**bat, "rotation": [args.profile] * len(bat["rotation"]), "runs_per_unit": args.runs}
     blocks = len(bat["rotation"])
 
     if args.report_only:
@@ -455,6 +511,13 @@ def main(argv: list[str] | None = None) -> int:
             print("No usable reference yet: the real run calibrates first.")
         return dry_run(args, spec, bat, python_bin, units_filter, has_cal)
 
+    needs_calibration = args.calibrate_only or (not has_cal and not args.skip_calibration)
+    if not has_cal and args.skip_calibration and not args.calibrate_only:
+        print("Error: no usable clock reference and calibration was skipped.", file=sys.stderr)
+        return 1
+    if not announce_preflight(python_bin, bat["rotation"], args.keep_client, calibrate_first=needs_calibration):
+        return 1
+
     plan_path = quiet.root(args.label) / "plan.json"
     if args.session:
         session = Session.load(args.session)
@@ -471,15 +534,18 @@ def main(argv: list[str] | None = None) -> int:
     elif not args.skip_calibration:
         if not calibrate(session, python_bin, args.keep_client):
             return 1
+        if not announce_preflight(python_bin, bat["rotation"], args.keep_client):
+            return 1
 
-    plan_data = plan_battery(session, args.label, units_filter=units_filter)
+    plan_data = plan_battery(session, args.label, units_filter=units_filter, profile=args.profile, runs=args.runs)
     units = [u for u in plan_data["units"] if u.get("status") == "ok"]
     refused = [u for u in plan_data["units"] if u.get("status") != "ok"]
     for u in refused:
         print(f"  plan refused {u['id']}: {u.get('reason')}")
     if not units:
         print("Error: no eligible units with status 'ok' in plan.", file=sys.stderr)
-        return 1
+        quiet.report(args.label)
+        return 3
 
     steps = {u["id"]: est_step(spec, bat, u) for u in units}
     packs = [[u] for u in units] if args.no_pack else make_packs(units, steps, pack_limit_s(bat))
@@ -512,11 +578,12 @@ def main(argv: list[str] | None = None) -> int:
             argv = [*quiet_root, "--profiles", ",".join(bat["rotation"]),
                     "--label", run_label, "--yes", "--progress", prog.json(title, expected),
                     *keep_args(args.keep_client), "--", *step_cmd]
+            prior_results = result_paths(run_label)
             t0 = time.monotonic()
             proc = run_cmd(argv, check=False)
             dt = time.monotonic() - t0
             gained = {u["id"]: len(quiet.collect(args.label, u, blocks=blocks)[0]) - before[u["id"]] for u in live}
-            result = newest_result(run_label)
+            result_path, result = new_result(run_label, prior_results)
             if any(gained.values()):
                 failures = 0
                 run_id = (result or {}).get("run_id", "")
@@ -524,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  [PASS] {title} in {dt:.1f}s")
                 continue
             prog.record(live, dt, gained)
-            err = step_error(run_label)
+            err = step_error(result_path)
             reason = failure_reason(result, proc.returncode) + (f" -- {err}" if err else "")
             if err and OVERRUN_MARK in err and len(live) > 1:
                 # Deterministic: the same pack overruns again. Split it instead of retrying.
@@ -546,8 +613,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n[REPORT] Compiling battery summary for '{args.label}'...")
     rep = quiet.report(args.label)
     complete = sum(1 for u in units if prog.need[u["id"]] == 0 and u["id"] not in prog.dropped)
-    print("\n=== BATTERY COMPLETE ===" if not prog.dropped else "\n=== BATTERY FINISHED WITH DROPPED UNITS ===")
-    print(f"Units with {args.runs} valid runs: {complete}/{len(units)}")
+    incomplete = bool(prog.dropped or refused)
+    print("\n=== BATTERY COMPLETE ===" if not incomplete else "\n=== BATTERY INCOMPLETE ===")
+    print(f"Units with {args.runs} valid runs: {complete}/{len(plan_data['units'])}")
+    for u in refused:
+        print(f"  INCOMPLETE {u['id']}: plan refused ({u.get('reason')})")
     for uid, missing in prog.dropped.items():
         print(f"  INCOMPLETE {uid}: {args.runs - missing}/{args.runs} valid runs (pack dropped)")
     if prog.dropped:
@@ -555,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Summary JSON: {quiet.root(args.label) / 'report' / 'summary.json'}")
     print(f"Summary CSV:  {quiet.root(args.label) / 'report' / 'summary.csv'}")
     print(f"Reported units: {len(rep['units'])}")
-    return 0 if not prog.dropped else 3
+    return 3 if incomplete else 0
 
 
 if __name__ == "__main__":

@@ -93,6 +93,9 @@ tcc microbench vopd-operands --session <id> --mode bank-probe --label <fresh> --
 tcc microbench mechanisms --session <id> --mode address-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-028 fault control
 tcc microbench mechanisms --session <id> --mode address-observe --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-029 cancellation control
 tcc microbench mechanisms --session <id> --mode probe-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-030 indexed-probe control
+tcc microbench mechanisms --session <id> --mode scalar-density-fault --label <fresh> --profiles stock@64,stock-wave32@32  # MB-050's separate checked address-fault control
+tcc microbench mechanisms --session <id> --mode scalar-density-impulse --ladder MB-051 --label <fresh> --profiles stock@64,stock-wave32@32  # unchanged MB-050 or MB-051, untimed single-address impulses
+tcc isa repeat-audit --session <id> --label <fresh> --stats <recorded.csv> --sample-size 1000 --seed 0 [--corpus <frozen.foz>]  # bounded recorded assembly replay
 tcc microbench mechanisms --session <id> --mode compare-backends --ladder MB-031 --validation-iterations 256 --label <fresh> --profiles stock@32,stock-llvm@32  # untimed full offset cycle
 tcc microbench mechanisms --session <id> --mode pointer-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-032 address control
 tcc microbench mechanisms --session <id> --mode permutation-fault --label <fresh> --profiles stock@32,stock-llvm@32  # untimed MB-033 address control

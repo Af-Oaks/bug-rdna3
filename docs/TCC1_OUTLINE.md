@@ -42,8 +42,9 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   LICM, loop rotation, independent chains). [ARM1 profiles](ARM1_CORPUS.md#profiles),
   [ARM2](ARM2_COMPILER.md).
 - **Gap** (`open`): one small, self-contained example (shader + emitted ISA before/after +
-  measured time) suitable for a figure. Candidate: an MB-013b/MB-039 pair once its quiet
-  battery qualifies.
+  measured time) suitable for a figure. Candidate: MB-013b (occupancy-only, b04) with
+  MB-039u full vs low (b02/b03): the same FP32 chain is hidden at full occupancy
+  (1.03–1.05×) and exposed at low (1.89–1.90×); clocked-twin qualification pending.
 
 ## 3. Desenvolvimento / Metodologia
 
@@ -54,6 +55,15 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   oracles; quiet runs with the desktop detached, clocks held at `max` (top DPM level) and
   verified from in-window gpu_metrics samples, 10 valid runs per unit with a palindromic A/A.
   [GPU_CLOCKS](../.rules/GPU_CLOCKS.md), [quiet-run plan](plans/GPU_QUIET_RUN_AND_CLOCKS.md).
+- **Battery validity** (`pilot`, `open`): b01–b07 produced exploratory readings, 50/50
+  or 20/20 valid runs each and retained-run integrity audits passing. b03 needed a
+  third label (`qf01_b03_retry02`): the first lost console isolation and the second
+  was refused while a desktop editor held the GPU; the client list was never
+  relaxed. A per-value A/A correction reclassifies one b02 reading as within noise.
+  The runner reports plan refusals as incomplete and runs a root-visible preflight
+  before rehearsals. b08–b14 remain, then b15 (density) and b16 (MB-049v). Each batch's
+  static claims come from untimed audits whose code hashes match the timed plan.
+  See [b04](findings/rdna3-behavior/INCREMENTS.md#qf01_b04--occupancy-divergence-and-lds-stride-ladders-max-2026-11-03).
 - **Microbenchmark battery** (`tool built`; timing `pilot`): 59 eligible (ladder, case) units
   over ALU latency/throughput, VOPD, scalar/vector balance, registers/occupancy, hazards,
   control flow, memory, descriptors, LDS, instruction delivery. [suite goal](plans/RDNA3_MICROBENCH_SUITE_GOAL.md),
@@ -63,12 +73,39 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   measured per kernel/driver.
 - **Gap** (`open`): the corpus→microbenchmark link written as a method (which corpus feature
   selects which microbenchmark, and how a measured effect is mapped back).
+- **Middle-title calibration** (`gathered`, `open`): Control's sampled compute median
+  is between the original extremes; Metro EE has only two sampled compute executables
+  and is not a density midpoint. The existing load ladder is not yet calibrated to
+  either title's instruction density. Repeat-aware recorded replays retain the
+  Control/Cyberpunk/Elden Ring compute medians, but shader representation coverage
+  and dynamic game relevance remain limitations. [Audit](findings/rdna3-behavior/INCREMENTS.md#mb-050--corpus-density-calibration-candidate-2026-11-03).
+- **Density fixture** (`pilot`, `open`): MB-050 passed untimed outputs and
+  its enforced per-value loop census. Unchanged-shader impulse controls observed
+  each sampled load contribution. Its 64-add companion MB-051 brackets Cyberpunk's
+  sampled median in wave64 and passes its own controls; b15 exploratory timing is
+  frozen and pending. Static density is only an analogy to a game shader.
+  [Record](findings/rdna3-behavior/INCREMENTS.md#mb-051--lower-scalar-density-candidate-and-b15-freeze-2026-11-03).
 
 ## 4. Resultados Esperados
 
 - **Expected kinds of result** (`gathered`): per mechanism, a measured time ratio with an
   interval under each intervention (including nulls and regressions), explained by emitted
   code and resources; a static census of how often each mechanism appears in real titles.
+- **Exploratory examples** (`pilot`): scalar-load density costs wave32 more than wave64
+  at full occupancy (MB-048; the MB-048b fixed-index control keeps the gap, so it is
+  not index arithmetic); a spill-associated cliff (MB-049 LIVE 128: 15× full, 24–27×
+  low); at low occupancy wave32 beats wave64 by 13–59% as accumulators grow, where
+  only wave32 has VOPD pairs (MB-049v isolates this next); FP32 dependency latency
+  matters only below a few resident waves (MB-013b, MB-039u); a lane-32 branch split
+  costs wave64 the full divergence penalty and wave32 nothing (MB-014); an
+  instruction-cache cliff (≈2.2×) appears past 32 KiB only at low occupancy (MB-018);
+  wave64's lane-mask cost survives the removal of all its hazard waits (MB-023b),
+  and the `maskvcc` compiler patch removes only one of three (MB-023c). Nulls are
+  results too: three memory qualifiers compile to identical stores (MB-020). Changed work
+  and resource demand limit causal attribution; clocked-twin qualification and
+  replication remain open. [b07](findings/rdna3-behavior/INCREMENTS.md#qf01_b07--lane-mask-remedies-and-transuse-placement-max-2026-11-03),
+  [b03](findings/rdna3-behavior/INCREMENTS.md#qf01_b03_retry02--b03-completed-max-2026-11-03),
+  [b04](findings/rdna3-behavior/INCREMENTS.md#qf01_b04--occupancy-divergence-and-lds-stride-ladders-max-2026-11-03).
 - **Limitations** (`gathered`): one device (gfx1101), no RDNA2 bench; static counts are not
   frame time; reviews ran Windows drivers; best/worst labels disagree across outlets
   (ρ 0.52); microbenchmarks are isolated mechanisms, not game workloads; `max` vs `both6`
@@ -101,4 +138,8 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
+- 2026-11-03: b05–b07 recorded (instruction cache, lane-mask remedies, MB-020 null).
+- 2026-11-03: b03 (retry02) and b04 recorded; exploratory examples and figure candidate updated.
+- 2026-11-03: audited the middle-title density assumption and retained the sample limits.
+- 2026-11-03: added b01–b03 battery status and exploratory b02 examples.
 - 2026-11-02: created from PREMISE, ARM1/ARM2, uplift summary, suite goal and GPU_CLOCKS.

@@ -17,18 +17,18 @@ NORMAL = "kernel_lane_stride_checked.comp"
 FAULT = "kernel_lane_stride_wrong_address.comp"
 
 
-def verify_fault(directory: Path, profile: str, subgroup: int) -> dict:
+def verify_fault(directory: Path, profile: str, subgroup: int, count: int = COUNT, iterations: int = ITERATIONS) -> dict:
     """Require the recorded shader fault, not a crash or a generic nonzero exit."""
     record = json.loads((directory / "record.json").read_text(encoding="utf-8"))
     data = record["raw"]
     if (record["profile"] != profile or record["mode"] != "validate" or record["control"] != "normal"
-            or record["count"] != COUNT or record["iterations"] != ITERATIONS
+            or record["count"] != count or record["iterations"] != iterations
             or record["returncode"] != 3 or record["gpu_reset"]
             or data.get("status") != "mismatch" or data.get("oracle_passed") is not False
             or (subgroup and data.get("subgroup_size") != subgroup)):
         raise run.MechanismsError(f"fault did not fail as an output mismatch: {directory}")
-    wrong = oracle.mismatches((directory / "result.json.output.bin").read_bytes(), COUNT, ITERATIONS)
-    if wrong != list(range(COUNT)) or not data.get("mismatched_invocations") or data["mismatched_invocations"][-1] != COUNT:
+    wrong = oracle.mismatches((directory / "result.json.output.bin").read_bytes(), count, iterations)
+    if wrong != list(range(count)) or not data.get("mismatched_invocations") or data["mismatched_invocations"][-1] != count:
         raise run.MechanismsError(f"fault was not rejected for every invocation by both oracles: {directory}")
     return {"mismatched_invocations": len(wrong), "record_sha256": provenance.sha256_file(directory / "record.json"),
             "output_sha256": provenance.sha256_file(directory / "result.json.output.bin")}

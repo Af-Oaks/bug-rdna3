@@ -60,6 +60,31 @@ def _validate_work_loop_gate(mb: str, gate: object) -> None:
                 raise run.MechanismsError(f"{mb}: work_loop_gate weight must be positive for {name!r}")
 
 
+def work_loop_gate_for_value(mb: str, lad: dict, value: int) -> dict:
+    """Resolve explicit per-value counts; a missing or extra value is an error."""
+    gate = lad["work_loop_gate"]
+    if not isinstance(gate, dict) or not isinstance(gate.get("operations"), dict):
+        raise run.MechanismsError(f"{mb}: invalid work_loop_gate")
+    resolved = {**gate, "operations": {}}
+    keys = {str(v) for v in lad["values"]}
+    for name, spec in gate["operations"].items():
+        if not isinstance(spec, dict):
+            raise run.MechanismsError(f"{mb}: invalid work_loop_gate operation {name!r}")
+        if "count_by_value" in spec:
+            counts = spec["count_by_value"]
+            if "count" in spec or not isinstance(counts, dict) or set(counts) != keys:
+                raise run.MechanismsError(f"{mb}: {name} needs exactly one count for every ladder value")
+            if str(value) not in counts:
+                raise run.MechanismsError(f"{mb}: {name} has no count for {value}")
+            operation = {k: v for k, v in spec.items() if k != "count_by_value"}
+            operation["count"] = counts[str(value)]
+        else:
+            operation = spec.copy()
+        resolved["operations"][name] = operation
+    _validate_work_loop_gate(mb, resolved)
+    return resolved
+
+
 def definition() -> dict:
     spec = json.loads((HERE / "ladders.json").read_text(encoding="utf-8"))
     for c in spec["cases"].values():
@@ -70,7 +95,8 @@ def definition() -> dict:
         if not (HERE / lad["kernel"]).is_file():
             raise run.MechanismsError(f"{mb}: missing kernel {lad['kernel']}")
         if "work_loop_gate" in lad:
-            _validate_work_loop_gate(mb, lad["work_loop_gate"])
+            for value in lad["values"]:
+                work_loop_gate_for_value(mb, lad, value)
         for case in lad["cases"]:
             if case not in spec["cases"]:
                 raise run.MechanismsError(f"{mb}: unknown case {case}")
@@ -231,7 +257,7 @@ def _static(session: Session, label: str, lad: dict, value: int, profile: str, s
     asm = analyze.final_assembly(data, lambda p: Path(p).read_text(encoding="utf-8", errors="replace"))
     stats = data.get("statistics", {})
     counts = mnemonic_counts(asm)
-    work_loop = work_loop_audit(asm, lad["work_loop_gate"]) if "work_loop_gate" in lad else None
+    work_loop = work_loop_audit(asm, work_loop_gate_for_value("static", lad, value)) if "work_loop_gate" in lad else None
     return {"value": value, "profile": profile, "subgroup_size": data["subgroup_size"],
             "code_sha256": code_digest(asm), "signature": signature_count(asm, lad["signature"]),
             "work_loop": work_loop,

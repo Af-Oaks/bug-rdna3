@@ -1,5 +1,8 @@
 """CPU tests for quiet-run battery definition and statistical aggregation."""
 
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from microbench.mechanisms import explore, quiet, run
@@ -10,6 +13,22 @@ def test_battery_configuration():
     assert int(bat["runs_per_unit"]) >= 10
     assert len(bat["rotation"]) >= 2
     assert float(bat["step_budget_s"]) * len(bat["rotation"]) + 3 * len(bat["rotation"]) <= 84
+
+
+def test_plan_records_requested_rotation(tmp_path, monkeypatch):
+    monkeypatch.setattr(quiet, "root", lambda _label: tmp_path / "new")
+    monkeypatch.setattr(quiet, "reference", lambda: {})
+    monkeypatch.setattr(quiet, "_identity", lambda: {})
+    monkeypatch.setattr(quiet.explore, "definition", lambda: {"cases": {"low": {}}})
+    monkeypatch.setattr(quiet, "units", lambda _spec, _bat: [])
+    monkeypatch.setattr(quiet.gpuenv, "preflight", lambda: SimpleNamespace(failed=[]))
+    monkeypatch.setattr(quiet.run, "build", lambda _session: {})
+    monkeypatch.setattr(quiet.run, "variant_spv", lambda *_a, **_k: tmp_path / "shader.spv")
+    session = SimpleNamespace(session_id="fixture", record_artifact=lambda *_a, **_k: None)
+    result = quiet.plan(session, "new", profile="both6", runs_per_unit=20)
+    assert result["battery"]["rotation"] == ["both6", "both6"]
+    assert result["battery"]["runs_per_unit"] == 20
+    assert "both6" in result["battery"]["claim_level"] and "`max`" not in result["battery"]["claim_level"]
 
 
 def test_units_filter_and_override():
@@ -24,6 +43,7 @@ def test_units_filter_and_override():
     assert "MB-039.full" in ids
     assert "MB-036.full" in ids
     assert "MB-037.fp16_full" in ids
+    assert {"MB-050.full", "MB-050.low", "MB-051.full", "MB-051.low"} <= ids
 
 
 def test_quiet_env_fails_closed_outside_quiet_run(monkeypatch):
@@ -41,6 +61,90 @@ def test_describe_statistics():
     assert st["mean"] == 12.0
     assert st["min"] == 10.0
     assert st["max"] == 14.0
+
+
+def test_report_aa_is_per_value_and_resamples_independent_runs(tmp_path, monkeypatch):
+    unit = {"id": "U", "ladder": "M", "case": "C", "status": "ok", "values": [1, 2],
+            "slots": ["ref", "other"], "reference": "ref",
+            "code_sha256": {f"{v}|{slot}": slot for v in (1, 2) for slot in ("ref", "other")},
+            "subgroup_size": {f"{v}|{slot}": 32 for v in (1, 2) for slot in ("ref", "other")}}
+    refused = {"id": "R", "status": "refused", "reason": "work gate failed"}
+    plan = {"battery": {"rotation": ["max", "max"], "runs_per_unit": 10, "margin": [0.98, 1.02],
+                         "claim_level": "test"}, "units": [unit, refused]}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    good = {}
+    for i in range(10):
+        zero = {(v, slot): 100.0 for v in (1, 2) for slot in ("ref", "other")}
+        one = {(1, "ref"): 101.0, (1, "other"): 100.0,
+               (2, "ref"): 110.0, (2, "other"): 100.0}
+        good[str(i)] = {"blocks": {0: zero, 1: one}, "clock": []}
+    monkeypatch.setattr(quiet, "root", lambda _label: tmp_path)
+    monkeypatch.setattr(quiet, "collect", lambda *_a, **_k: (good, []))
+    result = quiet.report("x", out_name="audit")
+    assert result["units"][1] == {"unit": "R", "status": "refused", "reason": "work gate failed",
+                                  "valid_runs": 0, "required_runs": 10, "invalid_runs": [], "clock": {}}
+    aa = {row["value"]: row["aa_within_run"] for row in result["rows"] if row["slot"] == "ref"}
+    assert aa[1]["runs"] == aa[2]["runs"] == 10
+    assert aa[1]["median"] == pytest.approx(1.01)
+    assert aa[2]["median"] == pytest.approx(1.10)
+    with pytest.raises(run.MechanismsError, match="refusing to overwrite"):
+        quiet.report("x", out_name="audit")
+
+
+@pytest.mark.parametrize("fault", ["clock", "plan", "block", "missing", "duplicate", "code", "subgroup", "nan",
+                                   "bool-rep", "malformed-steps"])
+def test_collect_rejects_corrupt_valid_runs(tmp_path, monkeypatch, fault):
+    root = tmp_path / "battery"
+    run_dir = root / "U" / "run1"
+    run_dir.mkdir(parents=True)
+    unit = {"id": "U", "values": [1], "slots": ["ref"], "repetitions": 2,
+            "batch": {"1|ref": 3}, "code_sha256": {"1|ref": "code"}, "subgroup_size": {"1|ref": 32}}
+    plan_path = root / "plan.json"
+    plan_path.write_text(json.dumps({"battery": {"rotation": ["max", "max"]}, "units": [unit]}))
+    plan_sha = quiet.provenance.sha256_file(plan_path)
+    result_dir = tmp_path / "gpu_quiet" / "runs" / "run1"
+    result_dir.mkdir(parents=True)
+    result = {"run_id": "run1", "valid": True, "steps": [
+        {"index": i, "profile": "max", "clock": "ok", "exit_code": 0} for i in range(2)]}
+    record_path = result_dir / "result.json"
+    record_path.write_text(json.dumps(result))
+    for block in range(2):
+        rows = [{"block": block, "value": 1, "slot": "ref", "rep": rep, "batch": 3,
+                 "code_sha256": "code", "subgroup_size": 32, "gpu_ns_per_dispatch": 10.0} for rep in range(2)]
+        step = {"label": "batch", "unit": "U", "block": block, "plan_sha256": plan_sha,
+                "quiet": {"TCC_QUIET_RUN": "run1", "TCC_QUIET_STEP": str(block), "TCC_CLOCK_PROFILE": "max"},
+                "rows": rows}
+        (run_dir / f"step{block:02d}.json").write_text(json.dumps(step))
+    monkeypatch.setattr(quiet, "root", lambda _label: root)
+    monkeypatch.setattr(quiet.paths, "data_dir", lambda: tmp_path)
+    assert len(quiet.collect("batch", unit, 2)[0]) == 1
+    step_path = run_dir / "step01.json"
+    step = json.loads(step_path.read_text())
+    if fault == "clock":
+        result["steps"][1]["clock"] = "mismatch"
+        record_path.write_text(json.dumps(result))
+    elif fault == "malformed-steps":
+        result["steps"] = [None, None]
+        record_path.write_text(json.dumps(result))
+    elif fault == "plan":
+        step["plan_sha256"] = "wrong"
+    elif fault == "block":
+        step["block"] = 0
+    elif fault == "missing":
+        step["rows"].pop()
+    elif fault == "duplicate":
+        step["rows"].append(step["rows"][0])
+    elif fault == "code":
+        step["rows"][0]["code_sha256"] = "wrong"
+    elif fault == "subgroup":
+        step["rows"][0]["subgroup_size"] = 64
+    elif fault == "bool-rep":
+        step["rows"][0]["rep"] = False
+    else:
+        step["rows"][0]["gpu_ns_per_dispatch"] = float("nan")
+    step_path.write_text(json.dumps(step))
+    good, bad = quiet.collect("batch", unit, 2)
+    assert not good and len(bad) == 1 and bad[0]["run_id"] == "run1"
 
 
 def test_battery_drops_profile_standard():
@@ -93,10 +197,12 @@ def test_battery_runs_every_eligible_unit_with_full_ladders():
     assert "units" not in bat
     units = quiet.units(spec, bat)
     ids = [u["id"] for u in units]
-    assert len(ids) == len(set(ids)) == 69
+    assert len(ids) == len(set(ids)) == 75
     assert {"MB-039.low", "MB-013a.full", "MB-020.full", "MB-033-medium.low"} <= set(ids)
     # corpus-derived ladders (2026-11-02): scalar-load density, its control, live accumulators
     assert {"MB-048.full", "MB-048.low", "MB-048b.full", "MB-048c.full", "MB-049.full", "MB-049.low"} <= set(ids)
+    # VOPD-off control for MB-049.low's wave32 lead (qf01_b03_retry02, 2026-11-03)
+    assert {"MB-049v.full", "MB-049v.low"} <= set(ids)
     assert not any(i.startswith(("MB-034", "MB-038", "MB-015b")) for i in ids)
     assert all("values" not in u and "slots" not in u for u in units)   # the plan takes the ladder's
     broken = {**bat, "units": [{"unit": "MB-039.full", "values": [0, 1], "slots": ["stock"]}]}

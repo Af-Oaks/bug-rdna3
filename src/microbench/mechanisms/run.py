@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -215,8 +216,11 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
         raise MechanismsError("timing requires the exploratory telemetry entry point")
     if memory not in ("host", "vram") or not 1 <= batch <= 4096:
         raise MechanismsError("memory must be host|vram and batch 1..4096")
-    if probe_pattern not in ("zero", "index", "lcg") or (probe_pattern != "zero" and not probe_bytes):
+    impulse = re.fullmatch(r"impulse:(0|[1-9][0-9]*)", probe_pattern)
+    if (probe_pattern not in ("zero", "index", "lcg") and not impulse) or (probe_pattern != "zero" and not probe_bytes):
         raise MechanismsError("invalid or unbound probe pattern")
+    if impulse and (mode == "time" or int(impulse.group(1)) >= probe_bytes // 16):
+        raise MechanismsError("impulse probe is untimed and its element must be in bounds")
     if output_oracle not in ("float", "u32-serial", "u32-independent"):
         raise MechanismsError("unknown output oracle")
     if output_oracle != "float" and iterations % 4:

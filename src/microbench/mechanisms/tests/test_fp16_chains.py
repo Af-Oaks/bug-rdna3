@@ -89,6 +89,53 @@ BB0_5:
             explore.work_loop_audit(invalid, gate)
 
 
+def test_per_value_work_gate_rejects_missing_or_mismatched_counts():
+    lad = explore.definition()["ladders"]["MB-050"]
+    assembly = """BB4:
+  s_buffer_load_b64 s[0:1], s[4:7], s2
+  s_buffer_load_b64 s[2:3], s[4:7], s3
+  v_dual_add_f32 v0, v0, v1 :: v_dual_add_f32 v2, v2, v3
+  (then repeated 33 times)
+  s_cbranch_scc0 BB4
+"""
+    assert explore.work_loop_audit(assembly, explore.work_loop_gate_for_value("MB-050", lad, 2))["passed"]
+    assert not explore.work_loop_audit(assembly, explore.work_loop_gate_for_value("MB-050", lad, 1))["passed"]
+    incomplete = json.loads(json.dumps(lad))
+    del incomplete["work_loop_gate"]["operations"]["adds"]["count_by_value"]["4"]
+    with pytest.raises(run.MechanismsError, match="exactly one count"):
+        explore.work_loop_gate_for_value("MB-050", incomplete, 2)
+    extra = json.loads(json.dumps(lad))
+    extra["work_loop_gate"]["operations"]["adds"]["count_by_value"]["16"] = 96
+    with pytest.raises(run.MechanismsError, match="exactly one count"):
+        explore.work_loop_gate_for_value("MB-050", extra, 2)
+    with pytest.raises(run.MechanismsError, match="has no count"):
+        explore.work_loop_gate_for_value("MB-050", lad, 16)
+
+
+def test_longer_density_ladder_uses_its_own_work_budget():
+    ladder = explore.definition()["ladders"]["MB-051"]
+    assert ladder["step"] == 64
+    for value in (1, 2, 4, 8):
+        gate = explore.work_loop_gate_for_value("MB-051", ladder, value)
+        assert gate["operations"]["adds"]["count"] == 128 + 2 * value
+        assert gate["operations"]["probe_loads"]["count"] == value
+
+
+def test_static_uses_requested_value_gate(tmp_path, monkeypatch):
+    assembly = tmp_path / "assembly.txt"
+    assembly.write_text("BB4:\n  s_buffer_load_b64 s[0:1], s[4:7], s2\n"
+                        "  s_buffer_load_b64 s[2:3], s[4:7], s3\n"
+                        "  v_dual_add_f32 v0, v0, v1 :: v_dual_add_f32 v2, v2, v3\n"
+                        "  (then repeated 33 times)\n  s_cbranch_scc0 BB4\n")
+    monkeypatch.setattr(run, "dispatch", lambda *_a, **_k: {
+        "subgroup_size": 32, "statistics": {}, "run_directory": str(tmp_path),
+        "representations": [{"name": "Assembly", "is_text": True, "file": str(assembly)}],
+    })
+    lad = explore.definition()["ladders"]["MB-050"]
+    assert explore._static(None, "value-gate", lad, 2, "stock-wave32", tmp_path / "s.spv")["work_loop"]["passed"]
+    assert not explore._static(None, "value-gate", lad, 1, "stock-wave32", tmp_path / "s.spv")["work_loop"]["passed"]
+
+
 def test_explore_enforces_work_loop_gate_when_broad_signature_passes(tmp_path, monkeypatch):
     # Broad signature has 4 v_pk_add_f16 instructions outside the loop, but the work loop folded to 1.
     folded_asm = """BB0:

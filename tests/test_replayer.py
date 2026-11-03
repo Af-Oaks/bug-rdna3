@@ -43,6 +43,16 @@ def test_every_stats_replay_uses_the_patched_replayer(tmp_path, monkeypatch):
     assert calls["argv"][calls["argv"].index("--num-threads") + 1] == "15"
 
 
+def test_replay_counts_failure_lines_in_recorded_log(tmp_path, monkeypatch):
+    monkeypatch.setattr(foz.toolchain, "resolve", lambda name: SimpleNamespace(path=tmp_path / name, origin="local"))
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "s.stderr.log").write_text("ok\nFAILED and timeout\nTIMEOUT\n")
+    monkeypatch.setattr(foz.provenance, "run_recorded", lambda *a, **k: SimpleNamespace(returncode=0))
+    result = foz.replay_stats(FakeSession(tmp_path), "s", tmp_path / "in.foz", tmp_path / "out.csv", env={})
+    assert result.failure_count == 2
+
+
 def _fake_build(tmp_path, monkeypatch, recorded_sha):
     binary = tmp_path / "fossilize-replay-tcc"
     binary.write_bytes(b"patched replayer")

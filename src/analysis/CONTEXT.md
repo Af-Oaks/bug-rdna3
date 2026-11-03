@@ -89,6 +89,16 @@ to the first wait on vmcnt). `per100()` adds densities per the shader's own leng
 `sample_structure()` samples and replays exactly like `isa_mix.sample_title`. Every
 count is static (a loop body counts once); every column exists in every row
 (`COUNTS`), so titles concatenate.
+As of 2026-11-03 `features()` expands RADV repeated-instruction markers before
+counting instructions, classes and load-to-wait distances, and rejects malformed
+markers. The older `n1000` CSVs were produced before this correction; their
+original dumps were discarded, so the size of any effect on those tables is not
+established. `isa_mix` has separate parsing paths that do not yet expand markers.
+`isa_repeat_audit.py` freezes a seeded sample and records a one-thread stock replay,
+retains its listing and compares old versus repeat-aware counts on the same rows;
+parsing is capped at 128 MiB and the underlying replay log scan streams. Pilot
+Control/Cyberpunk/Elden Ring compute multisets reproduced the old count pairs;
+row identity and missing-stage bias remain unresolved.
 `loop_pointer_loads` (2026-10-26, Track A3) counts `s_load*` pointer/descriptor loads (not
 `s_buffer_load` data) in blocks between a backward branch's target and the branch: invariant
 descriptor loads that `nir_opt_licm` left in a top-tested loop body. Tables written before that
