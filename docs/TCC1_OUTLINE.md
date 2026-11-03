@@ -42,7 +42,9 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   LICM, loop rotation, independent chains). [ARM1 profiles](ARM1_CORPUS.md#profiles),
   [ARM2](ARM2_COMPILER.md).
 - **Gap** (`open`): one small, self-contained example (shader + emitted ISA before/after +
-  measured time) suitable for a figure. Candidate: MB-013b (occupancy-only, b04) with
+  measured time) suitable for a figure. Strongest candidate now: MB-049v at low
+  occupancy (same shader, VOPD on/off: 1.14–1.59×, registers and occupancy equal).
+  Other candidate: MB-013b (occupancy-only, b04) with
   MB-039u full vs low (b02/b03): the same FP32 chain is hidden at full occupancy
   (1.03–1.05×) and exposed at low (1.89–1.90×); clocked-twin qualification pending.
 
@@ -55,13 +57,13 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   oracles; quiet runs with the desktop detached, clocks held at `max` (top DPM level) and
   verified from in-window gpu_metrics samples, 10 valid runs per unit with a palindromic A/A.
   [GPU_CLOCKS](../.rules/GPU_CLOCKS.md), [quiet-run plan](plans/GPU_QUIET_RUN_AND_CLOCKS.md).
-- **Battery validity** (`pilot`, `open`): b01–b12 produced exploratory readings, 50/50
+- **Battery validity** (`pilot`, `open`): b01–b17 produced exploratory readings for all 79 eligible units, 50/50
   or 20/20 valid runs each and retained-run integrity audits passing. b03 needed a
   third label (`qf01_b03_retry02`): the first lost console isolation and the second
   was refused while a desktop editor held the GPU; the client list was never
   relaxed. A per-value A/A correction reclassifies one b02 reading as within noise.
   The runner reports plan refusals as incomplete and runs a root-visible preflight
-  before rehearsals. b13–b14 remain, then b15 (density) and b16 (MB-049v, MB-036u, MB-037u). Four
+  before rehearsals. Four cells remain unresolved under the noise gates (MB-030, MB-027.low). Four
   ladders were found to time something else than their question (MB-036, MB-037, MB-039
   loop-bound; MB-020 compiles identically) and got loop-amortized replacements or a null record. Each batch's
   static claims come from untimed audits whose code hashes match the timed plan.
@@ -97,7 +99,9 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   at full occupancy (MB-048; the MB-048b fixed-index control keeps the gap, so it is
   not index arithmetic); a spill-associated cliff (MB-049 LIVE 128: 15× full, 24–27×
   low); at low occupancy wave32 beats wave64 by 13–59% as accumulators grow, where
-  only wave32 has VOPD pairs (MB-049v isolates this next); FP32 dependency latency
+  only wave32 has VOPD pairs, and turning pairing off reproduces the whole gap
+  (MB-049v); at corpus-calibrated scalar-load densities the wave-size penalty shrinks
+  to ≤9% (MB-050/051, frozen b15); FP32 dependency latency
   matters only below a few resident waves (MB-013b, MB-039u); a lane-32 branch split
   costs wave64 the full divergence penalty and wave32 nothing (MB-014); an
   instruction-cache cliff (≈2.2×) appears past 32 KiB only at low occupancy (MB-018);
@@ -144,6 +148,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
+- 2026-11-03: b13–b17 recorded; battery complete (79 units); MB-049v VOPD result; figure candidate.
 - 2026-11-03: b08–b12 recorded (MB-036u/MB-037u added, memory-pattern reversals).
 - 2026-11-03: b05–b07 recorded (instruction cache, lane-mask remedies, MB-020 null).
 - 2026-11-03: b03 (retry02) and b04 recorded; exploratory examples and figure candidate updated.

@@ -5448,3 +5448,92 @@ on the first attempt**, every step `clock: ok`. Retained-run audit passes
 
 Gates: identity, coverage (40/40), execution and clock PASS; interpretation
 exploratory.
+
+## qf01_b15 — frozen corpus-density comparison MB-050/MB-051 (`max`, 2026-11-03)
+
+Run exactly as frozen in the batch plan (`max,max`, 10 valid runs per unit, full
+1/2/4/8 LOADS ladders, stock/stock-wave32). **40/40 unit-runs valid on the first
+attempt**, every step `clock: ok`; recorded subgroups 64/32 in every unit, so the
+wave contrast is usable. Retained-run audit passes (`qf01_b15/report_integrity01/`).
+Reference CV ≤0.57% (no cell unresolved); every per-value A/A inside [0.98, 1.02]
+(widest MB-050.full LOADS=2, [0.996, 1.014], half-width 0.009). Exploratory.
+- **Primary (wave64/wave32 at each LOADS).** MB-051 (64 adds per pass, the
+  lower density): full 0.999/1.000/0.989/0.985, low 1.001–1.003, **all
+  equivalent**. MB-050 (the longer-loop density candidate): low 1.001–1.003,
+  equivalent; full 0.991/1.003/1.002 at LOADS 1/2/4 and **0.909 [0.905, 0.912] at
+  LOADS 8**, beyond twice its A/A half-width (0.006). So at these calibrated
+  densities the wave32 scalar-load penalty MB-048 showed (wave64 0.63× at 16
+  loads, b02) **appears only at MB-050's top density at full occupancy** and is
+  absent at MB-051's.
+- **Secondary (vs LOADS 1, same ladder, case and slot).** MB-051: full 1.006–1.064×,
+  low 1.007–1.161× at LOADS 2–8; MB-050: full 1.002–1.171× (wave32 1.171 at 8,
+  wave64 1.078), low 1.021–1.277×. More LOADS also adds address arithmetic and
+  probe additions (frozen caveat): these are not isolated scalar-load costs.
+- **Reading for the corpus link.** MB-048's large wave-size effect was produced at
+  densities above the sampled title medians; at the calibrated, lower densities
+  it shrinks to ≤9% and only at the highest LOADS. This tempers the b02
+  framing ("RADV's wave32 preference would cost most exactly there"): under the
+  tested static-density analogy the cost is small. Absolute MB-050/MB-051 times are
+  not compared (different useful work and loop budgets); the static density is
+  descriptive, not a game-workload or dynamic-instruction match; clocked twins
+  remain unqualified.
+
+Gates: identity, coverage (40/40), execution and clock PASS; frozen comparison
+reported as specified; interpretation exploratory.
+
+## qf01_b16 — MB-049v answers the VOPD question; MB-036u.low (`max`, 2026-11-03)
+
+Units MB-049v.low, MB-049v.full, MB-036u.low: **30/30 unit-runs valid on the
+first attempt**, every step `clock: ok`. Retained-run audit passes
+(`qf01_b16/report_integrity01/`). CV 0.02–0.68%; every per-value A/A inside
+[0.98, 1.02] (widest MB-049v.low LIVE=64, [0.988, 1.006]). The timed code is
+the code of the static audit `static_MB-049v_20261103` (equal VGPRs and subgroups
+per SIMD between stock-wave32 and novopd; novopd 0 VOPD). Clock-held exploratory.
+- **MB-049v.low: wave32's lead at low occupancy is its VOPD dual issue.**
+  novopd/stock-wave32 = **1.142, 1.334, 1.593** at LIVE 8/32/64, matching
+  wave64/wave32 = 1.131, 1.323, 1.585 (b03 MB-049.low: 1.13, 1.33, 1.59); novopd's
+  times equal wave64's within 1% (221 vs 219, 103.8 vs 102.9, 86.8 vs 86.4 µs).
+  Removing pairing alone, at fixed wave size, registers and occupancy, accounts
+  for the entire wave-size gap. This settles the b03 candidate for this kernel.
+- **MB-049v.full**: novopd is 1.18/1.24/1.26× stock-wave32, while wave64 (no
+  VOPD) is 0.98/0.99/1.05×. At full occupancy wave64 reaches what wave32 needs
+  VOPD for, and wave32 without VOPD is the slowest slot. Candidate (not
+  tested): wave64 issues each VALU instruction over both SIMD halves, which
+  gives it the throughput VOPD gives wave32 once enough waves hide latency.
+- **MB-036u.low** (loop-amortized FP32 add chains): serial/independent **1.97×
+  (wave64) / 2.49× (wave32)**, against MB-036.low's 1.20/1.34× (b10): the
+  amortized ladder now measures the chain. Wave64 1.27× wave32 with independent
+  chains (wave32 pairs them; static VOPD 38), equal when serial (1.006).
+
+**Compiler implication (exploratory):** for ILP-rich, register-heavy code at low
+occupancy (the worst-uplift pattern), RADV's wave32 choice pays off only through
+VOPD; a scheduling change that loses pairing would cost up to 1.6× there, while at
+full occupancy wave64 would be an equal alternative.
+
+Gates: identity, coverage (30/30), execution and clock PASS; interpretation
+exploratory (single battery, no clocked twin).
+
+## qf01_b17 — loop-amortized FP32/FP16 chains at full and FP16 low (`max`, 2026-11-03)
+
+Units MB-036u.full, MB-037u.fp16_full, MB-037u.fp16_low: **30/30 unit-runs valid
+on the first attempt**, every step `clock: ok`. Retained-run audit passes
+(`qf01_b17/report_integrity01/`). CV 0.04–1.02%; every per-value A/A inside
+[0.98, 1.02]. Static audits `static_MB-036u_20261103` and `static_MB-037u_20261103`
+(frozen work-loop gates 64 FP32 adds and 120 FP16 add/sub per pass). Clock-held
+exploratory.
+- **MB-036u.full**: serial/independent 1.042× (wave64) / 1.027× (wave32); with
+  MB-036u.low (b16: 1.97/2.49×) the FP32 add chain behaves like the FMA chain
+  (MB-039u: 1.03–1.05× full, 1.89–1.90× low).
+- **MB-037u**: fp16_full serial/independent 1.041× in both wave sizes; fp16_low
+  **1.49× (wave64) / 1.70× (wave32)** (MB-037.fp16_low: 1.035/1.050×). The
+  amortized ladder now exposes the FP16 chain. Limitation: the binary16 cases
+  stay short (fp16_low 9.2–15.7 µs per dispatch), so fixed per-dispatch cost
+  remains part of each time and the low-occupancy ratio is a lower bound.
+  Wave64 1.14× wave32 with independent FP16 chains, equal when serial.
+
+**Across the dependency ladders (b01–b17):** FP32 FMA, FP32 add and FP16 add
+chains are exposed only at low occupancy (1.5–2.5×) and hidden at full
+(1.03–1.05×); the original MB-036/037/039 ladders mostly timed loop control.
+
+Gates: identity, coverage (30/30), execution and clock PASS; interpretation
+exploratory.
