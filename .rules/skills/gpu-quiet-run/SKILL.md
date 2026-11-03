@@ -9,7 +9,7 @@ Agents run only:
 - `python3 -I scripts/gpu_quiet_run.py --self-test`
 - `python3 -I scripts/gpu_quiet_run.py --dry-run [--calibrate | --profiles P,...] -- CMD`
 
-- `scripts/clock/<max|standard|max-od|sclk6|mclk6|both6|auto>.sh` (add `--dry-run` to preview)
+- `scripts/clock/<max|standard|both6|auto>.sh` (add `--dry-run` to preview)
   only when `/usr/local/libexec/tcc-gpu/gpu_quiet_run.py` exists (user-installed helper).
   Without it, sudo would ask for a password: give the command to the user instead.
   Always return to `auto.sh` when done; such timings are exploratory only.

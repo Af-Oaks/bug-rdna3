@@ -103,6 +103,11 @@ After quiet_battery02: `step` and `load` write in-window clock evidence
 of hwmon averages; `step` accepts a comma-separated pack of units (reverse unit order on
 odd blocks); `estimate_step_s`/`estimate_run_s` are the step-time model the orchestrator
 uses for packs and ETA (fitted on 02, within ~1%); the load floor is 2 s / 3 repetitions.
+`battery.json` now carries an explicit `units` selection (user decision 2026-11-02: fewer,
+significant tests): 22 units across 12 families, values at the endpoints and knee of the
+exploratory results, each with its reason, and a `dropped` list. `units()` validates it
+(values/slots inside the ladder, reference slot present, not timing-blocked); `_plan_unit`
+plans only those values/slots. One battery per profile (`max`, `both6`).
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a

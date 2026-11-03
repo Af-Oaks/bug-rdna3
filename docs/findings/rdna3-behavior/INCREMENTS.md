@@ -4539,3 +4539,24 @@ estimates use the rehearsal's measured repetitions (02 underestimated `low` by 3
 step-time model (within ~1% of 02) drives packing several units per quiet run and the ETA;
 the load floor drops to 2 s / 3 repetitions. Full battery: 59 units, 17 packs, 170 quiet
 runs, estimated ~3 h 15 min including calibration and plan (unpacked at the old floor ~5 h).
+
+## Quiet battery consolidated to 22 units (design, 2026-11-02)
+
+User decision: fewer, significant tests; profiles only `max` and `both6` (OverDrive, sclk and
+mclk +6% together), one battery each, run by the user. The 59 eligible (ladder, case) units
+are reduced to 22 in 12 families (`src/microbench/mechanisms/battery.json`, `units` with a
+reason per unit and a `dropped` map), sized from the exploratory results above:
+- **Latency exposure moves to the occupancy axis.** MB-013b (FMA chain) and MB-013c (DRAM
+  chain) at ≥8, 4 and 1 waves per SIMD (LDS cap) put one wave on every SIMD, instead of the
+  `.low` ALU cases that use half the SIMDs and were loop-overhead-bound (MB-039.low in
+  quiet_battery01). MB-036/037/039 keep only their throughput (`full`) cases.
+- **Ladders keep endpoints and knee**: e.g. MB-015 strides 1/8/32, MB-017 loads 1/4/16,
+  MB-018 bodies 18.7/37 KB, MB-025 heaps 64/65,536.
+- **Out**: answered nulls (MB-013a, MB-020), resolved remedies (MB-023b/c), throughput cases
+  whose effects were n.s. or linear (MB-016/017/018/024/025 `full`), and qualification or
+  observability variants whose checking arithmetic confounds timing (MB-026, MB-028–031),
+  MB-032 and MB-033-medium (subsumed by MB-033's endpoints).
+Mechanisms are not merged into one kernel: a mixed kernel cannot attribute its time to one
+mechanism (the isolation argument of van Stigt et al. 2022, §4), so units are combined at the
+run level instead: five packs of 3–6 units share each quiet run, every unit with its own
+palindromic A/A. Estimate: 50 quiet runs, ~45 min plus ~4 min calibration and plan.

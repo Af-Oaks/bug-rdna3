@@ -4,10 +4,10 @@
     python3 -I scripts/gpu_quiet_run.py --self-test                     # no root, no GPU change
     python3 -I scripts/gpu_quiet_run.py --dry-run --profiles max,max -- CMD ...    # read-only plan
     sudo python3 -I scripts/gpu_quiet_run.py --calibrate --label ref -- CMD ...
-    sudo python3 -I scripts/gpu_quiet_run.py --profiles max,sclk6,mclk6,both6,both6,mclk6,sclk6,max \
+    sudo python3 -I scripts/gpu_quiet_run.py --profiles both6,both6 \
          --label NAME -- CMD ...
     sudo python3 -I scripts/gpu_quiet_run.py --restore /run/tcc-gpu-quiet/<run-id>.json
-    sudo python3 -I scripts/gpu_quiet_run.py --set max|standard|max-od|sclk6|mclk6|both6|auto [--for S]
+    sudo python3 -I scripts/gpu_quiet_run.py --set max|standard|both6|auto [--for S]
         (or scripts/clock/<profile>.sh; exploratory clock setting outside a quiet run, logged)
 
 Rules: .rules/GPU_CLOCKS.md. Design and rationale: docs/plans/GPU_QUIET_RUN_AND_CLOCKS.md.
@@ -93,9 +93,11 @@ LEASE = REPO / "build/research-campaign.gpu.lock"   # core.gpuclock.lease_path()
 #      boosts to ~2560-2610 MHz under load). The reference profile.
 # standard: profile_standard (UMD pstate, ~1534 MHz here). Kept for --set only; user decision
 #      2026-11-02: too low to be useful, not a quiet-run step.
-# max-od, sclk6, mclk6, both6: OverDrive min=max at the reference / +6% sclk / mclk / both.
+# both6: OverDrive min=max at +6% of the reference on sclk and mclk together. User decision
+#      2026-11-02: only `max` and `both6`, each run as its own battery by the user (max-od,
+#      sclk6 and mclk6 removed; per-clock attribution is therefore not available).
 CALIBRATION_PROFILE = "max"
-OD_PROFILES = ("max-od", "sclk6", "mclk6", "both6")
+OD_PROFILES = ("both6",)
 QUIET_PROFILES = ("max", *OD_PROFILES)
 PROFILES = ("max", "standard", *OD_PROFILES)
 DPM_FILES = ("pp_dpm_sclk", "pp_dpm_mclk")
@@ -222,8 +224,7 @@ def od_targets(profile: str, ref: dict, od: dict) -> tuple[int, int]:
     """Frequencies for an OD profile: the reference, or at most MAX_RAISE above it (floored)."""
     s, m = int(ref["sclk_mhz"]), int(ref["mclk_mhz"])
     up = lambda f: math.floor(f * MAX_RAISE)  # noqa: E731
-    sclk, mclk = {"max-od": (s, m), "sclk6": (up(s), m), "mclk6": (s, up(m)),
-                  "both6": (up(s), up(m))}[profile]
+    sclk, mclk = {"both6": (up(s), up(m))}[profile]
     for name, value, base in (("SCLK", sclk, s), ("MCLK", mclk, m)):
         if value > base * MAX_RAISE:
             raise QuietError(f"{profile}: {name} {value} MHz exceeds +6% of {base} MHz")
@@ -1172,25 +1173,23 @@ def self_test() -> int:
     check(od["SCLK"] == {0: 500, 1: 2565} and od["MCLK"] == {0: 97, 1: 1249}, "OD index lines")
     check(od["RANGE"] == {"SCLK": (500, 3000), "MCLK": (97, 1500)}, "OD_RANGE")
     ref = {"sclk_mhz": 2000, "mclk_mhz": 1218}
-    check(od_targets("max-od", ref, od) == (2000, 1218), "control equals reference")
     dpm = parse_dpm("S: 40Mhz *\n1: 500Mhz \n2: 2213Mhz \n")
     check(dpm == [(1, 500), (2, 2213)] and max(dpm) == (2, 2213), "DPM table: deep sleep skipped, top level")
     check(max(parse_dpm("0: 96Mhz *\n1: 456Mhz\n2: 772Mhz\n3: 1218Mhz\n")) == (3, 1218), "mclk top level")
     check(set(QUIET_PROFILES).isdisjoint({"standard"}) and CALIBRATION_PROFILE in QUIET_PROFILES,
           "profile_standard is not a quiet-run step")
-    check(od_targets("sclk6", ref, od) == (2120, 1218), "sclk +6% floored")
-    check(od_targets("mclk6", ref, od) == (2000, 1291), "mclk +6% floored")
-    check(od_targets("both6", ref, od) == (2120, 1291), "both +6%")
+    check(od_targets("both6", ref, od) == (2120, 1291), "both +6% floored")
+    check(OD_PROFILES == ("both6",) and QUIET_PROFILES == ("max", "both6"), "only max and both6")
     for p in OD_PROFILES:
         s, m = od_targets(p, ref, od)
         check(s <= 2000 * MAX_RAISE and m <= 1218 * MAX_RAISE, f"{p} never above +6%")
     try:
-        od_targets("mclk6", {"sclk_mhz": 2000, "mclk_mhz": 1450}, od)
+        od_targets("both6", {"sclk_mhz": 2000, "mclk_mhz": 1450}, od)
         check(False, "out-of-range target refused")
     except QuietError:
         check(True, "")
     try:
-        od_targets("sclk6", ref, parse_od("OD_SCLK:\n0: 500Mhz\n"))
+        od_targets("both6", ref, parse_od("OD_SCLK:\n0: 500Mhz\n"))
         check(False, "unknown OD format refused")
     except QuietError:
         check(True, "")

@@ -13,7 +13,8 @@ Executes the quiet-run battery of microbenchmarks (10 valid runs per unit):
 
 Usage:
     ./scripts/run_quiet_battery.sh --dry-run                      # packs, estimate, preflight
-    ./scripts/run_quiet_battery.sh                                # full battery (label quiet_full01)
+    ./scripts/run_quiet_battery.sh                                # consolidated battery at `max`
+    ./scripts/run_quiet_battery.sh --profile both6                # the same at OverDrive +6% (another day)
     ./scripts/run_quiet_battery.sh --units MB-039.full,MB-039.low --label NAME
 Run it as your user; only the gpu_quiet_run.py calls use sudo.
 """
@@ -44,7 +45,8 @@ CALIBRATION_S = 25.0      # quiet run around the 10 s calibration load
 PLAN_FIXED_S = 10.0       # build, negative controls (measured: quiet_battery02 plan phase)
 PLAN_PER_COMBO_S = 1.1    # static compile + exact validation per (value, slot)
 BAR_WIDTH = 30
-DEFAULT_LABEL = "quiet_full01"   # 01 ran at profile_standard; 02 at `max` with hwmon verification
+PROFILES = ("max", "both6")      # user decision 2026-11-02: one battery per profile, run by the user
+DEFAULT_LABEL = "quiet_core01"    # consolidated selection; the profile is appended: quiet_core01_max
 DEFAULT_RUNS = 10
 
 
@@ -77,7 +79,7 @@ def format_duration(seconds: float) -> str:
 
 def combos(spec: dict, unit: dict) -> int:
     lad = spec["ladders"][unit["ladder"]]
-    return len(lad["values"]) * len(lad["profiles"])
+    return len(unit.get("values", lad["values"])) * len(unit.get("slots", lad["profiles"]))
 
 
 def est_step(spec: dict, bat: dict, unit: dict) -> float:
@@ -289,7 +291,9 @@ def dry_run(args, spec: dict, bat: dict, python_bin: str, units_filter: list[str
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--label", default=DEFAULT_LABEL, help=f"Battery label (default: {DEFAULT_LABEL})")
+    parser.add_argument("--profile", choices=PROFILES, default="max",
+                        help="clock profile of both steps of every run (default: max; both6 needs OverDrive)")
+    parser.add_argument("--label", default=None, help=f"Battery label (default: {DEFAULT_LABEL}_<profile>)")
     parser.add_argument("--units", default=None, help="Comma-separated unit IDs (default: every eligible unit)")
     parser.add_argument("--runs", type=int, default=DEFAULT_RUNS, help=f"Valid runs per unit (default: {DEFAULT_RUNS})")
     parser.add_argument("--dry-run", action="store_true", help="Preflight, packs and time estimate; changes nothing")
@@ -312,7 +316,9 @@ def main(argv: list[str] | None = None) -> int:
 
     python_bin = _get_python()
     units_filter = [u.strip() for u in args.units.split(",")] if args.units else None
+    args.label = args.label or f"{DEFAULT_LABEL}_{args.profile}"
     spec, bat = explore.definition(), quiet.battery()
+    bat = {**bat, "rotation": [args.profile] * len(bat["rotation"])}
     blocks = len(bat["rotation"])
 
     if args.report_only:

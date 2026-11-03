@@ -119,7 +119,35 @@ def battery() -> dict:
     return bat
 
 
+def _eligible(mb: str, lad: dict, bat: dict) -> bool:
+    if lad.get("execution_blocked_values"):
+        return False
+    return not (lad.get("timing_blocked") and mb not in bat["timing_block_overrides"])
+
+
 def units(spec: dict, bat: dict) -> list[dict]:
+    """The battery's units: its explicit `units` selection (values/slots subsets, with reasons),
+    or, without one, every eligible (ladder, case)."""
+    if bat.get("units"):
+        out = []
+        for sel in bat["units"]:
+            mb, _, case = sel["unit"].rpartition(".")
+            lad = spec["ladders"].get(mb)
+            if lad is None or case not in lad["cases"]:
+                raise run.MechanismsError(f"battery unit {sel['unit']}: no such ladder/case")
+            if not _eligible(mb, lad, bat):
+                raise run.MechanismsError(f"battery unit {sel['unit']}: ladder is blocked from timing")
+            values = [int(v) for v in sel.get("values", lad["values"])]
+            slots = list(sel.get("slots", lad["profiles"]))
+            if not set(values) <= {int(v) for v in lad["values"]} or not set(slots) <= set(lad["profiles"]):
+                raise run.MechanismsError(f"battery unit {sel['unit']}: values/slots outside the ladder")
+            if lad["reference"] not in slots:
+                raise run.MechanismsError(f"battery unit {sel['unit']}: reference slot {lad['reference']} missing")
+            out.append({"id": sel["unit"], "ladder": mb, "case": case, "values": values, "slots": slots,
+                        "family": sel.get("family"), "why": sel.get("why")})
+        if len({u["id"] for u in out}) != len(out):
+            raise run.MechanismsError("battery units repeat")
+        return out
     out = []
     for mb, lad in spec["ladders"].items():
         if lad.get("execution_blocked_values"):
@@ -251,7 +279,8 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     lad = spec["ladders"][unit["ladder"]]
     case = spec["cases"][unit["case"]]
     tag = f"q{label}_{unit['id']}"
-    values, slots = [int(v) for v in lad["values"]], list(lad["profiles"])
+    values = [int(v) for v in unit.get("values", lad["values"])]
+    slots = list(unit.get("slots", lad["profiles"]))
     spvs = _spvs(session, lad, values)
     static = [explore._static(session, tag, lad, v, s, spvs[v]) for v in values for s in slots]
     floor = int(lad.get("min_signature", 1))

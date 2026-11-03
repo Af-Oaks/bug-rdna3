@@ -47,10 +47,11 @@ to `auto` (`scripts/clock/auto.sh`, or `--for SECONDS` when setting) before a qu
 | Profile | Setting | Purpose |
 |---|---|---|
 | `max` | `manual` + `pp_dpm_sclk`/`pp_dpm_mclk` masked to the top DPM level (2213/1218 MHz on the RX 7800 XT) | stock maximum without the firmware boost above it (`auto` boosts to ~2.6 GHz); **reference** |
-| `max-od` | `manual` + OverDrive min=max at the measured reference | control: the OD mechanism alone must not change time |
-| `sclk6` | shader clock ×≤1.06, memory at reference | shader-clock sensitivity |
-| `mclk6` | memory clock ×≤1.06, shader at reference | memory-clock sensitivity |
-| `both6` | both ×≤1.06 | interaction |
+| `both6` | `manual` + OverDrive min=max at ×≤1.06 of the reference, shader and memory together | combined clock sensitivity |
+
+User decision 2026-11-02: only these two. The user runs the same battery once per profile
+(`run_quiet_battery.sh --profile max|both6`), on different days; `max-od`, `sclk6` and
+`mclk6` were removed.
 
 - The reference is **measured**, never assumed: `--calibrate` runs a load under `max` and
   records the median in-window sclk/mclk (≥20 samples) in `data/gpu_quiet/reference.json`
@@ -65,8 +66,10 @@ to `auto` (`scripts/clock/auto.sh`, or `--for SECONDS` when setting) before a qu
   reboot). It is off by default; enabling it is the user's decision. Until then only
   `max` can run. An unverified `pp_od_clk_voltage` layout is refused, not guessed.
 - First use of each OD profile is a ≤10 s smoke step before any real campaign.
-- `max` and `max-od` must agree (paired ratio within the frozen equivalence margin)
-  before any +6% result is interpreted.
+- `max` against `both6` is an unpaired, cross-battery comparison: report each battery's
+  own A/A noise floor and run-level CIs, and compare medians with a run-resampled interval.
+  Without an OD-at-reference control, a `both6` difference includes any OverDrive-mechanism
+  effect; say so.
 
 ## Nothing perturbs the measurement
 
@@ -157,18 +160,17 @@ is in the [cycle counter plan](../docs/plans/CYCLE_COUNTER_INSTRUMENTATION.md).
 
 ## Bottleneck attribution from the profiles
 
-Elasticity e = ln(T_ref / T_profile) / ln(f_profile / f_ref) per clock, from paired
-per-block ratios. e ≈ 1: bound by that clock; e ≈ 0: insensitive. The categories
-`sclk-bound` (e_s ≥ 0.8), `mclk-bound` (e_m ≥ 0.8), `neither` (both < 0.2) and `mixed`
-are judgments frozen before data. Classify only if each ratio's 95% interval is within
-±1%; otherwise `unresolved`. `both6` checks additivity (e_b ≈ e_s + e_m). The fabric
-clock is not controlled: record it where exposed and name it as an alternative for
-`neither`. A power-limited step fails clock verification instead of being attributed.
+Combined elasticity e_b = ln(T_max / T_both6) / ln(1.06), from the two batteries'
+run-level medians. e_b ≈ 1: bound by the core/memory clocks; e_b ≈ 0: insensitive (fabric,
+fixed latency or launch cost). With both clocks raised together, sclk-bound and mclk-bound
+cannot be told apart; that needs separate profiles, removed by user decision. Classify only
+if the ratio's 95% interval is within ±1%; otherwise `unresolved`. The fabric clock is not
+controlled: record it where exposed. A power-limited step fails clock verification instead of being attributed.
 
 ## Order and blocks
 
-Use a palindromic rotation inside each invocation (for example `max,sclk6,mclk6,
-both6,both6,mclk6,sclk6,max`) so drift cancels within the unit. Repeat
+Each invocation runs two steps of one profile; step 1 reverses the order of the packed units
+and of their combinations (palindrome), so drift cancels within the unit. Repeat
 invocations for the block budget in METHODOLOGY; every invocation is a complete unit.
 Timing claims still need every METHODOLOGY gate; the quiet run supplies clock control
 and isolation evidence, not correctness, A/A calibration or review.

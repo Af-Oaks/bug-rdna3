@@ -6,7 +6,10 @@ Status 2026-11-02: quiet_battery01 (MB-039.full/.low, 10 valid runs each) ran un
 `standard-od` is renamed `max-od`; telemetry is buffered in memory and dirty pages are
 flushed before each step. After quiet_battery02 (same day): the clock is verified from
 in-window evidence written by the step, units are packed per quiet run, and the load floor
-is 2 s. Where this plan still says `standard`, read `max`;
+is 2 s. Later the same day (user decision): only `max` and `both6` (OverDrive, sclk and mclk
++6% together) remain, run as separate batteries by the user; `max-od`, `sclk6` and `mclk6` are
+removed, so the per-clock attribution below is historical. The battery is the consolidated
+22-unit selection in `battery.json`. Where this plan still says `standard`, read `max`;
 [.rules/GPU_CLOCKS.md](../../.rules/GPU_CLOCKS.md) is current.
 Rules: [.rules/GPU_CLOCKS.md](../../.rules/GPU_CLOCKS.md). Owner:
 [`scripts/gpu_quiet_run.py`](../../scripts/gpu_quiet_run.py). Skill: `gpu-quiet-run`.
