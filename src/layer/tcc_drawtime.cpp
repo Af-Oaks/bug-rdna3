@@ -1,0 +1,1027 @@
+// VK_LAYER_TCC_drawtime: per-draw / per-dispatch GPU timestamps for replays (T1),
+// in-place amplification of one pipeline (T5) and performance counters (T4).
+// Plan: docs/plans/JOIN_TOOLING_PLAN.md. Context: src/layer/CONTEXT.md.
+//
+// Environment (read once at vkCreateInstance):
+//   TCC_DRAWTIME_OUT     output directory (required; the layer is a pass-through without it)
+//   TCC_DRAWTIME_MODE    timestamps (default) | off  — serial isolation is RADV_DEBUG=syncshaders
+//   TCC_DRAWTIME_TOP     first (default): top-of-pipe only at a command buffer's first action;
+//                        all: top-of-pipe before every action (span = t1 - t0 per action)
+//   TCC_DRAWTIME_FRAMES  "a-b": write only submissions made after a..b presents (the frame a
+//                        submission belongs to; apps record command buffers frames ahead, so
+//                        recording is instrumented from a-8 on)
+//   TCC_AMPLIFY          "<driver pipeline hash hex>:<K>": re-issue that pipeline's draws and
+//                        dispatches K times in place (timestamps cover all K)
+// Outputs in TCC_DRAWTIME_OUT: meta.json, pipelines.jsonl (one row per pipeline: layer id,
+// kind, driver pipeline hash and per-executable statistics), events.bin (one 104-byte record per
+// instrumented draw/dispatch/trace: frame, submission, command buffer, sequence, kind,
+// pipeline id, parameters, begin/end ticks).
+#include <vulkan/vk_layer.h>
+#include <vulkan/vulkan.h>
+
+#include <atomic>
+#include <cinttypes>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <initializer_list>
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#define EXPORT extern "C" __attribute__((visibility("default")))
+
+namespace {
+
+constexpr uint32_t kPoolQueries = 4096;
+constexpr uint32_t kNoQuery = 0xffffffffu;
+const char *kLayerName = "VK_LAYER_TCC_drawtime";
+
+void *key(const void *dispatchable) { return *(void *const *)dispatchable; }
+
+struct Config {
+    std::string out;
+    bool timestamps = true;
+    bool top_all = false;   // TCC_DRAWTIME_TOP=all: top-of-pipe per action; else only the first per command buffer
+    int64_t frame_lo = -1, frame_hi = -1;
+    uint64_t amplify_hash = 0;
+    uint32_t amplify_k = 1;
+};
+
+struct Writer {
+    std::mutex m;
+    FILE *events = nullptr, *pipelines = nullptr;
+    ~Writer() {
+        if (events) fclose(events);
+        if (pipelines) fclose(pipelines);
+    }
+};
+
+Config g_cfg;
+Writer g_out;
+std::atomic<uint64_t> g_frame{0}, g_submit{0}, g_cb_id{0}, g_pipe_id{0};
+
+// Call counters per hook (written to calls.json at exit): where the layer's CPU time can go.
+enum Counter { C_DRAW, C_DISPATCH, C_BIND, C_BEGIN, C_RESET_CB, C_RESET_POOL, C_SUBMIT, C_PRESENT, C_ALLOC,
+               C_FREE, C_PIPELINES, C_EXECUTE, C_GDPA, C_GIPA, C_COUNT };
+const char *kCounterNames[] = {"draw", "dispatch", "bind", "begin", "reset_cb", "reset_pool", "submit", "present",
+                               "alloc", "free", "create_pipelines", "execute", "get_device_proc_addr", "get_instance_proc_addr"};
+std::atomic<uint64_t> g_calls[C_COUNT];
+inline void count(Counter c) { g_calls[c].fetch_add(1, std::memory_order_relaxed); }
+
+struct InstanceData {
+    VkInstance instance;
+    PFN_vkGetInstanceProcAddr gipa;
+    PFN_vkDestroyInstance DestroyInstance;
+    PFN_vkGetPhysicalDeviceProperties GetPhysicalDeviceProperties;
+    PFN_vkGetPhysicalDeviceQueueFamilyProperties GetPhysicalDeviceQueueFamilyProperties;
+    PFN_vkEnumerateDeviceExtensionProperties EnumerateDeviceExtensionProperties;
+};
+
+struct Event {
+    uint32_t kind;          // index into kKinds
+    uint64_t pipeline;      // layer pipeline id (0 = none bound)
+    uint32_t p[4];          // vertex/index count, instance count, group counts...
+    uint32_t pool;          // pool index within the command buffer
+    uint32_t qt, qb;        // top-of-pipe query (kNoQuery when not written) and bottom-of-pipe query
+    uint32_t repeats;       // amplification factor applied (1 = none)
+    uint64_t secondary = 0; // layer cb id of an executed secondary (kind = execute)
+};
+
+// Event kinds (Event::kind) in order: meta.json "kinds".
+
+struct DeviceData;
+
+struct CmdState {
+    DeviceData *dev = nullptr;
+    VkCommandBuffer cb = VK_NULL_HANDLE;
+    VkCommandPool pool_owner = VK_NULL_HANDLE;
+    uint64_t id = 0;
+    bool primary = true;
+    bool instrument = false;     // decided at begin (frame range)
+    uint64_t recorded_frame = 0;
+    uint64_t bound_gfx = 0, bound_compute = 0, bound_rt = 0;          // layer pipeline ids
+    uint32_t reps_gfx = 1, reps_compute = 1, reps_rt = 1;            // amplification per bind point
+    std::vector<VkQueryPool> pools;
+    uint32_t next_query = 0;
+    std::vector<Event> events;
+    // pending readback: set at submit, cleared when read
+    std::atomic<bool> pending{false};   // read lock-free by reset_state
+    uint64_t submit_seq = 0, submit_frame = 0;
+    uint32_t submit_queue = 0;   // layer queue index (order of first submission)
+};
+
+struct PipelineInfo {
+    uint64_t id;
+    uint64_t driver_hash;
+};
+
+struct DeviceData {
+    VkDevice device;
+    InstanceData *inst;
+    PFN_vkGetDeviceProcAddr gdpa;
+    bool exec_props = false;
+    double period_ns = 1.0;
+    uint64_t ts_mask = ~0ull;
+#define DEV_FN(name) PFN_vk##name name = nullptr;
+    DEV_FN(DestroyDevice) DEV_FN(CreateGraphicsPipelines) DEV_FN(CreateComputePipelines)
+    DEV_FN(CreateRayTracingPipelinesKHR) DEV_FN(AllocateCommandBuffers) DEV_FN(FreeCommandBuffers)
+    DEV_FN(BeginCommandBuffer) DEV_FN(ResetCommandBuffer) DEV_FN(ResetCommandPool)
+    DEV_FN(DestroyCommandPool) DEV_FN(CmdBindPipeline) DEV_FN(CmdDraw) DEV_FN(CmdDrawIndexed)
+    DEV_FN(CmdDrawIndirect) DEV_FN(CmdDrawIndexedIndirect) DEV_FN(CmdDrawIndirectCount)
+    DEV_FN(CmdDrawIndexedIndirectCount) DEV_FN(CmdDrawMeshTasksEXT) DEV_FN(CmdDispatch)
+    DEV_FN(CmdDispatchBase) DEV_FN(CmdDispatchIndirect) DEV_FN(CmdTraceRaysKHR)
+    DEV_FN(CmdExecuteCommands) DEV_FN(QueueSubmit) DEV_FN(QueueSubmit2) DEV_FN(QueuePresentKHR)
+    DEV_FN(CmdWriteTimestamp) DEV_FN(CreateQueryPool) DEV_FN(DestroyQueryPool)
+    DEV_FN(ResetQueryPool) DEV_FN(GetQueryPoolResults) DEV_FN(DeviceWaitIdle)
+    DEV_FN(GetPipelineExecutablePropertiesKHR) DEV_FN(GetPipelineExecutableStatisticsKHR)
+#undef DEV_FN
+    PFN_vkQueueSubmit2 QueueSubmit2KHR = nullptr;
+    PFN_vkCmdDrawIndirectCount CmdDrawIndirectCountKHR = nullptr;
+    PFN_vkCmdDrawIndexedIndirectCount CmdDrawIndexedIndirectCountKHR = nullptr;
+    PFN_vkCmdDispatchBase CmdDispatchBaseKHR = nullptr;
+
+    std::mutex m;
+    std::unordered_map<VkCommandBuffer, std::unique_ptr<CmdState>> cbs;
+    std::unordered_map<VkCommandPool, std::vector<CmdState *>> by_pool;   // ResetCommandPool runs per frame
+    std::shared_mutex pipes_m;                         // read-mostly: binds read, creation writes
+    std::unordered_map<uint64_t, PipelineInfo> pipes;  // VkPipeline handle value -> info
+    std::unordered_map<VkQueue, uint32_t> queues;
+};
+
+std::mutex g_map_m;
+std::unordered_map<void *, std::unique_ptr<InstanceData>> g_instances;
+std::unordered_map<void *, std::unique_ptr<DeviceData>> g_devices;
+
+InstanceData *instance_of(const void *h) {
+    std::lock_guard<std::mutex> l(g_map_m);
+    auto it = g_instances.find(key(h));
+    return it == g_instances.end() ? nullptr : it->second.get();
+}
+// Hot-path lookups (every draw, bind and submit) go through a per-thread cache of the last
+// device and command buffer, invalidated by g_gen when a device or command buffer goes away.
+std::atomic<uint64_t> g_gen{1};
+struct LookupCache {
+    uint64_t gen = 0;
+    void *dkey = nullptr;
+    DeviceData *dev = nullptr;
+    VkCommandBuffer cb = VK_NULL_HANDLE;
+    CmdState *cmd = nullptr;
+};
+thread_local LookupCache t_cache;
+
+DeviceData *device_of(const void *h) {
+    void *k = key(h);
+    uint64_t gen = g_gen.load(std::memory_order_acquire);
+    if (t_cache.gen == gen && t_cache.dkey == k && t_cache.dev) return t_cache.dev;
+    DeviceData *d;
+    {
+        std::lock_guard<std::mutex> l(g_map_m);
+        auto it = g_devices.find(k);
+        d = it == g_devices.end() ? nullptr : it->second.get();
+    }
+    if (t_cache.gen != gen) { t_cache.cb = VK_NULL_HANDLE; t_cache.cmd = nullptr; }
+    t_cache.gen = gen; t_cache.dkey = k; t_cache.dev = d;
+    return d;
+}
+
+void flush_output_at_exit() {
+    if (!g_cfg.out.empty()) {
+        if (FILE *f = fopen((g_cfg.out + "/calls.json").c_str(), "w")) {
+            fputc('{', f);
+            for (int i = 0; i < C_COUNT; i++) fprintf(f, "%s\"%s\":%" PRIu64, i ? "," : "", kCounterNames[i], g_calls[i].load());
+            fputs("}\n", f);
+            fclose(f);
+        }
+    }
+    std::lock_guard<std::mutex> l(g_out.m);
+    if (g_out.events) fflush(g_out.events);
+    if (g_out.pipelines) fflush(g_out.pipelines);
+}
+
+void read_config() {
+    const char *out = getenv("TCC_DRAWTIME_OUT");
+    if (!out || !*out) return;
+    g_cfg.out = out;
+    const char *mode = getenv("TCC_DRAWTIME_MODE");
+    g_cfg.timestamps = !(mode && !strcmp(mode, "off"));
+    const char *top = getenv("TCC_DRAWTIME_TOP");
+    g_cfg.top_all = top && !strcmp(top, "all");
+    if (const char *f = getenv("TCC_DRAWTIME_FRAMES")) {
+        long long a = -1, b = -1;
+        if (sscanf(f, "%lld-%lld", &a, &b) == 2) { g_cfg.frame_lo = a; g_cfg.frame_hi = b; }
+    }
+    if (const char *a = getenv("TCC_AMPLIFY")) {
+        unsigned long long h = 0; unsigned k = 1;
+        if (sscanf(a, "%llx:%u", &h, &k) == 2 && k >= 1) { g_cfg.amplify_hash = h; g_cfg.amplify_k = k; }
+    }
+    static bool registered = false;
+    if (!registered) { registered = true; atexit([] { flush_output_at_exit(); }); }
+    std::lock_guard<std::mutex> l(g_out.m);
+    if (!g_out.events) {
+        g_out.events = fopen((g_cfg.out + "/events.bin").c_str(), "wb");
+        g_out.pipelines = fopen((g_cfg.out + "/pipelines.jsonl").c_str(), "w");
+        if (!g_out.events || !g_out.pipelines) {
+            fprintf(stderr, "%s: cannot write to %s; disabled\n", kLayerName, g_cfg.out.c_str());
+            g_cfg.out.clear();
+        }
+    }
+}
+
+bool active() { return !g_cfg.out.empty(); }
+
+// ---------------------------------------------------------------- pipelines ------------
+
+void json_escape(std::string &o, const char *s) {
+    for (; *s; ++s) {
+        if (*s == '"' || *s == '\\') { o += '\\'; o += *s; }
+        else if ((unsigned char)*s < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", *s); o += b; }
+        else o += *s;
+    }
+}
+
+void record_pipelines(DeviceData *d, const char *kind, uint32_t n, const VkPipeline *pipes) {
+    count(C_PIPELINES);
+    for (uint32_t i = 0; i < n; i++) {
+        if (pipes[i] == VK_NULL_HANDLE) continue;
+        PipelineInfo info{++g_pipe_id, 0};
+        std::string row = "{\"id\":" + std::to_string(info.id) + ",\"frame\":" + std::to_string(g_frame.load()) +
+                          ",\"kind\":\"" + kind + "\",\"handle\":\"";
+        char hb[32]; snprintf(hb, sizeof hb, "%" PRIx64, (uint64_t)pipes[i]); row += hb; row += "\",\"executables\":[";
+        if (d->exec_props) {
+            VkPipelineInfoKHR pi{VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR, nullptr, pipes[i]};
+            uint32_t ne = 0;
+            if (d->GetPipelineExecutablePropertiesKHR(d->device, &pi, &ne, nullptr) == VK_SUCCESS && ne) {
+                std::vector<VkPipelineExecutablePropertiesKHR> ex(ne, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR});
+                d->GetPipelineExecutablePropertiesKHR(d->device, &pi, &ne, ex.data());
+                for (uint32_t e = 0; e < ne; e++) {
+                    if (e) row += ',';
+                    char eb[96]; snprintf(eb, sizeof eb, "{\"stages\":%u,\"subgroup\":%u,\"name\":\"", ex[e].stages, ex[e].subgroupSize);
+                    row += eb; json_escape(row, ex[e].name); row += "\",\"stats\":{";
+                    VkPipelineExecutableInfoKHR xi{VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR, nullptr, pipes[i], e};
+                    uint32_t ns = 0;
+                    d->GetPipelineExecutableStatisticsKHR(d->device, &xi, &ns, nullptr);
+                    std::vector<VkPipelineExecutableStatisticKHR> st(ns, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR});
+                    if (ns) d->GetPipelineExecutableStatisticsKHR(d->device, &xi, &ns, st.data());
+                    for (uint32_t s = 0; s < ns; s++) {
+                        if (s) row += ',';
+                        row += '"'; json_escape(row, st[s].name); row += "\":";
+                        char vb[48];
+                        switch (st[s].format) {
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR: snprintf(vb, sizeof vb, "%s", st[s].value.b32 ? "true" : "false"); break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR: snprintf(vb, sizeof vb, "%" PRId64, st[s].value.i64); break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR: snprintf(vb, sizeof vb, "%" PRIu64, st[s].value.u64); break;
+                        default: snprintf(vb, sizeof vb, "%.17g", st[s].value.f64); break;
+                        }
+                        row += vb;
+                        if (!strcmp(st[s].name, "Driver pipeline hash")) info.driver_hash = st[s].value.u64;
+                    }
+                    row += "}}";
+                }
+            }
+        }
+        char db[48]; snprintf(db, sizeof db, "],\"driver_hash\":\"%016" PRIx64 "\"}\n", info.driver_hash);
+        row += db;
+        {
+            std::unique_lock<std::shared_mutex> l(d->pipes_m);
+            d->pipes[(uint64_t)pipes[i]] = info;
+        }
+        std::lock_guard<std::mutex> l(g_out.m);
+        fputs(row.c_str(), g_out.pipelines);
+    }
+}
+
+template <typename CI>
+std::vector<CI> with_statistics(uint32_t n, const CI *infos) {
+    std::vector<CI> copy(infos, infos + n);
+    for (auto &ci : copy) {
+        // VkPipelineCreateFlags2CreateInfo in pNext replaces `flags`: patch it there too.
+        for (auto *p = (VkBaseOutStructure *)ci.pNext; p; p = p->pNext)
+            if (p->sType == VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO)
+                ((VkPipelineCreateFlags2CreateInfo *)p)->flags |= VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR;
+        ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+    }
+    return copy;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice device, VkPipelineCache cache, uint32_t n,
+                                                       const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) {
+    DeviceData *d = device_of(device);
+    if (!active() || !d->exec_props) {
+        VkResult r = d->CreateGraphicsPipelines(device, cache, n, ci, a, out);
+        if (active() && r >= 0) record_pipelines(d, "graphics", n, out);
+        return r;
+    }
+    auto copy = with_statistics(n, ci);
+    VkResult r = d->CreateGraphicsPipelines(device, cache, n, copy.data(), a, out);
+    if (r >= 0) record_pipelines(d, "graphics", n, out);
+    return r;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice device, VkPipelineCache cache, uint32_t n,
+                                                      const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) {
+    DeviceData *d = device_of(device);
+    if (!active() || !d->exec_props) {
+        VkResult r = d->CreateComputePipelines(device, cache, n, ci, a, out);
+        if (active() && r >= 0) record_pipelines(d, "compute", n, out);
+        return r;
+    }
+    auto copy = with_statistics(n, ci);
+    VkResult r = d->CreateComputePipelines(device, cache, n, copy.data(), a, out);
+    if (r >= 0) record_pipelines(d, "compute", n, out);
+    return r;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateRayTracingPipelinesKHR(VkDevice device, VkDeferredOperationKHR op, VkPipelineCache cache, uint32_t n,
+                                                            const VkRayTracingPipelineCreateInfoKHR *ci, const VkAllocationCallbacks *a, VkPipeline *out) {
+    DeviceData *d = device_of(device);
+    // Deferred creation completes later; statistics are read only for immediate creation.
+    if (!active() || !d->exec_props || op != VK_NULL_HANDLE) {
+        VkResult r = d->CreateRayTracingPipelinesKHR(device, op, cache, n, ci, a, out);
+        if (active() && r == VK_SUCCESS) record_pipelines(d, "ray_tracing", n, out);
+        return r;
+    }
+    auto copy = with_statistics(n, ci);
+    VkResult r = d->CreateRayTracingPipelinesKHR(device, op, cache, n, copy.data(), a, out);
+    if (r == VK_SUCCESS) record_pipelines(d, "ray_tracing", n, out);
+    return r;
+}
+
+// ------------------------------------------------------------ command buffers ------------
+
+CmdState *cmd_of(DeviceData *d, VkCommandBuffer cb) {
+    uint64_t gen = g_gen.load(std::memory_order_acquire);
+    if (t_cache.gen == gen && t_cache.cb == cb && t_cache.cmd && t_cache.cmd->dev == d) return t_cache.cmd;
+    CmdState *c;
+    {
+        std::lock_guard<std::mutex> l(d->m);
+        auto it = d->cbs.find(cb);
+        c = it == d->cbs.end() ? nullptr : it->second.get();
+    }
+    if (t_cache.gen != gen) { t_cache.dkey = nullptr; t_cache.dev = nullptr; }
+    t_cache.gen = gen; t_cache.cb = cb; t_cache.cmd = c;
+    return c;
+}
+
+void write_events(CmdState *c, uint64_t parent_cb, uint64_t submit_seq, uint64_t frame);
+void read_secondaries(CmdState *primary, uint64_t submit_seq, uint64_t frame);
+std::mutex g_pending_m;
+std::deque<CmdState *> g_pending;   // submitted, not yet read (submission order)
+
+// Read a submitted command buffer's timestamps and clear it. Called before the app re-records,
+// resets or frees it — by then its execution has completed (Vulkan: not pending), so the
+// queries are available — and by collect() once its queries report availability. No fences
+// and no extra submissions: the layer adds no queue work besides the timestamps.
+void readback_locked(CmdState *c) {   // g_pending_m held
+    if (!c || !c->pending) return;
+    write_events(c, 0, c->submit_seq, c->submit_frame);
+    read_secondaries(c, c->submit_seq, c->submit_frame);
+    c->pending = false;
+}
+void readback(CmdState *c) {
+    std::lock_guard<std::mutex> l(g_pending_m);
+    readback_locked(c);
+    if (!c || c->primary) return;
+    // A secondary about to be reset or freed: read every pending primary that executed it first.
+    for (CmdState *pc : g_pending) {
+        if (!pc->pending) continue;
+        for (const Event &e : pc->events)
+            if (e.secondary == c->id) { readback_locked(pc); break; }
+    }
+}
+
+void write_events(CmdState *c, uint64_t parent_cb, uint64_t submit_seq, uint64_t frame, uint32_t queue);
+void write_events(CmdState *c, uint64_t parent_cb, uint64_t submit_seq, uint64_t frame) {
+    write_events(c, parent_cb, submit_seq, frame, c->submit_queue);
+}
+// One binary record per event (little-endian, Python struct "<9Q8I"; meta.json "event_record"):
+// frame, submit, cb, parent, seq, pipeline, secondary, t0, t1, queue, kind, p[4], repeats, pad.
+// Binary + one query readback per pool keep the per-present cost small (JSON per event cost
+// ~5% of a replay frame, 2026-11-04).
+struct Record {
+    uint64_t frame, submit, cb, parent, seq, pipeline, secondary, t0, t1;
+    uint32_t queue, kind, p[4], repeats, pad;
+};
+static_assert(sizeof(Record) == 104, "record layout");
+
+void write_events(CmdState *c, uint64_t parent_cb, uint64_t submit_seq, uint64_t frame, uint32_t queue) {
+    DeviceData *d = c->dev;
+    std::vector<uint32_t> used(c->pools.size(), 0);
+    for (const Event &e : c->events)
+        if (e.kind != 10) {
+            if (e.qb + 1 > used[e.pool]) used[e.pool] = e.qb + 1;
+            if (e.qt != kNoQuery && e.qt + 1 > used[e.pool]) used[e.pool] = e.qt + 1;
+        }
+    std::vector<std::vector<uint64_t>> ticks(c->pools.size());
+    for (size_t p = 0; p < used.size(); p++) {
+        if (!used[p]) continue;
+        ticks[p].assign(used[p], 0);
+        if (d->GetQueryPoolResults(d->device, c->pools[p], 0, used[p], used[p] * 8, ticks[p].data(), 8,
+                                   VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) != VK_SUCCESS)
+            std::fill(ticks[p].begin(), ticks[p].end(), 0);
+    }
+    std::vector<Record> recs(c->events.size());
+    for (size_t i = 0; i < c->events.size(); i++) {
+        const Event &e = c->events[i];
+        Record &r = recs[i];
+        r = Record{frame, submit_seq, c->id, parent_cb, i, e.pipeline, e.secondary, 0, 0,
+                   queue, e.kind, {e.p[0], e.p[1], e.p[2], e.p[3]}, e.repeats, 0};
+        if (e.kind != 10) {
+            r.t0 = e.qt == kNoQuery ? 0 : ticks[e.pool][e.qt] & d->ts_mask;   // 0: no top-of-pipe written
+            r.t1 = ticks[e.pool][e.qb] & d->ts_mask;
+        }
+    }
+    std::lock_guard<std::mutex> l(g_out.m);
+    fwrite(recs.data(), sizeof(Record), recs.size(), g_out.events);   // flushed at each present and at exit
+}
+
+void reset_state(CmdState *c) {
+    // Nothing recorded, nothing pending: a pool reset touches every buffer of the pool each frame.
+    if (c->events.empty() && !c->pending && !c->bound_gfx && !c->bound_compute && !c->bound_rt && c->primary) return;
+    readback(c);
+    c->events.clear();
+    c->next_query = 0;
+    c->bound_gfx = c->bound_compute = c->bound_rt = 0;
+    c->reps_gfx = c->reps_compute = c->reps_rt = 1;
+    for (VkQueryPool p : c->pools) c->dev->ResetQueryPool(c->dev->device, p, 0, kPoolQueries);
+}
+
+constexpr int64_t kRecordAhead = 8;   // frames an app may record before submitting
+
+bool want_frame(uint64_t f) {          // submission frame
+    return g_cfg.frame_lo < 0 || ((int64_t)f >= g_cfg.frame_lo && (int64_t)f <= g_cfg.frame_hi);
+}
+bool want_recording(uint64_t f) {      // recording frame: may be submitted up to kRecordAhead later
+    return g_cfg.frame_lo < 0 || ((int64_t)f >= g_cfg.frame_lo - kRecordAhead && (int64_t)f <= g_cfg.frame_hi);
+}
+
+// `n` consecutive queries in the current pool; a new pool when full.
+bool alloc_queries(CmdState *c, uint32_t n, uint32_t *pool, uint32_t *q0) {
+    if (c->pools.empty() || c->next_query + n > kPoolQueries) {
+        size_t want = c->pools.empty() ? 0 : (c->next_query + n > kPoolQueries ? c->pools.size() : c->pools.size() - 1);
+        if (want >= c->pools.size()) {
+            VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            qi.queryType = VK_QUERY_TYPE_TIMESTAMP; qi.queryCount = kPoolQueries;
+            VkQueryPool p;
+            if (c->dev->CreateQueryPool(c->dev->device, &qi, nullptr, &p) != VK_SUCCESS) return false;
+            c->dev->ResetQueryPool(c->dev->device, p, 0, kPoolQueries);
+            c->pools.push_back(p);
+        }
+        c->next_query = 0;
+    }
+    *pool = (uint32_t)c->pools.size() - 1;
+    *q0 = c->next_query;
+    c->next_query += n;
+    return true;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL AllocateCommandBuffers(VkDevice device, const VkCommandBufferAllocateInfo *ai, VkCommandBuffer *out) {
+    count(C_ALLOC);
+    DeviceData *d = device_of(device);
+    VkResult r = d->AllocateCommandBuffers(device, ai, out);
+    if (r == VK_SUCCESS && active()) {
+        std::lock_guard<std::mutex> l(d->m);
+        for (uint32_t i = 0; i < ai->commandBufferCount; i++) {
+            auto c = std::make_unique<CmdState>();
+            c->dev = d; c->cb = out[i]; c->pool_owner = ai->commandPool; c->id = ++g_cb_id;
+            c->primary = ai->level == VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            d->by_pool[ai->commandPool].push_back(c.get());
+            d->cbs[out[i]] = std::move(c);
+        }
+    }
+    return r;
+}
+
+void drop_cb(DeviceData *d, VkCommandBuffer cb) {
+    // Read first, while it is still findable (a primary read now may need this secondary).
+    if (CmdState *live = cmd_of(d, cb)) readback(live);
+    std::unique_ptr<CmdState> c;
+    {
+        std::lock_guard<std::mutex> l(d->m);
+        auto it = d->cbs.find(cb);
+        if (it == d->cbs.end()) return;
+        c = std::move(it->second);
+        d->cbs.erase(it);
+        auto &v = d->by_pool[c->pool_owner];
+        for (size_t i = 0; i < v.size(); i++) if (v[i] == c.get()) { v[i] = v.back(); v.pop_back(); break; }
+        if (v.empty()) d->by_pool.erase(c->pool_owner);
+    }
+    g_gen.fetch_add(1, std::memory_order_acq_rel);   // invalidate per-thread lookup caches
+    {
+        // Its pending entry goes too.
+        std::lock_guard<std::mutex> l(g_pending_m);
+        for (auto it = g_pending.begin(); it != g_pending.end();) it = *it == c.get() ? g_pending.erase(it) : it + 1;
+    }
+    for (VkQueryPool p : c->pools) d->DestroyQueryPool(d->device, p, nullptr);
+}
+
+VKAPI_ATTR void VKAPI_CALL FreeCommandBuffers(VkDevice device, VkCommandPool pool, uint32_t n, const VkCommandBuffer *cbs) {
+    count(C_FREE);
+    DeviceData *d = device_of(device);
+    if (active()) for (uint32_t i = 0; i < n; i++) if (cbs[i]) drop_cb(d, cbs[i]);
+    d->FreeCommandBuffers(device, pool, n, cbs);
+}
+
+std::vector<CmdState *> cbs_of_pool(DeviceData *d, VkCommandPool pool) {
+    std::lock_guard<std::mutex> l(d->m);
+    auto it = d->by_pool.find(pool);
+    return it == d->by_pool.end() ? std::vector<CmdState *>{} : it->second;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyCommandPool(VkDevice device, VkCommandPool pool, const VkAllocationCallbacks *a) {
+    DeviceData *d = device_of(device);
+    if (active()) {
+        std::vector<VkCommandBuffer> v;
+        for (CmdState *c : cbs_of_pool(d, pool)) v.push_back(c->cb);
+        for (VkCommandBuffer cb : v) drop_cb(d, cb);
+    }
+    d->DestroyCommandPool(device, pool, a);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL ResetCommandPool(VkDevice device, VkCommandPool pool, VkCommandPoolResetFlags f) {
+    count(C_RESET_POOL);
+    DeviceData *d = device_of(device);
+    if (active()) for (CmdState *c : cbs_of_pool(d, pool)) reset_state(c);
+    return d->ResetCommandPool(device, pool, f);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL ResetCommandBuffer(VkCommandBuffer cb, VkCommandBufferResetFlags f) {
+    count(C_RESET_CB);
+    DeviceData *d = device_of(cb);
+    if (active()) if (CmdState *c = cmd_of(d, cb)) reset_state(c);
+    return d->ResetCommandBuffer(cb, f);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL BeginCommandBuffer(VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi) {
+    count(C_BEGIN);
+    DeviceData *d = device_of(cb);
+    if (active()) if (CmdState *c = cmd_of(d, cb)) {
+        reset_state(c);
+        c->recorded_frame = g_frame.load();
+        c->instrument = g_cfg.timestamps && want_recording(c->recorded_frame);
+    }
+    return d->BeginCommandBuffer(cb, bi);
+}
+
+VKAPI_ATTR void VKAPI_CALL CmdBindPipeline(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipeline p) {
+    count(C_BIND);
+    DeviceData *d = device_of(cb);
+    if (active()) if (CmdState *c = cmd_of(d, cb)) {
+        uint64_t id = 0, hash = 0;
+        {
+            std::shared_lock<std::shared_mutex> l(d->pipes_m);
+            auto it = d->pipes.find((uint64_t)p);
+            if (it != d->pipes.end()) { id = it->second.id; hash = it->second.driver_hash; }
+        }
+        uint32_t reps = g_cfg.amplify_hash && hash == g_cfg.amplify_hash ? g_cfg.amplify_k : 1;
+        if (bp == VK_PIPELINE_BIND_POINT_GRAPHICS) { c->bound_gfx = id; c->reps_gfx = reps; }
+        else if (bp == VK_PIPELINE_BIND_POINT_COMPUTE) { c->bound_compute = id; c->reps_compute = reps; }
+        else { c->bound_rt = id; c->reps_rt = reps; }
+    }
+    d->CmdBindPipeline(cb, bp, p);
+}
+
+// Wrap one action: TOP_OF_PIPE timestamp, the action (repeated for amplification), BOTTOM_OF_PIPE.
+template <typename F>
+void instrumented(VkCommandBuffer cb, uint32_t kind, int bind, std::initializer_list<uint32_t> params, F &&call) {
+    count(bind == 1 ? C_DISPATCH : C_DRAW);
+    DeviceData *d = device_of(cb);
+    CmdState *c = active() ? cmd_of(d, cb) : nullptr;
+    uint64_t pipe = 0;
+    uint32_t reps = 1;
+    if (c) {
+        pipe = bind == 0 ? c->bound_gfx : bind == 1 ? c->bound_compute : c->bound_rt;
+        reps = bind == 0 ? c->reps_gfx : bind == 1 ? c->reps_compute : c->reps_rt;
+    }
+    // Top-of-pipe for every action (TCC_DRAWTIME_TOP=all, serial mode) or only for the first action
+    // of a command buffer: bottom-of-pipe ends are ordered per queue, so a later action's start is
+    // the previous end (gaps inside a command buffer then fall to the next action). Each timestamp
+    // costs driver CPU time; one per action halves it (replay overhead, 2026-11-04).
+    bool top = c && (g_cfg.top_all || c->events.empty());
+    uint32_t pool = 0, q0 = 0;
+    bool ts = c && c->instrument && alloc_queries(c, top ? 2 : 1, &pool, &q0);
+    if (ts && top) d->CmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, c->pools[pool], q0);
+    for (uint32_t r = 0; r < reps; r++) call(d);
+    if (ts) {
+        uint32_t qb = top ? q0 + 1 : q0;
+        d->CmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, c->pools[pool], qb);
+        Event e{kind, pipe, {0, 0, 0, 0}, pool, top ? q0 : kNoQuery, qb, reps, 0};
+        size_t i = 0;
+        for (uint32_t v : params) if (i < 4) e.p[i++] = v;
+        c->events.push_back(e);
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL CmdDraw(VkCommandBuffer cb, uint32_t vc, uint32_t ic, uint32_t fv, uint32_t fi) {
+    instrumented(cb, 0, 0, {vc, ic}, [&](DeviceData *d) { d->CmdDraw(cb, vc, ic, fv, fi); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawIndexed(VkCommandBuffer cb, uint32_t xc, uint32_t ic, uint32_t fx, int32_t vo, uint32_t fi) {
+    instrumented(cb, 1, 0, {xc, ic}, [&](DeviceData *d) { d->CmdDrawIndexed(cb, xc, ic, fx, vo, fi); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawIndirect(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, uint32_t n, uint32_t s) {
+    instrumented(cb, 2, 0, {n}, [&](DeviceData *d) { d->CmdDrawIndirect(cb, b, o, n, s); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawIndexedIndirect(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, uint32_t n, uint32_t s) {
+    instrumented(cb, 3, 0, {n}, [&](DeviceData *d) { d->CmdDrawIndexedIndirect(cb, b, o, n, s); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawIndirectCount(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkBuffer cbuf, VkDeviceSize co, uint32_t mx, uint32_t s) {
+    instrumented(cb, 4, 0, {mx}, [&](DeviceData *d) { d->CmdDrawIndirectCount(cb, b, o, cbuf, co, mx, s); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawIndirectCountKHR(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkBuffer cbuf, VkDeviceSize co, uint32_t mx, uint32_t s) {
+    instrumented(cb, 4, 0, {mx}, [&](DeviceData *d) { d->CmdDrawIndirectCountKHR(cb, b, o, cbuf, co, mx, s); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawIndexedIndirectCount(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkBuffer cbuf, VkDeviceSize co, uint32_t mx, uint32_t s) {
+    instrumented(cb, 5, 0, {mx}, [&](DeviceData *d) { d->CmdDrawIndexedIndirectCount(cb, b, o, cbuf, co, mx, s); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawIndexedIndirectCountKHR(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkBuffer cbuf, VkDeviceSize co, uint32_t mx, uint32_t s) {
+    instrumented(cb, 5, 0, {mx}, [&](DeviceData *d) { d->CmdDrawIndexedIndirectCountKHR(cb, b, o, cbuf, co, mx, s); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDrawMeshTasksEXT(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z) {
+    instrumented(cb, 11, 0, {x, y, z}, [&](DeviceData *d) { d->CmdDrawMeshTasksEXT(cb, x, y, z); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDispatch(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z) {
+    instrumented(cb, 6, 1, {x, y, z}, [&](DeviceData *d) { d->CmdDispatch(cb, x, y, z); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDispatchBase(VkCommandBuffer cb, uint32_t bx, uint32_t by, uint32_t bz, uint32_t x, uint32_t y, uint32_t z) {
+    instrumented(cb, 7, 1, {x, y, z}, [&](DeviceData *d) { d->CmdDispatchBase(cb, bx, by, bz, x, y, z); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDispatchBaseKHR(VkCommandBuffer cb, uint32_t bx, uint32_t by, uint32_t bz, uint32_t x, uint32_t y, uint32_t z) {
+    instrumented(cb, 7, 1, {x, y, z}, [&](DeviceData *d) { d->CmdDispatchBaseKHR(cb, bx, by, bz, x, y, z); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdDispatchIndirect(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o) {
+    instrumented(cb, 8, 1, {}, [&](DeviceData *d) { d->CmdDispatchIndirect(cb, b, o); });
+}
+VKAPI_ATTR void VKAPI_CALL CmdTraceRaysKHR(VkCommandBuffer cb, const VkStridedDeviceAddressRegionKHR *rg, const VkStridedDeviceAddressRegionKHR *ms,
+                                           const VkStridedDeviceAddressRegionKHR *ht, const VkStridedDeviceAddressRegionKHR *cl, uint32_t w, uint32_t h, uint32_t dp) {
+    instrumented(cb, 9, 2, {w, h, dp}, [&](DeviceData *d) { d->CmdTraceRaysKHR(cb, rg, ms, ht, cl, w, h, dp); });
+}
+
+VKAPI_ATTR void VKAPI_CALL CmdExecuteCommands(VkCommandBuffer cb, uint32_t n, const VkCommandBuffer *sec) {
+    count(C_EXECUTE);
+    DeviceData *d = device_of(cb);
+    if (active()) if (CmdState *c = cmd_of(d, cb)) if (c->instrument)
+        for (uint32_t i = 0; i < n; i++)
+            if (CmdState *s = cmd_of(d, sec[i])) {
+                Event e{10, 0, {0, 0, 0, 0}, 0, kNoQuery, kNoQuery, 1, s->id};
+                c->events.push_back(e);
+            }
+    d->CmdExecuteCommands(cb, n, sec);
+}
+
+// ------------------------------------------------------------------- queues --------------
+
+// True when every timestamp the command buffer (and the secondaries it executed) wrote is available.
+bool queries_ready(CmdState *c) {
+    std::vector<uint32_t> used(c->pools.size(), 0);
+    for (const Event &e : c->events) {
+        if (e.kind == 10) {
+            CmdState *s = nullptr;
+            {
+                std::lock_guard<std::mutex> l(c->dev->m);
+                for (auto &kv : c->dev->cbs) if (kv.second->id == e.secondary) { s = kv.second.get(); break; }
+            }
+            if (s && !queries_ready(s)) return false;
+            continue;
+        }
+        if (e.qb + 1 > used[e.pool]) used[e.pool] = e.qb + 1;
+        if (e.qt != kNoQuery && e.qt + 1 > used[e.pool]) used[e.pool] = e.qt + 1;
+    }
+    std::vector<uint64_t> buf;
+    for (size_t p = 0; p < used.size(); p++) {
+        if (!used[p]) continue;
+        buf.resize(2 * used[p]);
+        VkResult r = c->dev->GetQueryPoolResults(c->dev->device, c->pools[p], 0, used[p], buf.size() * 8, buf.data(),
+                                                 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        if (r != VK_SUCCESS) return false;
+    }
+    return true;
+}
+
+// Secondaries executed by a primary are read with it: their events carry the primary as parent.
+void read_secondaries(CmdState *primary, uint64_t submit_seq, uint64_t frame) {
+    for (const Event &e : primary->events) {
+        if (!e.secondary) continue;
+        CmdState *s = nullptr;
+        {
+            std::lock_guard<std::mutex> l(primary->dev->m);
+            for (auto &kv : primary->dev->cbs) if (kv.second->id == e.secondary) { s = kv.second.get(); break; }
+        }
+        if (s) write_events(s, primary->id, submit_seq, frame, primary->submit_queue);
+    }
+}
+
+
+void flush_output() {
+    std::lock_guard<std::mutex> l(g_out.m);
+    if (g_out.events) fflush(g_out.events);
+    if (g_out.pipelines) fflush(g_out.pipelines);
+}
+
+// Read every pending command buffer whose timestamps are available (all of them when `wait`).
+void collect(bool wait) {
+    {
+        std::lock_guard<std::mutex> l(g_pending_m);
+        for (auto it = g_pending.begin(); it != g_pending.end();) {
+            CmdState *c = *it;
+            if (c->pending && (wait || queries_ready(c))) {
+                readback_locked(c);
+                it = g_pending.erase(it);
+            } else if (!c->pending) {
+                it = g_pending.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    flush_output();
+}
+
+void after_submit(DeviceData *d, VkQueue q, const std::vector<VkCommandBuffer> &cbs) {
+    uint64_t frame = g_frame.load();
+    if (!want_frame(frame)) return;
+    std::vector<CmdState *> mine;
+    for (VkCommandBuffer cb : cbs) if (CmdState *c = cmd_of(d, cb)) if (c->instrument && !c->events.empty()) mine.push_back(c);
+    if (mine.empty()) return;
+    uint64_t seq = ++g_submit;
+    uint32_t qi;
+    {
+        std::lock_guard<std::mutex> ld(d->m);
+        auto it = d->queues.find(q);
+        if (it != d->queues.end()) qi = it->second;
+        else { qi = (uint32_t)d->queues.size(); d->queues[q] = qi; }
+    }
+    std::lock_guard<std::mutex> l(g_pending_m);
+    for (CmdState *c : mine) {
+        c->pending = true; c->submit_seq = seq; c->submit_frame = frame; c->submit_queue = qi;
+        g_pending.push_back(c);
+    }
+}
+
+// A command buffer submitted again before its results were read: read the earlier run first.
+void before_submit(DeviceData *d, const std::vector<VkCommandBuffer> &cbs) {
+    bool any = false;
+    for (VkCommandBuffer cb : cbs) if (CmdState *c = cmd_of(d, cb)) any |= c->pending;
+    if (any) collect(true);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL QueueSubmit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence fence) {
+    count(C_SUBMIT);
+    DeviceData *d = device_of(q);
+    if (!active()) return d->QueueSubmit(q, n, si, fence);
+    std::vector<VkCommandBuffer> cbs;
+    for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j < si[i].commandBufferCount; j++) cbs.push_back(si[i].pCommandBuffers[j]);
+    before_submit(d, cbs);
+    VkResult r = d->QueueSubmit(q, n, si, fence);
+    if (r == VK_SUCCESS) after_submit(d, q, cbs);
+    return r;
+}
+
+VkResult submit2(DeviceData *d, PFN_vkQueueSubmit2 fn, VkQueue q, uint32_t n, const VkSubmitInfo2 *si, VkFence fence) {
+    count(C_SUBMIT);
+    if (!active()) return fn(q, n, si, fence);
+    std::vector<VkCommandBuffer> cbs;
+    for (uint32_t i = 0; i < n; i++) for (uint32_t j = 0; j < si[i].commandBufferInfoCount; j++) cbs.push_back(si[i].pCommandBufferInfos[j].commandBuffer);
+    before_submit(d, cbs);
+    VkResult r = fn(q, n, si, fence);
+    if (r == VK_SUCCESS) after_submit(d, q, cbs);
+    return r;
+}
+VKAPI_ATTR VkResult VKAPI_CALL QueueSubmit2(VkQueue q, uint32_t n, const VkSubmitInfo2 *si, VkFence f) {
+    DeviceData *d = device_of(q); return submit2(d, d->QueueSubmit2, q, n, si, f);
+}
+VKAPI_ATTR VkResult VKAPI_CALL QueueSubmit2KHR(VkQueue q, uint32_t n, const VkSubmitInfo2 *si, VkFence f) {
+    DeviceData *d = device_of(q); return submit2(d, d->QueueSubmit2KHR, q, n, si, f);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
+    count(C_PRESENT);
+    DeviceData *d = device_of(q);
+    VkResult r = d->QueuePresentKHR(q, pi);
+    if (active()) { g_frame++; collect(false); }
+    return r;
+}
+
+// ------------------------------------------------------------- instance / device -------
+
+VkLayerInstanceCreateInfo *instance_chain(const VkInstanceCreateInfo *ci) {
+    auto *p = (VkLayerInstanceCreateInfo *)ci->pNext;
+    while (p && !(p->sType == VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && p->function == VK_LAYER_LINK_INFO))
+        p = (VkLayerInstanceCreateInfo *)p->pNext;
+    return p;
+}
+VkLayerDeviceCreateInfo *device_chain(const VkDeviceCreateInfo *ci) {
+    auto *p = (VkLayerDeviceCreateInfo *)ci->pNext;
+    while (p && !(p->sType == VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO && p->function == VK_LAYER_LINK_INFO))
+        p = (VkLayerDeviceCreateInfo *)p->pNext;
+    return p;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *ci, const VkAllocationCallbacks *a, VkInstance *out) {
+    VkLayerInstanceCreateInfo *chain = instance_chain(ci);
+    if (!chain) return VK_ERROR_INITIALIZATION_FAILED;
+    PFN_vkGetInstanceProcAddr gipa = chain->u.pLayerInfo->pfnNextGetInstanceProcAddr;
+    chain->u.pLayerInfo = chain->u.pLayerInfo->pNext;
+    auto create = (PFN_vkCreateInstance)gipa(VK_NULL_HANDLE, "vkCreateInstance");
+    VkResult r = create(ci, a, out);
+    if (r != VK_SUCCESS) return r;
+    read_config();
+    auto id = std::make_unique<InstanceData>();
+    id->instance = *out; id->gipa = gipa;
+    id->DestroyInstance = (PFN_vkDestroyInstance)gipa(*out, "vkDestroyInstance");
+    id->GetPhysicalDeviceProperties = (PFN_vkGetPhysicalDeviceProperties)gipa(*out, "vkGetPhysicalDeviceProperties");
+    id->GetPhysicalDeviceQueueFamilyProperties = (PFN_vkGetPhysicalDeviceQueueFamilyProperties)gipa(*out, "vkGetPhysicalDeviceQueueFamilyProperties");
+    id->EnumerateDeviceExtensionProperties = (PFN_vkEnumerateDeviceExtensionProperties)gipa(*out, "vkEnumerateDeviceExtensionProperties");
+    std::lock_guard<std::mutex> l(g_map_m);
+    g_instances[key(*out)] = std::move(id);
+    return r;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyInstance(VkInstance inst, const VkAllocationCallbacks *a) {
+    InstanceData *id = instance_of(inst);
+    PFN_vkDestroyInstance fn = id->DestroyInstance;
+    {
+        std::lock_guard<std::mutex> l(g_map_m);
+        g_instances.erase(key(inst));
+    }
+    fn(inst, a);
+}
+
+bool has_extension(InstanceData *id, VkPhysicalDevice pd, const char *name) {
+    uint32_t n = 0;
+    id->EnumerateDeviceExtensionProperties(pd, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> v(n);
+    id->EnumerateDeviceExtensionProperties(pd, nullptr, &n, v.data());
+    for (auto &e : v) if (!strcmp(e.extensionName, name)) return true;
+    return false;
+}
+
+void write_meta(DeviceData *d, VkPhysicalDevice pd) {
+    VkPhysicalDeviceProperties p;
+    d->inst->GetPhysicalDeviceProperties(pd, &p);
+    FILE *f = fopen((g_cfg.out + "/meta.json").c_str(), "w");
+    if (!f) return;
+    std::string name; json_escape(name, p.deviceName);
+    fprintf(f, "{\"layer\":\"%s\",\"layer_version\":1,\"device\":\"%s\",\"driver_version\":%u,\"api_version\":%u,"
+               "\"timestamp_period_ns\":%.9g,\"timestamp_mask\":\"%016" PRIx64 "\",\"timestamps\":%s,"
+               "\"frames\":\"%lld-%lld\",\"amplify_hash\":\"%016" PRIx64 "\",\"amplify_k\":%u,\"executable_properties\":%s,"
+               "\"top\":\"%s\",\"radv_debug\":\"%s\",\"event_record\":\"<9Q8I\",\"event_fields\":\"frame,submit,cb,parent,seq,pipeline,secondary,t0,t1,queue,kind,p0,p1,p2,p3,repeats,pad\","
+               "\"kinds\":\"draw,draw_indexed,draw_indirect,draw_indexed_indirect,draw_indirect_count,draw_indexed_indirect_count,dispatch,dispatch_base,dispatch_indirect,trace_rays,execute_commands,draw_mesh\"}\n",
+            kLayerName, name.c_str(), p.driverVersion, p.apiVersion, d->period_ns, d->ts_mask, g_cfg.timestamps ? "true" : "false",
+            (long long)g_cfg.frame_lo, (long long)g_cfg.frame_hi, g_cfg.amplify_hash, g_cfg.amplify_k, d->exec_props ? "true" : "false",
+            g_cfg.top_all ? "all" : "first", getenv("RADV_DEBUG") ? getenv("RADV_DEBUG") : "");
+    fclose(f);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice pd, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) {
+    VkLayerDeviceCreateInfo *chain = device_chain(ci);
+    if (!chain) return VK_ERROR_INITIALIZATION_FAILED;
+    PFN_vkGetInstanceProcAddr gipa = chain->u.pLayerInfo->pfnNextGetInstanceProcAddr;
+    PFN_vkGetDeviceProcAddr gdpa = chain->u.pLayerInfo->pfnNextGetDeviceProcAddr;
+    chain->u.pLayerInfo = chain->u.pLayerInfo->pNext;
+    InstanceData *id = instance_of(pd);
+    auto create = (PFN_vkCreateDevice)gipa(id->instance, "vkCreateDevice");
+
+    // Enable host query reset and pipeline executable statistics (copies; the app's structs are untouched
+    // except an existing feature struct in its chain, whose flag is set in place).
+    VkDeviceCreateInfo dci = *ci;
+    std::vector<const char *> exts(ci->ppEnabledExtensionNames, ci->ppEnabledExtensionNames + ci->enabledExtensionCount);
+    bool exec_props = active() && has_extension(id, pd, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+    VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pef{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR};
+    VkPhysicalDeviceHostQueryResetFeatures hqr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES};
+    if (active()) {
+        bool have_ext = false, have_pef = false, have_hqr = false;
+        for (auto *e : exts) have_ext |= !strcmp(e, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+        if (exec_props && !have_ext) exts.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+        for (auto *p = (VkBaseOutStructure *)ci->pNext; p; p = p->pNext) {
+            if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) { ((VkPhysicalDeviceVulkan12Features *)p)->hostQueryReset = VK_TRUE; have_hqr = true; }
+            if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES) { ((VkPhysicalDeviceHostQueryResetFeatures *)p)->hostQueryReset = VK_TRUE; have_hqr = true; }
+            if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR) { ((VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR *)p)->pipelineExecutableInfo = VK_TRUE; have_pef = true; }
+        }
+        const void *next = ci->pNext;
+        if (!have_hqr) { hqr.hostQueryReset = VK_TRUE; hqr.pNext = (void *)next; next = &hqr; }
+        if (exec_props && !have_pef) { pef.pipelineExecutableInfo = VK_TRUE; pef.pNext = (void *)next; next = &pef; }
+        dci.pNext = next;
+        dci.enabledExtensionCount = (uint32_t)exts.size();
+        dci.ppEnabledExtensionNames = exts.data();
+    }
+    VkResult r = create(pd, &dci, a, out);
+    if (r != VK_SUCCESS) return r;
+
+    auto d = std::make_unique<DeviceData>();
+    d->device = *out; d->inst = id; d->gdpa = gdpa; d->exec_props = exec_props;
+#define LOAD(name) d->name = (PFN_vk##name)gdpa(*out, "vk" #name);
+    LOAD(DestroyDevice) LOAD(CreateGraphicsPipelines) LOAD(CreateComputePipelines) LOAD(CreateRayTracingPipelinesKHR)
+    LOAD(AllocateCommandBuffers) LOAD(FreeCommandBuffers) LOAD(BeginCommandBuffer) LOAD(ResetCommandBuffer)
+    LOAD(ResetCommandPool) LOAD(DestroyCommandPool) LOAD(CmdBindPipeline) LOAD(CmdDraw) LOAD(CmdDrawIndexed)
+    LOAD(CmdDrawIndirect) LOAD(CmdDrawIndexedIndirect) LOAD(CmdDrawIndirectCount) LOAD(CmdDrawIndexedIndirectCount)
+    LOAD(CmdDrawMeshTasksEXT) LOAD(CmdDispatch) LOAD(CmdDispatchBase) LOAD(CmdDispatchIndirect) LOAD(CmdTraceRaysKHR)
+    LOAD(CmdExecuteCommands) LOAD(QueueSubmit) LOAD(QueueSubmit2) LOAD(QueuePresentKHR) LOAD(CmdWriteTimestamp)
+    LOAD(CreateQueryPool) LOAD(DestroyQueryPool) LOAD(ResetQueryPool) LOAD(GetQueryPoolResults) LOAD(DeviceWaitIdle)
+    LOAD(GetPipelineExecutablePropertiesKHR) LOAD(GetPipelineExecutableStatisticsKHR)
+#undef LOAD
+    d->QueueSubmit2KHR = (PFN_vkQueueSubmit2)gdpa(*out, "vkQueueSubmit2KHR");
+    d->CmdDrawIndirectCountKHR = (PFN_vkCmdDrawIndirectCount)gdpa(*out, "vkCmdDrawIndirectCountKHR");
+    d->CmdDrawIndexedIndirectCountKHR = (PFN_vkCmdDrawIndexedIndirectCount)gdpa(*out, "vkCmdDrawIndexedIndirectCountKHR");
+    d->CmdDispatchBaseKHR = (PFN_vkCmdDispatchBase)gdpa(*out, "vkCmdDispatchBaseKHR");
+    if (!d->ResetQueryPool) d->ResetQueryPool = (PFN_vkResetQueryPool)gdpa(*out, "vkResetQueryPoolEXT");
+    if (!d->GetPipelineExecutablePropertiesKHR || !d->GetPipelineExecutableStatisticsKHR) d->exec_props = false;
+
+    VkPhysicalDeviceProperties p;
+    id->GetPhysicalDeviceProperties(pd, &p);
+    d->period_ns = p.limits.timestampPeriod;
+    uint32_t nq = 0;
+    id->GetPhysicalDeviceQueueFamilyProperties(pd, &nq, nullptr);
+    std::vector<VkQueueFamilyProperties> qf(nq);
+    id->GetPhysicalDeviceQueueFamilyProperties(pd, &nq, qf.data());
+    uint32_t bits = 64;
+    for (uint32_t i = 0; i < ci->queueCreateInfoCount; i++) {
+        uint32_t b = qf[ci->pQueueCreateInfos[i].queueFamilyIndex].timestampValidBits;
+        if (b && b < bits) bits = b;
+    }
+    d->ts_mask = bits >= 64 ? ~0ull : ((1ull << bits) - 1);
+    if (active()) write_meta(d.get(), pd);
+    std::lock_guard<std::mutex> l(g_map_m);
+    g_devices[key(*out)] = std::move(d);
+    return r;
+}
+
+VKAPI_ATTR void VKAPI_CALL DestroyDevice(VkDevice device, const VkAllocationCallbacks *a) {
+    DeviceData *d = device_of(device);
+    if (active()) {
+        d->DeviceWaitIdle(device);
+        collect(true);
+        std::vector<VkCommandBuffer> v;
+        {
+            std::lock_guard<std::mutex> l(d->m);
+            for (auto &kv : d->cbs) v.push_back(kv.first);
+        }
+        for (VkCommandBuffer cb : v) drop_cb(d, cb);
+        flush_output();
+    }
+    PFN_vkDestroyDevice fn = d->DestroyDevice;
+    {
+        std::lock_guard<std::mutex> l(g_map_m);
+        g_devices.erase(key(device));
+        g_gen.fetch_add(1, std::memory_order_acq_rel);
+    }
+    fn(device, a);
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetDeviceProcAddr(VkDevice device, const char *name);
+
+PFN_vkVoidFunction device_hook(const char *n) {
+#define HOOK(fn) if (!strcmp(n, "vk" #fn)) return (PFN_vkVoidFunction)fn;
+    HOOK(GetDeviceProcAddr) HOOK(DestroyDevice) HOOK(CreateGraphicsPipelines) HOOK(CreateComputePipelines)
+    HOOK(CreateRayTracingPipelinesKHR) HOOK(AllocateCommandBuffers) HOOK(FreeCommandBuffers) HOOK(BeginCommandBuffer)
+    HOOK(ResetCommandBuffer) HOOK(ResetCommandPool) HOOK(DestroyCommandPool) HOOK(CmdBindPipeline) HOOK(CmdDraw)
+    HOOK(CmdDrawIndexed) HOOK(CmdDrawIndirect) HOOK(CmdDrawIndexedIndirect) HOOK(CmdDrawIndirectCount)
+    HOOK(CmdDrawIndirectCountKHR) HOOK(CmdDrawIndexedIndirectCount) HOOK(CmdDrawIndexedIndirectCountKHR)
+    HOOK(CmdDrawMeshTasksEXT) HOOK(CmdDispatch) HOOK(CmdDispatchBase) HOOK(CmdDispatchBaseKHR) HOOK(CmdDispatchIndirect)
+    HOOK(CmdTraceRaysKHR) HOOK(CmdExecuteCommands) HOOK(QueueSubmit) HOOK(QueueSubmit2) HOOK(QueueSubmit2KHR)
+    HOOK(QueuePresentKHR)
+#undef HOOK
+    return nullptr;
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetDeviceProcAddr(VkDevice device, const char *name) {
+    count(C_GDPA);
+    DeviceData *d = device_of(device);
+    PFN_vkVoidFunction next = d->gdpa(device, name);
+    if (!next) return nullptr;                 // not supported below: do not expose a hook
+    if (PFN_vkVoidFunction h = device_hook(name)) return h;
+    return next;
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetInstanceProcAddr(VkInstance instance, const char *name) {
+    count(C_GIPA);
+    if (!strcmp(name, "vkGetInstanceProcAddr")) return (PFN_vkVoidFunction)GetInstanceProcAddr;
+    if (!strcmp(name, "vkCreateInstance")) return (PFN_vkVoidFunction)CreateInstance;
+    if (!strcmp(name, "vkDestroyInstance")) return (PFN_vkVoidFunction)DestroyInstance;
+    if (!strcmp(name, "vkCreateDevice")) return (PFN_vkVoidFunction)CreateDevice;
+    if (!instance) return nullptr;
+    InstanceData *id = instance_of(instance);
+    if (!id) return nullptr;
+    PFN_vkVoidFunction next = id->gipa(instance, name);
+    if (next) if (PFN_vkVoidFunction h = device_hook(name)) return h;
+    return next;
+}
+
+}  // namespace
+
+EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) {
+    return GetInstanceProcAddr(instance, name);
+}
+EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *name) {
+    return GetDeviceProcAddr(device, name);
+}
+EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface *v) {
+    if (v->loaderLayerInterfaceVersion > 2) v->loaderLayerInterfaceVersion = 2;
+    v->pfnGetInstanceProcAddr = GetInstanceProcAddr;
+    v->pfnGetDeviceProcAddr = GetDeviceProcAddr;
+    v->pfnGetPhysicalDeviceProcAddr = nullptr;
+    return VK_SUCCESS;
+}

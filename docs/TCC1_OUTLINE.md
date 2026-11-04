@@ -50,6 +50,20 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
 
 ## 3. Desenvolvimento / Metodologia
 
+> Join tooling (planned 2026-11-03): per-draw replay time, a static cost model built on the
+> latency table, throughput/hiding ladders, replay counters and in-place amplification — see
+> [JOIN_TOOLING_PLAN](plans/JOIN_TOOLING_PLAN.md). Each tool's paragraph here is filled when it
+> is validated.
+
+- **Per-draw GPU time in replays** (`tool built`, T1, 2026-11-04): a Vulkan layer
+  (VK_LAYER_TCC_drawtime) timestamps every draw/dispatch of a GFXReconstruct replay and records
+  each pipeline's driver hash, so frame time splits into per-pipeline cost and joins the RGP
+  inventory and the corpus (AC6 scene: 100% of 5,463 actions joined; the two costliest pipelines
+  are 16% of GPU time). Validated against the microbenchmark runner's own timestamps (≤ 0.01%), a
+  graphics app of known cost (linear within ~1%) and RGP's draw counts; overhead +2.75% host frame
+  time; limit: RADV flushes caches at the end of every timed command buffer.
+  [layer](../src/layer/CONTEXT.md).
+
 - **Two arms** (`tool built`): ARM1 static corpus (22 titles, ~40,000 shaders replayed through
   RADV/ACO, ISA parsed) and ARM2 controlled compute microbenchmarks. [ARM1](ARM1_CORPUS.md),
   [ARM2](ARM2_COMPILER.md), [method](../.rules/METHODOLOGY.md), [metrics](../.rules/METRICS.md).
@@ -160,6 +174,8 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
+- 2026-11-04: T1 per-draw replay time validated (§3).
+- 2026-11-03: join tooling plan (T1–T5) linked from §3.
 - 2026-11-03: latency table part 2 (MB-061, qf01_lat05–13).
 - 2026-11-03: per-instruction latency table (MB-060, qf01_lat01–04).
 - 2026-11-03: noise sources of the unresolved cells; per-cell clock audit; MB-052 alignment result (b18).

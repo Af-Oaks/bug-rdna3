@@ -1098,6 +1098,50 @@ def cmd_capture_games(args: argparse.Namespace) -> int:
     return 0
 
 
+def _drawtime_report(session, label: str, inventory_label: str | None, frames: str | None) -> dict:
+    from analysis import drawtime
+    out = Path(session.root) / "captures" / "replay" / label
+    inv = None
+    if inventory_label:
+        inv = Path(session.root) / "captures" / "replay" / inventory_label / "pipelines.csv"
+        if not inv.is_file():
+            raise SystemExit(f"no inventory {inv}; run `tcc capture inventory` for {inventory_label}")
+    sel = None
+    if frames:
+        a, b = (int(x) for x in frames.split("-"))
+        sel = set(range(a, b + 1))
+    result = drawtime.report(out / "drawtime", inv, sel)
+    for p in drawtime.write(result, out / "drawtime"):
+        session.record_artifact(p, kind="drawtime", producer="analysis.drawtime")
+    fr = result["frames"]
+    busy = [v["busy_ns"] for v in fr.values()]
+    print(f"{label}: {result['events']} events in {len(fr)} frame(s), {result['pipelines_created']} pipelines created; "
+          f"median frame busy {sorted(busy)[len(busy) // 2] / 1e6:.2f} ms" if busy else f"{label}: no events")
+    if "join" in result:
+        j = result["join"]
+        print(f"join to {inventory_label}/pipelines.csv: {j['events_joined']:.1%} of events, {j['time_joined']:.1%} of time")
+    print(f"{'share':>6} {'ms':>8} {'events':>6}  hash              kind      stages        vgpr wave")
+    for a in result["table"][:15]:
+        print(f"{a['share']:6.1%} {a['incr_ns'] / 1e6:8.3f} {a['events']:6}  {a['driver_hash']:16}  {a['kind']:9} "
+              f"{a.get('stages', '-'):13} {a.get('vgpr_max', '-'):>4} {a.get('wave_size', '-')}")
+    return result
+
+
+def cmd_capture_drawtime(args: argparse.Namespace) -> int:
+    from launcher import capture as capture_mod
+    session = session_mod.Session.load(args.session)
+    layer = {"mode": args.mode, "frames": args.frames, "amplify": args.amplify, "top": args.top}
+    capture_mod.replay(session, Path(args.file), args.profile, args.label, screenshots=args.screenshots, layer=layer)
+    _drawtime_report(session, args.label, args.inventory_label, args.report_frames)
+    return 0
+
+
+def cmd_capture_drawtime_report(args: argparse.Namespace) -> int:
+    session = session_mod.Session.load(args.session)
+    _drawtime_report(session, args.label, args.inventory_label, args.report_frames)
+    return 0
+
+
 def _add_capture_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:
     p_cap = sub.add_parser("capture", parents=[common],
                            help="option B: replay GFXReconstruct captures under compiler profiles")
@@ -1147,6 +1191,28 @@ def _add_capture_parser(sub: argparse._SubParsersAction, common: argparse.Argume
                            help="per game: installed, wrapper, anti-cheat policy, scenes recorded, clean replays")
     p.add_argument("--min-scenes", type=int, default=3)
     p.set_defaults(func=cmd_capture_games)
+    p = cap_sub.add_parser("drawtime", parents=[common],
+                           help="replay with VK_LAYER_TCC_drawtime: per-draw GPU time joined to the pipeline inventory")
+    p.add_argument("--session", required=True)
+    p.add_argument("--file", required=True, help=".gfxr capture")
+    p.add_argument("--profile", required=True)
+    p.add_argument("--label", required=True, help="fresh name under <session>/captures/replay/")
+    p.add_argument("--mode", choices=("overlap", "serial", "off"), default="overlap",
+                   help="overlap: as the frame runs; serial: RADV_DEBUG=syncshaders (isolated draws); off: layer loaded, no timestamps")
+    p.add_argument("--frames", default=None, help="layer frames a-b to instrument (layer frame k = replay frame k+1)")
+    p.add_argument("--amplify", default=None, help="<driver pipeline hash>:<K>: re-issue that pipeline's draws K times")
+    p.add_argument("--top", choices=("first", "all"), default=None,
+                   help="top-of-pipe timestamps: first action per command buffer (overlap default) or every action (serial)")
+    p.add_argument("--screenshots", default="1", help="replay frames to screenshot (default 1)")
+    p.add_argument("--inventory-label", default=None, help="replay label whose pipelines.csv to join")
+    p.add_argument("--report-frames", default=None, help="layer frames a-b for the per-pipeline table")
+    p.set_defaults(func=cmd_capture_drawtime)
+    p = cap_sub.add_parser("drawtime-report", parents=[common], help="re-analyse a drawtime replay")
+    p.add_argument("--session", required=True)
+    p.add_argument("--label", required=True)
+    p.add_argument("--inventory-label", default=None)
+    p.add_argument("--report-frames", default=None)
+    p.set_defaults(func=cmd_capture_drawtime_report)
 
 
 def _add_bench_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentParser) -> None:

@@ -169,3 +169,12 @@ Everything lives under `$HOME`, because pressure-vessel does not reliably share 
 (from the layer log); offset k is replay frame k + 1. `replay(rgp_every=...)` reproduces the same
 frames on any profile. Mesa's frame trigger fires one present early, and a capture covers the frame
 after its present. Both offsets were measured; see the runbook.
+
+### Drawtime layer in replays (join tooling T1, 2026-11-04)
+
+`replay(..., layer={"mode", "frames", "amplify", "top"})` loads VK_LAYER_TCC_drawtime through
+`drawlayer.env()` (VK_LAYER_PATH + VK_INSTANCE_LAYERS; `serial` appends `syncshaders` to the
+profile's own RADV_DEBUG and sets top-of-pipe per action) and records the layer build hash and
+settings in `replay.json["layer"]`; output goes to `<replay>/drawtime/`. `drawlayer.build_record()`
+refuses a build whose sources or artifacts changed (rebuild with `scripts/build_layer.sh`).
+CLI: `tcc capture drawtime` / `drawtime-report`. See [src/layer/CONTEXT.md](../layer/CONTEXT.md).

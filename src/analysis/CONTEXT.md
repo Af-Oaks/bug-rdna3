@@ -324,3 +324,14 @@ are both specified in the docs and implemented nowhere.
 `stats.load_stats_csv()` reads hash fields and executable names as strings (`_is_text_column`) before numeric conversion. `stats.read_stats_table()` owns string-preserving tidy reloads, used by session loading, comparison and experiment readers. This prevents scientific-notation-looking and leading-zero identifiers from changing across serialization.
 
 `isa.py` now recognizes image/global/flat/scratch/tbuffer/buffer/LDS/export families in its mnemonic denominator. These remain static counts of the selected final assembly, not execution frequencies or stall costs. The separate P2 decoder is a research tool, not an integrated hint optimizer. Its incomplete proposed metric patch was not adopted.
+
+## `drawtime.py` — per-draw GPU time from the drawtime layer (join tooling T1, 2026-11-04)
+
+Reads `src/layer` output (`meta.json`, `pipelines.jsonl`, binary `events.bin`). `attribute()` gives
+each action an **increment** `t1 − max(t0, previous t1)` per queue: increments sum to the busy span,
+so they are the per-draw cost used for shares (a span `t1 − t0` double-counts overlap; `t0 = 0` means
+no top-of-pipe was written and the start is the previous end). `per_pipeline()` aggregates over
+frames; `join()` attaches `pipelines.csv` columns by the RADV **Driver pipeline hash** (= RGP
+`api_pso_hash` = inventory `pipeline_hash`) and reports the join rate by events and by time;
+`write()` saves `drawtime_pipelines.csv`, `drawtime_events.csv`, `drawtime_summary.json` next to the
+layer output. Validation and limits: [src/layer/CONTEXT.md](../layer/CONTEXT.md).

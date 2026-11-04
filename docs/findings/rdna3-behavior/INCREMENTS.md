@@ -5779,3 +5779,18 @@ exp and log agree to 0.01 cycle across helpers; the conversion pair to 0.02. Cor
 MB-060: single conversions are 5.00 in wave64 (the +1 it reported belongs to the pair).
 Coherent (`glc`) loads time as L2 hits, not GL1. Table, method, corrections and what is not
 measurable: [LATENCY_TABLE.md](LATENCY_TABLE.md) part 2.
+
+## Join tooling T1 — per-draw GPU time in replays (tool validation, 2026-11-04)
+
+Tool, not a finding. `src/layer/tcc_drawtime.cpp` (VK_LAYER_TCC_drawtime) timestamps each draw,
+dispatch and ray dispatch and records each pipeline's RADV statistics, including the driver
+pipeline hash that equals RGP's `api_pso_hash`; `analysis/drawtime.py` attributes increments per
+queue and joins the replay inventory; `tcc capture drawtime`. Validation (exploratory, `auto`;
+`data/layer_validation/`): runner span within 0.001% and single dispatch within 0.008% of the
+runner's own query timing; draw_app linear in fragment loops (median max residual ≤ 1.1%) through
+render pass, dynamic rendering and secondaries; AC6 164251 frames 36–44: 5,463 actions, 100%
+joined, layer frame 41 = RGP replay frame 41 (717 actions), serial busy 6.4 ms vs overlap 4.7 ms,
+host frame-time overhead +2.75% (A/A 1.38%). Found while testing: apps record command buffers
+frames ahead (frames are taken at submission); RADV flushes and invalidates L2 at the end of any
+command buffer that wrote a query (a perturbation to quantify before small comparisons).
+Plan: [JOIN_TOOLING_PLAN](../../plans/JOIN_TOOLING_PLAN.md); context: `src/layer/CONTEXT.md`.

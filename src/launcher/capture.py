@@ -343,7 +343,7 @@ def frame_window(measurement: Path, raw_minus_mono_ns: int) -> dict | None:
 def replay(session, capture_file: Path, profile_name: str, label: str, rgp_frame: int | None = None,
            loop_frame: int | None = None, loop_count: int | None = None, timeout_s: float = 1800,
            rgp_every: int | None = None, rgp_frames: int | None = None,
-           screenshots: str | None = None) -> dict:
+           screenshots: str | None = None, layer: dict | None = None) -> dict:
     """Replay one GFXReconstruct capture under a compiler profile, with telemetry.
 
     The profile's environment comes from config.profile_env with the shader cache
@@ -353,6 +353,8 @@ def replay(session, capture_file: Path, profile_name: str, label: str, rgp_frame
     is screenshotted (compare_screenshots), the gpu_metrics table is sampled for
     the whole replay (gputelemetry.session_ledger) and, with `rgp_frame`, RADV
     writes an RGP capture of that replay frame through the telemetry Mesa build.
+    `layer` ({"mode", "frames", "amplify"}) loads VK_LAYER_TCC_drawtime (launcher.drawlayer):
+    per-draw timestamps and pipeline statistics into `<out>/drawtime/`.
     """
     from core import gpuguard, gputelemetry, provenance
     build = _gfxr_build()
@@ -365,6 +367,13 @@ def replay(session, capture_file: Path, profile_name: str, label: str, rgp_frame
     shots = out / "screenshots"
     util.ensure_dir(shots)
     env = replay_env(profile_name, session.root, out, rgp_frame, rgp_every, rgp_frames)
+    layer_record = None
+    if layer is not None:
+        from launcher import drawlayer
+        env.update(drawlayer.env(out / "drawtime", base_radv_debug=env.get("RADV_DEBUG"), **layer))
+        build_rec = drawlayer.build_record()
+        layer_record = {**layer, "library_sha256": build_rec["artifacts"]["libVkLayer_tcc_drawtime.so"],
+                        "radv_debug": env.get("RADV_DEBUG")}
     # A real game frame at 2560x1440 is ~15 MB as BMP; `screenshots` ("1,41,81")
     # limits them to the frames being compared (AC6, 2026-10-25: 200 frames = 3 GB).
     # --opcd: the game's recorded pipeline-cache blobs are ignored; every replay
@@ -399,7 +408,7 @@ def replay(session, capture_file: Path, profile_name: str, label: str, rgp_frame
                                for r in read_trace_frames(out / "trace_frames.log")], "screenshots": len(list(shots.glob("*.bmp"))),
               "rgp_files": [str(p) for p in sorted(out.glob("*.rgp"))],
               "replay_build": {k: build[k] for k in ("commit", "replay_sha256")}, "frames": frames,
-              "ledger": ledger}
+              "ledger": ledger, "layer": layer_record}
     util.write_json(out / "replay.json", record)
     for p in sorted(out.rglob("*")):
         if p.is_file():
