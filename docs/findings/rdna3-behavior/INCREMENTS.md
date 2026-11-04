@@ -5824,3 +5824,16 @@ model's first MB-036u miss came from loop overhead: every latency fit's intercep
 pass) is a taken back-edge the model now carries (38 cycles, fitted). Worst-title reports
 (`data/analysis/costmodel/20261104/`): median costliest-loop latency is 3.2–3.7× its issue cost at
 one wave.
+
+## Join tooling T4 — hardware counters on replays (tool validation, 2026-11-04)
+
+Tool, not a finding. The drawtime layer's counter mode records `VK_KHR_performance_query` groups that
+need one pass each (17 counters → 2 groups), one group per replay, joined across deterministic AC6
+replays on identical row keys (623 command-buffer rows, 717 draw rows in frame 41, all read);
+`analysis/replay_counters.py` gives a per-pipeline table (200 pipelines) and attributes RGP SPM
+samples to submissions (exact partition; 98.6% of fetch bytes inside executions). Known behaviour
+(runner under the layer, 960 workgroups): random DRAM lines 0.001% L0 hits and 496 MB VRAM reads;
+1 KiB working set 99.8% L0 hits; FP32 chain input-only reads. Driver limits found and recorded: the
+SQ counters (waves, instructions, VALU/SALU busy) read 0 on gfx1101 (GFX10 SQ selects in
+`radv_perfcounter.c`); performance queries are hidden while RGP tracing is armed and accepted only
+on the general queue.

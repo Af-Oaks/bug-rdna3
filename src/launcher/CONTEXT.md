@@ -182,3 +182,5 @@ CLI: `tcc capture drawtime` / `drawtime-report`. See [src/layer/CONTEXT.md](../l
 (`drawtime/isa/<pipeline id>_<executable>.txt`, recorded as one `isa_manifest.json` artifact; the
 replay's artifacts are recorded inside `session.deferred_saves()`, one registry write: per-file
 saves of 6,446 ISA files took over 10 minutes).
+Counter replays (`layer["counters"]`) run without the RGP tracer (`MESA_VK_TRACE*` removed): RADV
+disables `VK_KHR_performance_query` while RGP tracing is armed.

@@ -76,6 +76,12 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   and showed that loops pay a ~38-cycle taken back-edge. Reports for Elden Ring, SOTTR and
   Cyberpunk 2077: median loop latency 3.2–3.7× its issue cost (≥ 3–4 waves needed to hide it).
   [analysis](../src/analysis/CONTEXT.md).
+- **Hardware counters on replays** (`tool built`, T4, 2026-11-04): per command buffer or per draw,
+  GPU-active cycles, VRAM traffic and L0/L1/L2 hit ratios from `VK_KHR_performance_query` (one
+  one-pass counter group per replay, joined across deterministic replays), plus RGP's SPM series per
+  submission; they confirm a diagnosis on the real frame (AC6: the costliest draws read 2–41 MB from
+  VRAM with 29–90% L2 hits). Limit: the driver's shader-side counters (waves, VALU busy) read 0 on
+  RDNA3, so occupancy and ALU load come from the cost model, not from counters.
 
 - **Two arms** (`tool built`): ARM1 static corpus (22 titles, ~40,000 shaders replayed through
   RADV/ACO, ISA parsed) and ARM2 controlled compute microbenchmarks. [ARM1](ARM1_CORPUS.md),
@@ -188,7 +194,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
-- 2026-11-04: T2 cost model validated (§3); T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
+- 2026-11-04: T4 replay counters validated (§3); T2 cost model validated (§3); T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
 - 2026-11-03: join tooling plan (T1–T5) linked from §3.
 - 2026-11-03: latency table part 2 (MB-061, qf01_lat05–13).
 - 2026-11-03: per-instruction latency table (MB-060, qf01_lat01–04).

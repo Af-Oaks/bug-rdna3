@@ -60,7 +60,9 @@ def parse_amplify(spec: str | None) -> tuple[str, int] | None:
 
 
 def env(out: Path, mode: str = "overlap", frames: str | None = None, amplify: str | None = None,
-        base_radv_debug: str | None = None, top: str | None = None, isa: bool = False) -> dict[str, str]:
+        base_radv_debug: str | None = None, top: str | None = None, isa: bool = False,
+        counters: int | None = None, counters_scope: str = "command_buffer",
+        counters_pipelines: str | None = None) -> dict[str, str]:
     """Loader and layer variables for one run writing into `out` (created here)."""
     if mode not in MODES:
         raise DrawLayerError(f"mode must be one of {MODES}")
@@ -78,6 +80,17 @@ def env(out: Path, mode: str = "overlap", frames: str | None = None, amplify: st
         e["TCC_DRAWTIME_TOP"] = top
     if isa:
         e["TCC_DRAWTIME_ISA"] = "1"     # capture each executable's ACO assembly (cost model, T2)
+    if counters is not None:
+        # Counter mode (T4): one VK_KHR_performance_query group per run, timestamps off.
+        if counters < 0 or counters_scope not in ("command_buffer", "draw"):
+            raise DrawLayerError("counters must be a group index >= 0 and scope command_buffer or draw")
+        e["TCC_COUNTERS"] = str(int(counters))
+        if counters_scope == "draw":
+            e["TCC_COUNTERS_SCOPE"] = "draw"
+        if counters_pipelines:
+            if not re.fullmatch(r"[0-9a-fA-F]{1,16}(,[0-9a-fA-F]{1,16})*", counters_pipelines):
+                raise DrawLayerError("counters_pipelines must be comma-separated driver hashes")
+            e["TCC_COUNTERS_PIPELINES"] = counters_pipelines
     amp = parse_amplify(amplify)
     if amp:
         e["TCC_AMPLIFY"] = f"{amp[0]}:{amp[1]}"

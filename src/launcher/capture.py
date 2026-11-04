@@ -370,6 +370,11 @@ def replay(session, capture_file: Path, profile_name: str, label: str, rgp_frame
     layer_record = None
     if layer is not None:
         from launcher import drawlayer
+        if layer.get("counters") is not None:
+            # RADV disables VK_KHR_performance_query while RGP tracing is armed (radv_perf_query_supported:
+            # SQTT/SPM share the counter registers), so a counter replay runs without the RGP tracer.
+            for k in ("MESA_VK_TRACE", "MESA_VK_TRACE_FRAME", "MESA_VK_TRACE_BURST", "AC_RGP_OUTPUT_DIR"):
+                env.pop(k, None)
         env.update(drawlayer.env(out / "drawtime", base_radv_debug=env.get("RADV_DEBUG"), **layer))
         build_rec = drawlayer.build_record()
         layer_record = {**layer, "library_sha256": build_rec["artifacts"]["libVkLayer_tcc_drawtime.so"],

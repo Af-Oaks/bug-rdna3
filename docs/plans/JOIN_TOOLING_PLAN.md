@@ -248,6 +248,17 @@ diagnosis on real frames.
 
 **Done when** the three tests pass and a per-pipeline counter table exists for one replay frame.
 
+**As built (2026-11-04).** Inventory: 17 `VK_KHR_performance_query` counters in 2 one-pass groups;
+functional on gfx1101: GPU-active cycles, VRAM read/write, L0/L1/L2 hit ratios. **The SQ counters
+(waves, instructions, VALU/SALU busy) read 0**: RADV programs SQ with GFX10 selects while GFX11
+counts in SQ_WGP (`radv_perfcounter.c`) — a driver limit, recorded, not worked around. RGP SPM
+supplies 14 more series (cache hits per level incl. instruction/scalar, LDS bank conflicts, fetch
+and write sizes, memory busy/stalled). Found while testing: RADV hides performance queries while
+RGP tracing is armed (counter replays drop `MESA_VK_TRACE*`; AC6 replays without it) and accepts
+query passes only on the general queue. Known-behaviour check: a random-line DRAM kernel 0.001% L0
+hits and 496 MB VRAM reads; a 1 KiB working set 99.8% L0 hits; an FP32 chain reads only its input.
+SPM attribution puts 98.6% of an AC6 capture's fetch bytes inside command-buffer executions.
+
 **TCC1 use.** Methodology (validation of a diagnosis on the real frame), threats to validity
 (counter semantics and multi-pass replay).
 
@@ -314,7 +325,7 @@ T2 cost model ◄── T3 ladders (hiding curve, throughput)
 | T1 per-draw time | **done** 2026-11-04 | `data/layer_validation/` compute, graphics, replay PASS; AC6 164251 frames 36–44: 100% of 5,463 events joined, overhead +2.75% (A/A 1.38%); ranked table `…/captures/replay/164251-stock-t1-overlap7/drawtime/drawtime_pipelines.csv` |
 | T2 cost model | **done** 2026-11-04 | `tests/test_costmodel.py` (9) + `data/costmodel_validation/`: known answers 200/203 within 5% (named gap: wave64 conversion pair); MB-036u/037u ratios within 10%; unknown 0.04% / 0.00% / 0.85% (ER / SOTTR / CP2077); Spearman 0.27 (AC6 replay, report); reports `data/analysis/costmodel/20261104/` |
 | T3 throughput / hiding ladders | **done** 2026-11-04 | 15 ladders (MB-062 x10 with cases lat/full, MB-063 x5) statically audited, gates frozen; `tests/test_analyze_throughput.py`; smoke `join_t3_smoke01` (10/10 runs x 2): fadd issue 1.00 (w64) / 0.41 (2 x w32, VOPD); L0 hiding 91/46/23/12.2 at 1/2/4/8 waves (floor 12.2 w64, 6.0 w32) |
-| T4 replay counters | planned | — |
+| T4 replay counters | **done** 2026-11-04 | `data/counters_validation/` micro, spm, replay PASS; `tests/test_replay_counters.py`; AC6 frame 41 per-pipeline table `…/164251-stock-t4-draw3-g0/drawtime/counters_pipelines.json` (200 pipelines, 717 draws) |
 | T5 amplification / extraction | planned | — |
 
 ## The goal (paste after `/goal`)

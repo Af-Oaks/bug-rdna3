@@ -56,6 +56,16 @@ Use: `tcc capture drawtime --session S --file X.gfxr --profile P --label L [--mo
   creation is recorded without statistics.
 - `TCC_AMPLIFY=<hash>:<K>`: every action of the pipeline with that driver hash is issued K times
   in place, inside one timestamp pair (T5).
+- `TCC_COUNTERS=<group>` (`--counters`, T4): counter mode instead of timestamps. `VK_KHR_performance_query`
+  (and its feature) is enabled, the queue family's counters are split greedily into groups that need
+  one pass each (`counters.json`), the profiling lock is held for the device's life, and each primary
+  command buffer (or each action with `TCC_COUNTERS_SCOPE=draw`, optionally only
+  `TCC_COUNTERS_PIPELINES`) gets one query; results go to `counters.jsonl`. Only command buffers of
+  the general queue family are counted and only its submissions carry the pass index (RADV asserts
+  `qf == RADV_QUEUE_GENERAL` otherwise, AC6's compute/transfer queues). RADV hides the extension while
+  RGP tracing is armed, so `capture.replay` drops `MESA_VK_TRACE*` for counter replays (AC6 replays
+  without it, ray-tracing pipelines included). Counter readback waits at each present (performance
+  queries cannot be polled for availability).
 - `TCC_DRAWTIME_ISA=1` (`--isa`): graphics and compute pipelines are also created with
   `CAPTURE_INTERNAL_REPRESENTATIONS` and each executable's "Assembly" text is written to
   `isa/<id>_<executable>.txt` (the cost model's input, T2). Ray-tracing pipelines are excluded: the

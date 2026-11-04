@@ -352,3 +352,17 @@ gap); MB-036u/037u serial/independent ratios within 10% out of sample; unknown o
 of the worst-title samples; Spearman 0.27 against per-pipeline time in the AC6 replay (report:
 per-wave static cost ignores invocation counts). Limits: one wave, no occupancy unless `exposed()`
 is applied, loads at one assumed cache level, no divergence or trip counts.
+
+## `replay_counters.py` — hardware counters on replays (join tooling T4, 2026-11-04)
+
+Two sources. (1) The drawtime layer's counter mode (`tcc capture drawtime --counters <group>
+[--counters-scope draw]`): one `VK_KHR_performance_query` query per primary command buffer or per
+action; the layer splits counters into one-pass groups (`counters.json`) because a replay submits
+each command buffer once, and `join_groups()` joins runs of different groups on (frame, queue,
+submit, cb, scope, seq), refusing runs whose keys differ. `per_pipeline()` sums additive counters
+and weights ratios by GPU-active cycles. On gfx1101 with this RADV the SQ counters (waves,
+instructions, VALU/SALU busy) read 0 — RADV programs SQ with GFX10 selects, GFX11 counts in SQ_WGP —
+so the functional set is GPU-active cycles, VRAM read/write bytes and L0/L1/L2 hit ratios.
+(2) `spm_by_submission()` attributes an RGP capture's derived SPM samples to its command-buffer
+executions (queue events, same GPU tick clock); sums partition the totals exactly. Validation
+`scripts/validate_counters.py` (records in `data/counters_validation/`).

@@ -1131,7 +1131,15 @@ def cmd_capture_drawtime(args: argparse.Namespace) -> int:
     from launcher import capture as capture_mod
     session = session_mod.Session.load(args.session)
     layer = {"mode": args.mode, "frames": args.frames, "amplify": args.amplify, "top": args.top, "isa": args.isa}
+    if args.counters is not None:
+        layer.update(counters=args.counters, counters_scope=args.counters_scope,
+                     counters_pipelines=args.counters_pipelines)
     capture_mod.replay(session, Path(args.file), args.profile, args.label, screenshots=args.screenshots, layer=layer)
+    if args.counters is not None:
+        from analysis import replay_counters
+        g = replay_counters.load_group(Path(session.root) / "captures" / "replay" / args.label / "drawtime")
+        print(f"{args.label}: counter group {g['group']} ({', '.join(g['names'])}): {len(g['rows'])} query rows")
+        return 0
     _drawtime_report(session, args.label, args.inventory_label, args.report_frames)
     return 0
 
@@ -1204,6 +1212,10 @@ def _add_capture_parser(sub: argparse._SubParsersAction, common: argparse.Argume
     p.add_argument("--top", choices=("first", "all"), default=None,
                    help="top-of-pipe timestamps: first action per command buffer (overlap default) or every action (serial)")
     p.add_argument("--isa", action="store_true", help="also capture every pipeline's ACO assembly into drawtime/isa/ (cost model)")
+    p.add_argument("--counters", type=int, default=None,
+                   help="counter mode: record performance-counter group N (one pass; see drawtime/counters.json)")
+    p.add_argument("--counters-scope", choices=("command_buffer", "draw"), default="command_buffer")
+    p.add_argument("--counters-pipelines", default=None, help="with --counters-scope draw: only these driver hashes")
     p.add_argument("--screenshots", default="1", help="replay frames to screenshot (default 1)")
     p.add_argument("--inventory-label", default=None, help="replay label whose pipelines.csv to join")
     p.add_argument("--report-frames", default=None, help="layer frames a-b for the per-pipeline table")
