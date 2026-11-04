@@ -5794,3 +5794,15 @@ host frame-time overhead +2.75% (A/A 1.38%). Found while testing: apps record co
 frames ahead (frames are taken at submission); RADV flushes and invalidates L2 at the end of any
 command buffer that wrote a query (a perturbation to quantify before small comparisons).
 Plan: [JOIN_TOOLING_PLAN](../../plans/JOIN_TOOLING_PLAN.md); context: `src/layer/CONTEXT.md`.
+
+## Join tooling T3 — throughput and latency-hiding ladders (tool validation, 2026-11-04)
+
+Tool, not a finding. MB-062 (`kernel_throughput.comp`, 10 instruction classes, CHAINS 1-16,
+cases `lat`/`full`) and MB-063 (`kernel_hiding.comp`, 5 chains of known latency, LDS_BYTES sets
+1-16 waves per SIMD, case `hide`): 15 ladders statically audited (session `join-t3-static`),
+gates frozen. Smoke units (`join_t3_smoke01`, `max`, 10/10 valid runs each, integrity and clocks
+pass; new kernel 7.0.0-42 → reference recalibrated, 2,275/1,218 MHz): `v_add_f32` issue 1.00 cycle
+per instruction in wave64 and 0.41 per program instruction for two wave32 waves (VOPD dual issue);
+a dependent L0 load per wave costs 91 → 46 → 23 → 12.2 cycles per step at 1/2/4/8 waves per SIMD
+(wave64; wave32 floor 6.0): the latency divides by the resident waves down to a per-SIMD floor.
+The remaining 23 units are queued, not run.

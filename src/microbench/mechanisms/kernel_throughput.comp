@@ -1,0 +1,173 @@
+// MB-062: issue throughput per instruction class (join tooling T3, 2026-11-04).
+//
+// Why: the latency table (MB-060/061) gives the cost of a DEPENDENT instruction; a cost model
+// (docs/plans/JOIN_TOOLING_PLAN.md, T2) also needs the cost of INDEPENDENT work — how many
+// instructions a wave (case `lat`: one 64-invocation workgroup) or a full GPU (case `full`)
+// issues per cycle. Each pass runs CHAINS independent chains of DEPTH steps of an exact
+// identity (the MB-061 steps). With one chain the time per instruction is the latency; as
+// CHAINS grows it falls to the issue interval (VOPD dual issue, wave64 two-pass and the
+// quarter-rate units show up there). The chain count per pass is CHAINS x DEPTH, frozen in the
+// work-loop gate; the output keeps the closed form (each chain returns its start value).
+//   OP 0 fadd   c = c + zero          v_add_f32 (VOPD-eligible)
+//   OP 1 ffma   c = fma(c, one, zero) v_fma_f32 / v_fmac_f32 (VOPD-eligible as fmac)
+//   OP 2 isub   u = u - zu            v_sub_nc_u32 (not fused by ACO)
+//   OP 3 imul   u = u * ou            v_mul_lo_u32
+//   OP 4 rcp    t = 1.0 / t           v_rcp_f32 (transcendental unit)
+//   OP 5 dadd   d = d + dz            v_add_f64
+//   OP 6 pkadd  h = h + hz            v_pk_add_f16
+//   OP 7 sadd   s = s - zs (uniform)  s_sub_u32 (SALU)
+//   OP 8 lds    l = lbuf[l]           ds_load_b32 (+ v_lshlrev address)
+//   OP 9 vmem   v = probe[v + lid].x  buffer_load_b32 L0 hit (+ v_add_lshl address)
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#ifndef OP
+#error "OP must be defined"
+#endif
+#ifndef CHAINS
+#error "CHAINS must be defined (1..16)"
+#endif
+#ifndef DEPTH
+#define DEPTH 16
+#endif
+#if CHAINS < 1 || CHAINS > 16 || DEPTH % 4 != 0
+#error "CHAINS in [1, 16], DEPTH a multiple of 4"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if OP == 9
+layout(std430, set = 0, binding = 2) readonly buffer Probe { uvec4 data[]; } probe;
+#endif
+#if OP == 8
+shared uint lbuf[64];
+#endif
+
+#if OP <= 1
+#define T precise float
+#define INIT(i) input_value.x + float(i)
+#define FOLD(V, i) ((V) - (input_value.x + float(i)))
+#if OP == 0
+#define OPX(V) V = V + zero;
+#else
+#define OPX(V) V = fma(V, one, zero);
+#endif
+#elif OP <= 3
+#define T uint
+#define INIT(i) (gid + (i) * 977u)
+#define FOLD(V, i) float((V) - (gid + (i) * 977u))
+#if OP == 2
+#define OPX(V) V = V - zu;
+#else
+#define OPX(V) V = V * ou;
+#endif
+#elif OP == 4
+#define T precise float
+// Distinct chains (identical ones would be merged by CSE): 2^i * one; 1/x of a power of two is
+// exact, and DEPTH is even, so each chain returns its start value.
+#define INIT(i) (uintBitsToFloat((127u + (i)) << 23) * one)
+#define FOLD(V, i) ((V) - uintBitsToFloat((127u + (i)) << 23))
+#define OPX(V) V = 1.0 / V;
+#elif OP == 5
+#define T precise double
+#define INIT(i) double(input_value.x + float(i))
+#define FOLD(V, i) float((V) - double(input_value.x + float(i)))
+#define OPX(V) V = V + dz;
+#elif OP == 6
+#define T precise f16vec2
+#define INIT(i) f16vec2(float16_t(float(i + 1)))
+#define FOLD(V, i) (float((V).x) + float((V).y) - 2.0 * float(i + 1))
+#define OPX(V) V = V + f16vec2(hz);
+#elif OP == 7
+#define T uint
+#define INIT(i) (zs + (i) * 977u)
+#define FOLD(V, i) float((V) - (zs + (i) * 977u))
+#define OPX(V) V = V - zs2;
+#elif OP == 8
+#define T uint
+#define INIT(i) (lzu + (i))            // distinct first addresses: chains stay distinct (no CSE)
+#define FOLD(V, i) float(V)
+#define OPX(V) V = lbuf[V];
+#elif OP == 9
+#define T uint
+#define INIT(i) (zu + (i))             // distinct first addresses: chains stay distinct (no CSE)
+#define FOLD(V, i) float((V) & zu)
+#define OPX(V) V = probe.data[V + lid].x;
+#else
+#error "unknown OP"
+#endif
+
+// One step of every chain (independent: the compiler may interleave and pair them).
+#if CHAINS >= 16
+#define ALL OPX(c0) OPX(c1) OPX(c2) OPX(c3) OPX(c4) OPX(c5) OPX(c6) OPX(c7) OPX(c8) OPX(c9) OPX(c10) OPX(c11) OPX(c12) OPX(c13) OPX(c14) OPX(c15)
+#elif CHAINS >= 8
+#define ALL OPX(c0) OPX(c1) OPX(c2) OPX(c3) OPX(c4) OPX(c5) OPX(c6) OPX(c7)
+#elif CHAINS >= 4
+#define ALL OPX(c0) OPX(c1) OPX(c2) OPX(c3)
+#elif CHAINS >= 2
+#define ALL OPX(c0) OPX(c1)
+#else
+#define ALL OPX(c0)
+#endif
+#if CHAINS != 1 && CHAINS != 2 && CHAINS != 4 && CHAINS != 8 && CHAINS != 16
+#error "CHAINS must be 1, 2, 4, 8 or 16"
+#endif
+#define A4 ALL ALL ALL ALL
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+#if OP == 8
+    lbuf[lid] = pc.iterations >> 31;                    // all 0, written before any read
+    barrier();
+#endif
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    uint opaque = pc.iterations >> 31;                  // 0 at run time, unknown to the compiler
+    uint zu = opaque, ou = 1u + opaque, lzu = lid & opaque;
+    uint zs = pc.count >> 31, zs2 = pc.iterations >> 31;
+    float zero = uintBitsToFloat(opaque), one = uintBitsToFloat(0x3f800000u + opaque);
+    double dz = double(zero);
+    float16_t hz = float16_t(zero);
+    T c0 = INIT(0u);
+#if CHAINS >= 2
+    T c1 = INIT(1u);
+#endif
+#if CHAINS >= 4
+    T c2 = INIT(2u), c3 = INIT(3u);
+#endif
+#if CHAINS >= 8
+    T c4 = INIT(4u), c5 = INIT(5u), c6 = INIT(6u), c7 = INIT(7u);
+#endif
+#if CHAINS >= 16
+    T c8 = INIT(8u), c9 = INIT(9u), c10 = INIT(10u), c11 = INIT(11u), c12 = INIT(12u), c13 = INIT(13u), c14 = INIT(14u), c15 = INIT(15u);
+#endif
+    precise vec2 acc = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i++) {
+        A4
+#if DEPTH >= 8
+        A4
+#endif
+#if DEPTH >= 12
+        A4
+#endif
+#if DEPTH >= 16
+        A4
+#endif
+        acc = acc + input_value.zw;
+    }
+    float x = input_value.x + FOLD(c0, 0u);
+#if CHAINS >= 2
+    x += FOLD(c1, 1u);
+#endif
+#if CHAINS >= 4
+    x += FOLD(c2, 2u) + FOLD(c3, 3u);
+#endif
+#if CHAINS >= 8
+    x += FOLD(c4, 4u) + FOLD(c5, 5u) + FOLD(c6, 6u) + FOLD(c7, 7u);
+#endif
+#if CHAINS >= 16
+    x += FOLD(c8, 8u) + FOLD(c9, 9u) + FOLD(c10, 10u) + FOLD(c11, 11u) + FOLD(c12, 12u) + FOLD(c13, 13u) + FOLD(c14, 14u) + FOLD(c15, 15u);
+#endif
+    dst.data[gid] = vec4(vec2(x, input_value.y) + acc, input_value.zw);
+}

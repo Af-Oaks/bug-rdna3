@@ -557,3 +557,17 @@ the runner records the selected oracle and useful-update count.
 - The divergence and LDS kernels guard their loops against out-of-range lanes
   differently (early return versus full-workgroup loop), because of the barriers.
   Keep that distinction if they are edited.
+
+MB-062 / MB-063 (2026-11-04, join tooling T3): `kernel_throughput.comp` runs CHAINS = 1..16
+independent identity chains of DEPTH 16 per pass (OP 0-9: fadd, ffma, isub, imul, rcp, dadd,
+pk_add_f16, SALU sub, LDS load, L0 load; chains start at distinct values, else CSE merges them;
+cases `lat` = one workgroup, `full`); `kernel_hiding.comp` runs one dependent chain per wave
+(OP 0-4: fadd, rcp, LDS, L0 load, coherent L2 load) while LDS_BYTES per workgroup sets the
+resident waves (the MB-013 mechanism; case `hide`). Gates froze CHAINS x DEPTH (+2 accumulator
+adds for fadd) and DEPTH per pass, identical in both wave sizes. `scripts/analyze_throughput.py`
+gives workgroup cycles per instruction, the marginal issue interval between the two largest chain
+counts, and per-wave cycles per step with the LDS-limited occupancy. Smoke units
+(`join_t3_smoke01`, 10/10 runs each): FP32 add issue 1.00 cycle/instruction (wave64) and 0.41
+per program instruction for two wave32 waves (VOPD); L0-load hiding 91 -> 46 -> 23 -> 12.2
+cycles per wave-step at 1/2/4/8 waves per SIMD (wave64), floor 12.2 (wave64) / 6.0 (wave32):
+`max(latency / waves, floor)`. The full MB-062/063 campaign is queued, not run (T3 scope).

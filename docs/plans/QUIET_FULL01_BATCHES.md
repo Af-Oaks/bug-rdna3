@@ -49,6 +49,7 @@ Analyses: `docs/findings/rdna3-behavior/INCREMENTS.md` (`qf01_bNN` sections).
 | lat01–04 | MB-060-{fadd,fmul,ffma,iadd,ixor,ishl,imul,cvtu,hadd,sadd,sqrt,rsq,exp,log}.lat, MB-060-{lds,smem,vmem}.lat_mem | 170/170 valid, integrity and per-cell clocks checked; per-instruction latency table ([LATENCY_TABLE](../findings/rdna3-behavior/LATENCY_TABLE.md)) |
 | lat05–12 | MB-061-* (88 families: FP32/FP16/FP64/INT/SALU/conversion/cross-lane/LDS/memory-level ladders), 11 per batch | 880/880 valid, integrity and per-cell clocks checked; latency table part 2 |
 | lat13 | MB-061-{dpp,permx16,sshl,sbcnt,bperm,chase_l2,schase_l2}-d7, MB-061-vglc1 (seven DEPTHs 8–128) | 80/80 valid, integrity and per-cell clocks checked; DPP/permlane 6 cycles (long chain), L2 ≈231–244 |
+| join_t3_smoke01 | MB-062-fadd.lat, MB-063-vmem.hide (T3 tool smoke) | 20/20 valid, integrity and per-cell clocks checked; queued next: the remaining 23 MB-062/063 units (throughput and hiding campaign) |
 
 ## Frozen b15 comparison
 

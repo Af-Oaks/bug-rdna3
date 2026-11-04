@@ -63,6 +63,12 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   graphics app of known cost (linear within ~1%) and RGP's draw counts; overhead +2.75% host frame
   time; limit: RADV flushes caches at the end of every timed command buffer.
   [layer](../src/layer/CONTEXT.md).
+- **Throughput and latency-hiding microbenchmarks** (`tool built`, T3, 2026-11-04): MB-062
+  measures how many independent instructions per cycle a wave issues (FP32 add: 1 per cycle in
+  wave64, VOPD dual issue in wave32) and MB-063 how many resident waves hide a dependent latency
+  (an L0 load: 91 cycles at one wave per SIMD, halving with each doubling of waves down to a
+  12-cycle floor). Together with the latency table they are the inputs of the cost model.
+  [mechanisms](../src/microbench/mechanisms/CONTEXT.md).
 
 - **Two arms** (`tool built`): ARM1 static corpus (22 titles, ~40,000 shaders replayed through
   RADV/ACO, ISA parsed) and ARM2 controlled compute microbenchmarks. [ARM1](ARM1_CORPUS.md),
@@ -154,7 +160,8 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
 Draft (`open`; to be agreed with the advisor). Intermediate steps for next semester:
 1. Finish the `max` battery and its analysis (10 valid runs per unit; A/A floors).
 2. `both6` battery (OverDrive) and the clock-sensitivity comparison.
-3. Corpus-derived microbenchmarks from best/worst/middle titles, battery runs.
+3. Corpus-derived microbenchmarks from best/worst/middle titles, battery runs; the MB-062/063
+   throughput and latency-hiding campaign (23 queued units).
 4. Compiler interventions on the cases with a measured effect; held-out reproduction.
 5. Map measured effects back to the corpus census (prevalence × effect, labelled static).
 6. Writing: results, limitations, related work, conclusion; review rounds with the advisor.
@@ -174,7 +181,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
-- 2026-11-04: T1 per-draw replay time validated (§3).
+- 2026-11-04: T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
 - 2026-11-03: join tooling plan (T1–T5) linked from §3.
 - 2026-11-03: latency table part 2 (MB-061, qf01_lat05–13).
 - 2026-11-03: per-instruction latency table (MB-060, qf01_lat01–04).

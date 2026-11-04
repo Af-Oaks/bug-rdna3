@@ -194,6 +194,12 @@ examples per worst-title pattern.
 **Done when** ladders are frozen and validated, the analysis passes its fixtures, and the smoke
 units produce a sane curve (monotone saturation; hiding improves with waves).
 
+**As built (2026-11-04).** Chains start at distinct values (identical chains are merged by CSE);
+the issue interval is the marginal cost between the two largest chain counts (the per-instruction
+time at a fixed DEPTH includes the per-pass loop overhead). The kernel update to 7.0.0-42 required
+a new clock reference (`run_quiet_battery.sh --calibrate-only`: 2,275 / 1,218 MHz). The full
+campaign (25 units) is queued in [QUIET_FULL01_BATCHES](QUIET_FULL01_BATCHES.md).
+
 **TCC1 use.** Methodology (what is measured and why both latency and throughput are needed);
 the campaign itself is a TCC2 schedule item.
 
@@ -289,7 +295,7 @@ T2 cost model ◄── T3 ladders (hiding curve, throughput)
 |---|---|---|
 | T1 per-draw time | **done** 2026-11-04 | `data/layer_validation/` compute, graphics, replay PASS; AC6 164251 frames 36–44: 100% of 5,463 events joined, overhead +2.75% (A/A 1.38%); ranked table `…/captures/replay/164251-stock-t1-overlap7/drawtime/drawtime_pipelines.csv` |
 | T2 cost model | planned | — |
-| T3 throughput / hiding ladders | planned | — |
+| T3 throughput / hiding ladders | **done** 2026-11-04 | 15 ladders (MB-062 x10 with cases lat/full, MB-063 x5) statically audited, gates frozen; `tests/test_analyze_throughput.py`; smoke `join_t3_smoke01` (10/10 runs x 2): fadd issue 1.00 (w64) / 0.41 (2 x w32, VOPD); L0 hiding 91/46/23/12.2 at 1/2/4/8 waves (floor 12.2 w64, 6.0 w32) |
 | T4 replay counters | planned | — |
 | T5 amplification / extraction | planned | — |
 

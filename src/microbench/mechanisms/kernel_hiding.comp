@@ -1,0 +1,123 @@
+// MB-063: how many resident waves hide a dependent latency (join tooling T3, 2026-11-04).
+//
+// Why: a cost model (docs/plans/JOIN_TOOLING_PLAN.md, T2) turns a shader's critical path into
+// time only with the hiding curve: with W waves resident per SIMD, how much of a chain's
+// latency is exposed. Each wave runs ONE dependent chain of DEPTH identity steps per pass (the
+// MB-061 steps, of known latency), over 960 workgroups of 64 (case `hide`); occupancy is set by
+// a shared-memory allocation (LDS_BYTES per workgroup: 128 KiB per WGP / LDS_BYTES workgroups,
+// the MB-013 mechanism), so the code is the same at every occupancy. Per-wave cost per step
+// falls from the latency (one wave per SIMD) towards the issue interval as waves are added.
+//   OP 0 fadd  c = c + zero               v_add_f32           ~5 cycles  (MB-060)
+//   OP 1 rcp   t = 1.0 / t                v_rcp_f32 + depctr  ~22/27     (MB-061)
+//   OP 2 lds   l = lbuf[l]                ds_load_b32 + shift ~49/51 per step (MB-061 lds2)
+//   OP 3 vmem  v = probe[v + lzu].x       buffer_load_b32 L0  ~88/90 per step (MB-061 chase_l0 form)
+//   OP 4 glc   v = probe_c[v + lzu].x     buffer_load glc: L2 ~244/236 per step (MB-061 vglc1)
+#version 450
+#ifndef OP
+#error "OP must be defined"
+#endif
+#ifndef DEPTH
+#error "DEPTH must be defined (multiple of 8, <= 64)"
+#endif
+#ifndef LDS_BYTES
+#error "LDS_BYTES (shared bytes per workgroup, 0 for none) must be defined"
+#endif
+#if DEPTH % 8 != 0 || DEPTH > 64
+#error "DEPTH must be a multiple of 8 up to 64"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if OP == 3
+layout(std430, set = 0, binding = 2) readonly buffer Probe { uvec4 data[]; } probe;
+#elif OP == 4
+layout(std430, set = 0, binding = 2) coherent readonly buffer Probe { uvec4 data[]; } probe;
+#endif
+#if OP == 2
+shared uint lbuf[64];
+#endif
+#if LDS_BYTES > 0
+shared float pad[LDS_BYTES / 4];
+#endif
+
+#if OP == 0
+#define STEP c = c + zero;
+#elif OP == 1
+#define STEP c = 1.0 / c;
+#elif OP == 2
+#define STEP l = lbuf[l];
+#elif OP == 3 || OP == 4
+#define STEP l = probe.data[l + lzu].x;
+#else
+#error "unknown OP"
+#endif
+#define S8 STEP STEP STEP STEP STEP STEP STEP STEP
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+    uint opaque = pc.iterations >> 31;                  // 0 at run time, unknown to the compiler
+    float zero = uintBitsToFloat(opaque);
+#if OP == 2
+    lbuf[lid] = opaque;                                 // all 0, written before any read
+#endif
+#if LDS_BYTES > 0
+    // Keep the whole allocation (as kernel_occupancy.comp): `far` is 0 at run time but
+    // unknown to the compiler, so the indices span the array and it is not shrunk.
+    uint far = opaque * (LDS_BYTES / 4u - 1u);
+    pad[(lid * 61u + far) % (LDS_BYTES / 4)] = zero;
+#endif
+#if OP == 2 || LDS_BYTES > 0
+    barrier();
+#endif
+#if LDS_BYTES > 0
+    float lds_zero = pad[(((lid + 1u) & 63u) * 61u + far) % (LDS_BYTES / 4)];
+#else
+    float lds_zero = zero;
+#endif
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    uint lzu = lid & opaque;                            // 0 in a VGPR (divergent to the compiler)
+#if OP == 0
+    precise float c = input_value.x;
+#elif OP == 1
+    precise float c = uintBitsToFloat(0x3f800000u + opaque);
+#else
+    uint l = lzu;
+#endif
+    precise vec2 acc = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i++) {
+        S8
+#if DEPTH >= 16
+        S8
+#endif
+#if DEPTH >= 24
+        S8
+#endif
+#if DEPTH >= 32
+        S8
+#endif
+#if DEPTH >= 40
+        S8
+#endif
+#if DEPTH >= 48
+        S8
+#endif
+#if DEPTH >= 56
+        S8
+#endif
+#if DEPTH >= 64
+        S8
+#endif
+        acc = acc + input_value.zw;
+    }
+#if OP == 0
+    float x = c + lds_zero;
+#elif OP == 1
+    float x = input_value.x + (c - uintBitsToFloat(0x3f800000u + opaque)) + lds_zero;
+#else
+    float x = input_value.x + float(l & opaque) + lds_zero;
+#endif
+    dst.data[gid] = vec4(vec2(x, input_value.y) + acc, input_value.zw);
+}
