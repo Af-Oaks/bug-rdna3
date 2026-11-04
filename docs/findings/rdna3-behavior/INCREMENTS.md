@@ -5748,3 +5748,34 @@ Result (cycles, wave32 / wave64): FP32 add/mul/fma, FP16 add, INT `v_add3`/`v_xo
 ISA guide gives no latencies; the table agrees with its `S_DELAY_ALU` semantics (VALU 1–4
 back, trans 1–3 back, wave64 1 or 2 passes) and with MB-007/MB-009. Full table, method
 and limits: [LATENCY_TABLE.md](LATENCY_TABLE.md).
+
+## MB-061 — latency table part 2: every missing instruction, uncertain rows re-measured (`max`, 2026-11-03)
+
+User goal: extend the MB-060 latency table to the instructions it did not cover and, for
+its uncertain rows, use more loops and more constructions. New kernel
+`kernel_latency_ext.comp` (MB-060's stays frozen), 96 ladders `MB-061-*` (88 families + 8
+seven-DEPTH re-runs), each with a work-loop gate, per-step composition, measured helper
+rows to subtract and cross-check groups frozen from static audits (session
+`20261103-173831_microbench_mb061-latency-static`). Static audits found and removed further
+compiler traps: min/max/clamp chains with loop-invariant operands were reassociated to one
+op per pass or removed; `zs & ~zs` folds; `exp2(log2())`/`log2(exp2())` fold even through an
+add or integer xor (no pair row); uniform chain starts become SALU (bit counts) or a
+scalarized LDS chain with `v_readfirstlane`; signed findMSB expands to `v_cls` + fix-up; ACO
+emits f32↔f16 as `v_fma_mix*` in wave64 but `v_cvt_*` in wave32; RADV keeps subgroup
+shaders at wave64 under cswave32 (`stock@64`/`stock@32` slots), and wave64
+subgroupShuffle lowers to 2 `ds_bpermute` + `v_permlane64`.
+
+Quiet batches `qf01_lat05`–`qf01_lat13`: **960/960 unit-runs valid**, integrity audits pass,
+per-cell clock audits flag 0 cells, 2,304 MHz held. Results (cycles, wave32 / wave64):
+every simple 32/16-bit VALU op, packed FP16, bitfield, bit count, 24-bit multiply and single
+conversion **5 / 5**; a wave64 +1 for rounding ops, `v_maxmin_f32`, f32→f16, VCC pairs and
+lane reads; `v_mul_hi_u32` 8 / 11; transcendentals (rcp/sin/cos/exp/log, FP32 and FP16)
+**22 / 27**; FP64 add/mul/fma **38 / 64**; SALU 2 (`s_mul_i32` 3, cmp+cselect pair 4); DPP
+and permlane moves 6 (seven-DEPTH long-chain slope; three DEPTHs gave 5.5–5.7 from
+small-DEPTH overhead); `ds_bpermute` 36; LDS load 44 / 46 (three constructions, spread 0.15);
+LDS atomic 46 / 49; scalar-cache load 38; vector memory to use: L0 ≈83 (one line) / 86–91
+(8 lines), GL1 ≈129, L2 ≈231–244, Infinity Cache ≈369–386, L2 atomic 279 / 296. Cross-checks:
+exp and log agree to 0.01 cycle across helpers; the conversion pair to 0.02. Correction to
+MB-060: single conversions are 5.00 in wave64 (the +1 it reported belongs to the pair).
+Coherent (`glc`) loads time as L2 hits, not GL1. Table, method, corrections and what is not
+measurable: [LATENCY_TABLE.md](LATENCY_TABLE.md) part 2.

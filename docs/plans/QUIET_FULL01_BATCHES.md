@@ -47,6 +47,8 @@ Analyses: `docs/findings/rdna3-behavior/INCREMENTS.md` (`qf01_bNN` sections).
 | diag | MB-030.full, MB-031.full, MB-049v.full, MB-049v.low (`qf01_diag_clock01` full-resolution, `qf01_diag_clock02` 10 ms telemetry) | 40/40 + 40/40 valid; every cell holds its clock once sampled per refresh; not part of the battery tally |
 | diag | MB-030.full, MB-031.full, MB-037u.fp16_low, MB-049v.low, MB-049v.full (`qf01_diag_preroll02`, 5 ms pre-roll) | 50/50 valid; deep-sleep wake-up ≤ ~0.2 ms per repetition; pre-roll off in the battery |
 | lat01–04 | MB-060-{fadd,fmul,ffma,iadd,ixor,ishl,imul,cvtu,hadd,sadd,sqrt,rsq,exp,log}.lat, MB-060-{lds,smem,vmem}.lat_mem | 170/170 valid, integrity and per-cell clocks checked; per-instruction latency table ([LATENCY_TABLE](../findings/rdna3-behavior/LATENCY_TABLE.md)) |
+| lat05–12 | MB-061-* (88 families: FP32/FP16/FP64/INT/SALU/conversion/cross-lane/LDS/memory-level ladders), 11 per batch | 880/880 valid, integrity and per-cell clocks checked; latency table part 2 |
+| lat13 | MB-061-{dpp,permx16,sshl,sbcnt,bperm,chase_l2,schase_l2}-d7, MB-061-vglc1 (seven DEPTHs 8–128) | 80/80 valid, integrity and per-cell clocks checked; DPP/permlane 6 cycles (long chain), L2 ≈231–244 |
 
 ## Frozen b15 comparison
 

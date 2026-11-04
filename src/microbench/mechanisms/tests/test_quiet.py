@@ -209,7 +209,8 @@ def test_battery_runs_every_eligible_unit_with_full_ladders():
     assert "units" not in bat
     units = quiet.units(spec, bat)
     ids = [u["id"] for u in units]
-    assert len(ids) == len(set(ids)) == 98
+    assert len(ids) == len(set(ids)) == 98 + 96   # + MB-061 latency extension: 88 families + 8 re-runs (2026-11-03)
+    assert {"MB-061-dadd.lat", "MB-061-bperm64.lat_mem", "MB-061-chase_ic.lat_ic", "MB-061-vatom.lat_mem"} <= set(ids)
     assert {"MB-039.low", "MB-013a.full", "MB-020.full", "MB-033-medium.low"} <= set(ids)
     # corpus-derived ladders (2026-11-02): scalar-load density, its control, live accumulators
     assert {"MB-048.full", "MB-048.low", "MB-048b.full", "MB-048c.full", "MB-049.full", "MB-049.low"} <= set(ids)

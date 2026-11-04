@@ -99,6 +99,10 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   `v_mul_lo_u32`, 22/27 for transcendentals in wave32/wave64, 2 for SALU, ≈38/44/86 for
   scalar-cache, LDS and vector L0 loads). AMD publishes no such table; it agrees with the
   ISA guide's `S_DELAY_ALU` semantics. [LATENCY_TABLE](findings/rdna3-behavior/LATENCY_TABLE.md).
+  Part 2 (MB-061, measured 2026-11-03, 960/960 runs): 96 more rows — FP64 38/64, SALU 2–4,
+  DPP/permlane 6, `ds_bpermute` 36, rounding/maxmin/VCC pairs +1 in wave64, single conversions
+  5/5 (corrects part 1's wave64 5.5), and the vector memory ladder L0 ≈83, GL1 ≈129, L2 ≈235,
+  Infinity Cache ≈370–386 cycles to use; uncertain rows cross-checked by second constructions.
 - **Expected kinds of result** (`gathered`): per mechanism, a measured time ratio with an
   interval under each intervention (including nulls and regressions), explained by emitted
   code and resources; a static census of how often each mechanism appears in real titles.
@@ -156,6 +160,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
+- 2026-11-03: latency table part 2 (MB-061, qf01_lat05–13).
 - 2026-11-03: per-instruction latency table (MB-060, qf01_lat01–04).
 - 2026-11-03: noise sources of the unresolved cells; per-cell clock audit; MB-052 alignment result (b18).
 - 2026-11-03: b13–b17 recorded; battery complete (79 units); MB-049v VOPD result; figure candidate.

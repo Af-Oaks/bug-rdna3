@@ -1,0 +1,408 @@
+// MB-061: dependent-issue latency, extension of MB-060 (2026-11-03, latency table part 2).
+//
+// Same method as kernel_latency.comp (MB-060, frozen): ONE dependent chain of DEPTH copies
+// of an exact identity per loop pass, one 64-invocation workgroup (one wave64 or two
+// wave32 waves), the slope of time per pass over the gated chain-instruction count is the
+// dependent latency. This kernel adds the instructions MB-060 did not cover and second
+// constructions for its derived rows; DEPTH is any multiple of 8 up to 128.
+// Compiler traps (MB-060, MB-061 static audits): idempotent ops repeated with the same
+// opaque operand fold (x&m&m, x^z^z), and min/max/clamp chains with loop-invariant operands
+// were reassociated to one op per pass (fmin/fmax) or removed (clamp), so those steps take
+// the chain value itself through a measured helper (c * one) as the second operand;
+// integral-valued floor/ceil/trunc/round of an integral value folds, so those steps take
+// a helper add; conversion and bit-cast round trips fold, so single conversions use a
+// fixed point (0 converts to 0 and its bits are 0) and a free bit cast back.
+// Every chain returns its start value exactly, so the output keeps the closed form (each
+// pass adds zw exactly once); FOLD is the chain's exact zero contribution.
+//   FP32:  0 fsub  1 fmin  2 fmax  3 fmed3  4 ldexp  5 fcnd (v_cmp + v_cndmask)
+//          6 floor 7 ceil 8 trunc 9 rndne 10 fract (each + helper v_add_f32)  11 sin (0 -> 0)
+//   trans: 12 rcp  13 cos (+ helper v_mul)  14 exp (helper v_sub)  15 exp+log pair: NOT MEASURABLE,
+//          NIR folds exp2(log2(t)) and log2(exp2(a)) (with + zero or an integer xor between); no ladder
+//          16 log (helper v_mul)  80 exp (MB-060 form, helper v_mul)  81 log (MB-060 form, + v_add)
+//   FP16:  18 hmul 19 hfma 20 hmax 21 hsqrt 22 hrcp 23 hexp (+ v_sub_f16) 24 hlog (+ v_mul_f16)
+//   pk16:  25 pk_add_f16 26 pk_mul_f16 27 pk_fma_f16
+//   FP64:  28 dadd 29 dmul 30 dfma
+//   INT:   31 iand 32 ior 33 isub 34 ishr 35 iashr 36 imin 37 imax 38 icnd 39 add_lshl
+//          40 mul_hi (+ v_add) 41 mul_u24 (+ v_and) 42 bfe 43 bfi 44 bfrev 45 bcnt
+//          46 ffbl (+ v_add) 47 findMSB(uint) (as compiled) 48 64-bit add 49 u16 add 50 pk_add_u16
+//   cvt:   51 f32<-u32 52 u32<-f32 53 f32<-i32 54 i32<-f32 55 f16<-f32 56 f32<-f16 (single,
+//          fixed point 0)  57 u32->f32->u32 pair with helper v_mul (MB-060 had helper v_add)
+//          82 u32->f32->u32 pair (MB-060 form, helper v_add)
+//   SALU:  58 s_mul 59 s_xor 60 s_and 61 s_lshl 62 s_min 63 s_cmp+s_cselect 64 64-bit s_add
+//          65 s_bcnt1 66 s_ff1 (+ s_add)
+//   xfer:  67 VGPR->SGPR round trip (v_add + v_readfirstlane) 68 v_readlane 69 DPP quad swap
+//          70 shuffle xor 16 71 shuffle (ds_bpermute)
+//   mem:   72 LDS load, shift only  73 LDS lane-distinct  74 LDS atomic add (returning)
+//          75 LDS store then load  76 coherent (glc: L2 hit, timed) buffer load  77 buffer
+//          atomic add (returning)  78 vector pointer chase (LCG probe)  79 scalar pointer chase
+//          83 LDS (MB-060 form)  84 scalar load (MB-060 form)  85 vector load (MB-060 form)
+//          86 coherent load, one address for all lanes (glc: L0 and GL1 bypassed, an L2 hit;
+//          the static audit shows `glc` only and the timing sits at the L2 chase, not GL1)
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_quad : require
+#ifndef OP
+#error "OP must be defined"
+#endif
+#ifndef DEPTH
+#error "DEPTH must be defined"
+#endif
+#if DEPTH % 8 != 0 || DEPTH < 8 || DEPTH > 128
+#error "DEPTH must be a multiple of 8 in [8, 128]"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if OP == 76 || OP == 86
+layout(std430, set = 0, binding = 2) coherent readonly buffer Probe { uvec4 data[]; } probe;
+#elif OP == 77
+layout(std430, set = 0, binding = 2) buffer Probe { uvec4 data[]; } probe;
+#elif OP == 78 || OP == 79 || OP == 84 || OP == 85
+layout(std430, set = 0, binding = 2) readonly buffer Probe { uvec4 data[]; } probe;
+#endif
+#if OP == 72 || OP == 73 || OP == 74 || OP == 75 || OP == 83
+shared uint lbuf[64];
+#endif
+
+// ---- chain declarations (DECL), one dependent step (STEP), exact zero at the end (FOLD) ----
+#if OP <= 5
+#define DECL precise float c = input_value.x;
+#define FOLD (c - input_value.x)
+#elif OP <= 11
+#define DECL precise float f = zero;
+#define FOLD f
+#elif OP <= 16 || OP == 80 || OP == 81
+#define DECL precise float t = one;
+#define FOLD (t - one)
+#elif OP <= 24
+#define DECL precise float16_t h = ho;
+#define FOLD (float(h) - one)
+#elif OP <= 27
+#define DECL precise f16vec2 hp = f16vec2(ho);
+#define FOLD ((float(hp.x) - one) + (float(hp.y) - one))
+#elif OP <= 30
+#define DECL precise double d = double(input_value.x);
+#define FOLD float(d - double(input_value.x))
+#elif OP <= 40
+#define DECL uint u = u0;
+#define FOLD float(u - u0)
+#elif OP <= 44
+#define DECL uint p = gid & 0xffffu;
+#define FOLD float(p - (gid & 0xffffu))
+#elif OP <= 47
+#define DECL int p1 = int(ou + lzu);                   // divergent: a uniform start compiles to SALU
+#define FOLD float(p1 - int(ou))
+#elif OP == 48
+#define DECL uint64_t q64 = uint64_t(u0) << 8;
+#define FOLD float(uint(q64 - (uint64_t(u0) << 8)))
+#elif OP == 49
+#define DECL uint16_t w = uint16_t(gid);
+#define FOLD float(uint(w) - uint(uint16_t(gid)))
+#elif OP == 50
+#define DECL u16vec2 w2 = u16vec2(gid, gid + 1u);
+#define FOLD float(uint(w2.x) + uint(w2.y) - uint(uint16_t(gid)) - uint(uint16_t(gid + 1u)))
+#elif OP == 51
+#define DECL uint k0 = zu;
+#define FOLD float(k0)
+#elif OP == 52 || OP == 54 || OP == 55
+#define DECL precise float f = zero;
+#define FOLD f
+#elif OP == 53
+#define DECL int ki = int(zu);
+#define FOLD float(ki)
+#elif OP == 56
+#define DECL float16_t hh = hz;
+#define FOLD float(hh)
+#elif OP == 57 || OP == 82
+#define DECL uint k = gid;
+#define FOLD float(k - gid)
+#elif OP <= 63
+#define DECL uint s = zs;
+#define FOLD float(s)
+#elif OP == 64
+#define DECL uint64_t s64 = uint64_t(zs);
+#define FOLD float(uint(s64))
+#elif OP <= 66
+#define DECL int s1 = int(os);
+#define FOLD float(s1 - int(os))
+#elif OP <= 68
+#define DECL uint s = zs;
+#define FOLD float(s)
+#elif OP <= 71
+#define DECL precise float c = input_value.x;
+#define FOLD (c - input_value.x)
+#elif OP == 83
+#define DECL uint l = lid;                              // MB-060 form (first load lane-distinct, then 0)
+#define FOLD float(l)
+#elif OP <= 75
+#define DECL uint l = lzu;                              // divergent 0: a uniform start scalarizes the chain
+#define FOLD float(l)
+#elif OP <= 78 || OP == 85 || OP == 86
+#define DECL uint v = zu;
+#define FOLD float(v & zu)
+#elif OP == 79 || OP == 84
+#define DECL uint q = zs;
+#define FOLD float(q & zs)
+#else
+#error "unknown OP"
+#endif
+
+#if OP == 0
+#define STEP c = c - zero;
+#elif OP == 1
+#define STEP c = min(c, c * one);
+#elif OP == 2
+#define STEP c = max(c, c * one);
+#elif OP == 3
+#define STEP c = clamp(c, -big, c * one);
+#elif OP == 4
+#define STEP c = ldexp(c, zi);
+#elif OP == 5
+#define STEP c = (c != big) ? c : zero;
+#elif OP == 6
+#define STEP f = floor(f + zero);
+#elif OP == 7
+#define STEP f = ceil(f + zero);
+#elif OP == 8
+#define STEP f = trunc(f + zero);
+#elif OP == 9
+#define STEP f = roundEven(f + zero);
+#elif OP == 10
+#define STEP f = fract(f + zero);
+#elif OP == 11
+#define STEP f = sin(f);
+#elif OP == 12
+#define STEP t = 1.0 / t;
+#elif OP == 13
+#define STEP t = cos(t * zero);
+#elif OP == 14
+#define STEP t = exp2(t - one);
+#elif OP == 15
+#define STEP t = exp2(uintBitsToFloat(floatBitsToUint(log2(t)) ^ zu));  // NIR folds exp2(log2(t)) and log2(exp2(a))
+#elif OP == 16
+#define STEP t = log2(t * two);
+#elif OP == 80
+#define STEP t = exp2(t * zero);
+#elif OP == 81
+#define STEP t = log2(t) + one;
+#elif OP == 18
+#define STEP h = h * ho;
+#elif OP == 19
+#define STEP h = fma(h, ho, hz);
+#elif OP == 20
+#define STEP h = max(h, h * ho);
+#elif OP == 21
+#define STEP h = sqrt(h);
+#elif OP == 22
+#define STEP h = float16_t(1.0) / h;
+#elif OP == 23
+#define STEP h = exp2(h - ho);
+#elif OP == 24
+#define STEP h = log2(h * htwo);
+#elif OP == 25
+#define STEP hp = hp + f16vec2(hz);
+#elif OP == 26
+#define STEP hp = hp * f16vec2(ho);
+#elif OP == 27
+#define STEP hp = fma(hp, f16vec2(ho), f16vec2(hz));
+#elif OP == 28
+#define STEP d = d + dz;
+#elif OP == 29
+#define STEP d = d * done;
+#elif OP == 30
+#define STEP d = fma(d, done, dz);
+#elif OP == 31
+#define STEP u = u & ones; u = u & ones2;
+#elif OP == 32
+#define STEP u = u | zu; u = u | zu2;
+#elif OP == 33
+#define STEP u = u - zu;
+#elif OP == 34
+#define STEP u = u >> zu;
+#elif OP == 35
+#define STEP u = uint(int(u) >> zi);
+#elif OP == 36
+#define STEP u = min(u, u << zu);
+#elif OP == 37
+#define STEP u = max(u, u << zu);
+#elif OP == 38
+#define STEP u = (u != bigu) ? u : zu;
+#elif OP == 39
+#define STEP u = (u + zu) << zu;
+#elif OP == 40
+#define STEP { uint hi_, lo_; umulExtended(u, zu, hi_, lo_); u = u + hi_; }
+#elif OP == 41
+#define STEP p = (p & 0xffffu) * ou;
+#elif OP == 42
+#define STEP p = bitfieldExtract(p, zi, 24);
+#elif OP == 43
+#define STEP p = bitfieldInsert(p, zu, 30, 2);
+#elif OP == 44
+#define STEP p = bitfieldReverse(p);
+#elif OP == 45
+#define STEP p1 = bitCount(p1);
+#elif OP == 46
+#define STEP p1 = findLSB(p1) + 1;
+#elif OP == 47
+#define STEP p1 = findMSB(uint(p1)) + 1;
+#elif OP == 48
+#define STEP q64 = q64 + uint64_t(zu);
+#elif OP == 49
+#define STEP w = w + uint16_t(zu);
+#elif OP == 50
+#define STEP w2 = w2 + u16vec2(zu);
+#elif OP == 51
+#define STEP k0 = floatBitsToUint(float(k0));
+#elif OP == 52
+#define STEP f = uintBitsToFloat(uint(f));
+#elif OP == 53
+#define STEP ki = floatBitsToInt(float(ki));
+#elif OP == 54
+#define STEP f = intBitsToFloat(int(f));
+#elif OP == 55
+#define STEP f = uintBitsToFloat(uint(float16BitsToUint16(float16_t(f))));
+#elif OP == 56
+#define STEP hh = uint16BitsToFloat16(uint16_t(floatBitsToUint(float(hh))));
+#elif OP == 57
+#define STEP k = uint(float(k) * one);
+#elif OP == 82
+#define STEP k = uint(float(k) + zero);
+#elif OP == 58
+#define STEP s = s * os;
+#elif OP == 59
+#define STEP s = s ^ zs; s = s ^ zs2;
+#elif OP == 60
+#define STEP s = s & (s << zs);           // s & ~zs folded (s starts as zs)
+#elif OP == 61
+#define STEP s = s << zs;
+#elif OP == 62
+#define STEP s = min(s, s << zs);
+#elif OP == 63
+#define STEP s = (s != sbig) ? s : zs;
+#elif OP == 64
+#define STEP s64 = s64 + uint64_t(zs);
+#elif OP == 65
+#define STEP s1 = bitCount(s1);
+#elif OP == 66
+#define STEP s1 = findLSB(s1) + 1;
+#elif OP == 67
+#define STEP s = subgroupBroadcastFirst(s + lzu);
+#elif OP == 68
+#define STEP s = subgroupBroadcast(s + lzu, 1u);
+#elif OP == 69
+#define STEP c = subgroupQuadSwapHorizontal(c);
+#elif OP == 70
+#define STEP c = subgroupShuffleXor(c, 16u);
+#elif OP == 71
+#define STEP c = subgroupShuffle(c, gl_SubgroupInvocationID ^ lzu);
+#elif OP == 72
+#define STEP l = lbuf[l];
+#elif OP == 73
+#define STEP l = lbuf[(l + lid) & 63u];
+#elif OP == 74
+#define STEP l = atomicAdd(lbuf[(l + lid) & 63u], zu);
+#elif OP == 75
+#define STEP lbuf[lid] = l; l = lbuf[(l + lid) & 63u];
+#elif OP == 83
+#define STEP l = lbuf[l & 63u];
+#elif OP == 76 || OP == 77 || OP == 85
+#if OP == 77
+#define STEP v = atomicAdd(probe.data[v + lid].x, zu);
+#else
+#define STEP v = probe.data[v + lid].x;
+#endif
+#elif OP == 78 || OP == 86
+#define STEP v = probe.data[v + lzu].x;
+#elif OP == 79 || OP == 84
+#define STEP q = probe.data[q].x;
+#endif
+#define S8 STEP STEP STEP STEP STEP STEP STEP STEP
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+#if OP == 72 || OP == 73 || OP == 74 || OP == 75 || OP == 83
+    lbuf[lid] = pc.iterations >> 31;                    // all 0, written before any read
+    barrier();
+#endif
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    // Opaque constants: values known at run time only (iterations, count < 2^31).
+    uint opaque = pc.iterations >> 31;                  // 0
+    uint zu = opaque, zu2 = pc.count >> 31;             // two distinct zeros (alternating chains)
+    uint ou = 1u + opaque, ones = ~opaque, ones2 = ~zu2;
+    uint bigu = 0xfffffff0u + opaque, bigu2 = 0xfffffff0u + zu2;
+    int zi = int(opaque);
+    uint lzu = lid & opaque;                            // 0 in a VGPR (divergent to the compiler)
+    uint zs = pc.count >> 31, zs2 = pc.iterations >> 31;  // uniform zeros (SALU chains)
+    uint os = 1u + zs, sones = ~zs, sones2 = ~zs2;
+    uint sbig = 0x7ffffff0u + zs, sbig2 = 0x7ffffff0u + zs2;
+    float zero = uintBitsToFloat(opaque);
+    float one = uintBitsToFloat(0x3f800000u + opaque);
+    float two = uintBitsToFloat(0x40000000u + opaque);
+    float big = uintBitsToFloat(0x7149f2cau + opaque);    // 1e30
+    float big2 = uintBitsToFloat(0x7149f2cau + zu2);
+    float16_t hz = float16_t(zero), hz2 = float16_t(uintBitsToFloat(zu2));
+    float16_t ho = float16_t(one), htwo = float16_t(two);
+    double dz = double(zero), done = double(one);
+    uint u0 = floatBitsToUint(input_value.x);
+    DECL
+    precise vec2 acc = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i++) {
+        S8
+#if DEPTH >= 16
+        S8
+#endif
+#if DEPTH >= 24
+        S8
+#endif
+#if DEPTH >= 32
+        S8
+#endif
+#if DEPTH >= 40
+        S8
+#endif
+#if DEPTH >= 48
+        S8
+#endif
+#if DEPTH >= 56
+        S8
+#endif
+#if DEPTH >= 64
+        S8
+#endif
+#if DEPTH >= 72
+        S8
+#endif
+#if DEPTH >= 80
+        S8
+#endif
+#if DEPTH >= 88
+        S8
+#endif
+#if DEPTH >= 96
+        S8
+#endif
+#if DEPTH >= 104
+        S8
+#endif
+#if DEPTH >= 112
+        S8
+#endif
+#if DEPTH >= 120
+        S8
+#endif
+#if DEPTH >= 128
+        S8
+#endif
+        acc = acc + input_value.zw;
+    }
+    float x = input_value.x + FOLD;
+    dst.data[gid] = vec4(vec2(x, input_value.y) + acc, input_value.zw);
+}

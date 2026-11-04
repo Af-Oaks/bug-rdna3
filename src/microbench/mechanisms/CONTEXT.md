@@ -160,6 +160,29 @@ one 64-invocation workgroup (cases `lat`, `lat_mem`); each `MB-060-<family>` lad
 work-loop gate with the chain instruction count per DEPTH. `scripts/analyze_latency_table.py`
 fits time per pass against those counts and writes the per-instruction latency table
 (docs/findings/rdna3-behavior/LATENCY_TABLE.md). 17 families add 17 eligible units (98).
+MB-061 (2026-11-03, latency table extension): `kernel_latency_ext.comp` (MB-060 stays
+frozen) adds 88 families, OP 0-85, DEPTH any multiple of 8 up to 128 (helper and uncertain
+rows use 8-128, seven points; the rest 16/32/64): FP32 min/max/maxmin/ldexp/cndmask/rounding,
+rcp/sin/cos, FP16 and packed FP16, FP64, INT logic/shifts/min/max/bitfield/bit counts, 64- and
+16-bit adds, single conversions (fixed point 0 with a free bit cast back), SALU ops, VGPR<->SGPR
+transfers, DPP/permlane/bpermute, LDS variants and atomics, coherent and atomic buffer
+accesses, and LCG pointer chases at 8 KiB/128 KiB/2 MiB/128 MiB (case `lat_ic`: 4,096 passes).
+Each ladder freezes its gate plus `chain_per_step`, `target_per_step`, `latency_target`,
+`latency_helpers` (measured rows subtracted from the step) and `cross_check` (other
+constructions of the same instruction); `scripts/analyze_latency_ext.py` applies them.
+Compiler traps found by the static audits: min/max/clamp chains with loop-invariant operands
+are reassociated to one op per pass (fixed with the chain value through a helper as second
+operand); `zs & ~zs` folds; `exp2(log2())` and `log2(exp2())` fold (no pair ladder); a uniform
+chain start makes ACO use SALU (bit counts) or scalarize LDS chains (v_readfirstlane), so
+those starts are divergent (`lid & 0`); signed findMSB expands to v_cls + fix-up; ACO emits
+f32<->f16 conversions as v_fma_mix* in wave64 and v_cvt_* in wave32; subgroup families need
+the `stock@64`/`stock@32` slots (RADV keeps subgroup shaders at wave64 under cswave32), and
+wave64 subgroupShuffle lowers to 2 ds_bpermute + v_permlane64 (own ladder, MB-061-bperm64).
+`coherent` buffer loads get `glc` only, and time as L2 hits (gfx11 `glc` bypasses L0 and GL1).
+After `qf01_lat05`-`12`, 8 ladders were re-run at seven DEPTHs (`MB-061-*-d7`: DPP, permlanex16,
+bpermute, s_lshl, s_bcnt1, the 2 MiB chases) and `MB-061-vglc1` (OP 86, one-address coherent
+load) added; the analysis reports a long-chain slope (DEPTH >= 32) where small DEPTHs carry
+loop overhead. 96 ladders add 96 eligible units (194).
 
 `code_sha256` identifies words in the driver-reported assembly or normalized
 text, not a captured uploaded executable. Mesa's LLVM RTLD path exposes a
