@@ -56,6 +56,12 @@ Use: `tcc capture drawtime --session S --file X.gfxr --profile P --label L [--mo
   creation is recorded without statistics.
 - `TCC_AMPLIFY=<hash>:<K>`: every action of the pipeline with that driver hash is issued K times
   in place, inside one timestamp pair (T5).
+- `TCC_DRAWTIME_ISA=1` (`--isa`): graphics and compute pipelines are also created with
+  `CAPTURE_INTERNAL_REPRESENTATIONS` and each executable's "Assembly" text is written to
+  `isa/<id>_<executable>.txt` (the cost model's input, T2). Ray-tracing pipelines are excluded: the
+  flag changes them and the replay's recorded shader-group handles then fail
+  (`VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`), and querying representations of a pipeline created
+  without it crashed RADV (both seen on AC6, 2026-11-04).
 
 ## Validation (2026-11-04, exploratory runs at `auto`; records in `data/layer_validation/`)
 

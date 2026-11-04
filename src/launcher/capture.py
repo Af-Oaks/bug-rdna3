@@ -410,9 +410,15 @@ def replay(session, capture_file: Path, profile_name: str, label: str, rgp_frame
               "replay_build": {k: build[k] for k in ("commit", "replay_sha256")}, "frames": frames,
               "ledger": ledger, "layer": layer_record}
     util.write_json(out / "replay.json", record)
-    for p in sorted(out.rglob("*")):
-        if p.is_file():
-            session.record_artifact(p, kind="gfxr_replay", producer="launcher.capture.replay")
+    isa_dir = out / "drawtime" / "isa"
+    if isa_dir.is_dir():
+        # Thousands of per-executable ISA files: one manifest artifact, not one entry each.
+        util.write_json(out / "drawtime" / "isa_manifest.json",
+                        {p.name: provenance.sha256_file(p) for p in sorted(isa_dir.iterdir()) if p.is_file()})
+    with session.deferred_saves():                 # one registry write for the whole replay
+        for p in sorted(out.rglob("*")):
+            if p.is_file() and p.parent != isa_dir:
+                session.record_artifact(p, kind="gfxr_replay", producer="launcher.capture.replay")
     if reset or result.returncode:
         raise CaptureError(f"replay {label} failed (rc={result.returncode}, reset={reset}); see {out}")
     return record

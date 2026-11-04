@@ -60,7 +60,7 @@ def parse_amplify(spec: str | None) -> tuple[str, int] | None:
 
 
 def env(out: Path, mode: str = "overlap", frames: str | None = None, amplify: str | None = None,
-        base_radv_debug: str | None = None, top: str | None = None) -> dict[str, str]:
+        base_radv_debug: str | None = None, top: str | None = None, isa: bool = False) -> dict[str, str]:
     """Loader and layer variables for one run writing into `out` (created here)."""
     if mode not in MODES:
         raise DrawLayerError(f"mode must be one of {MODES}")
@@ -76,6 +76,8 @@ def env(out: Path, mode: str = "overlap", frames: str | None = None, amplify: st
         if top not in ("first", "all"):
             raise DrawLayerError("top must be first or all")
         e["TCC_DRAWTIME_TOP"] = top
+    if isa:
+        e["TCC_DRAWTIME_ISA"] = "1"     # capture each executable's ACO assembly (cost model, T2)
     amp = parse_amplify(amplify)
     if amp:
         e["TCC_AMPLIFY"] = f"{amp[0]}:{amp[1]}"

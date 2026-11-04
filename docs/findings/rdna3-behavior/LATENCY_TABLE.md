@@ -234,3 +234,19 @@ same class (lone `v_add_nc_u32` by `v_sub_nc_u32`; the 16-bit zero-extend by
 visited elements, so the L2 and scalar chases are not linear in DEPTH (fit 2.4–5.0%); the
 table gives the range across constructions there instead of one number. The Infinity Cache
 row depends on the visited footprint staying between L2 (4 MiB) and the 64 MiB cache.
+
+---
+
+# Addendum — operand kind, interleaving and loop overhead (MB-064, 2026-11-04)
+
+The table's chains use an SGPR or constant second operand. MB-064 (quiet smoke `join_t2_mb064`,
+10/10 valid runs per unit, `max`) times a dependent `v_add_f32` chain with an SGPR or a VGPR operand,
+one chain or two interleaved: **4.99 cycles per step in every case** (wave32 and wave64); MB-036u's
+exact loop (two chains, operands loaded from the input buffer) costs 5.24. Operand kind and
+interleaving therefore do not change the 5-cycle VALU latency.
+
+Every latency fit's intercept is the per-pass loop overhead: 34–41 cycles for short-latency chains
+(10 for FP64, whose 64-cycle latency overlaps it). A static model that overlaps loop control with
+the chain predicts ~0; a taken back-edge that delays the next pass's first issue by ~38 cycles
+(fitted, `src/analysis/costmodel_ops.json` `branch_taken`) reproduces them. It is a loop-structure
+cost, not an instruction latency, and it dominates loops shorter than ~40 cycles of work.

@@ -571,3 +571,10 @@ counts, and per-wave cycles per step with the LDS-limited occupancy. Smoke units
 per program instruction for two wave32 waves (VOPD); L0-load hiding 91 -> 46 -> 23 -> 12.2
 cycles per wave-step at 1/2/4/8 waves per SIMD (wave64), floor 12.2 (wave64) / 6.0 (wave32):
 `max(latency / waves, floor)`. The full MB-062/063 campaign is queued, not run (T3 scope).
+
+MB-064 (2026-11-04, join tooling T2 validation): `kernel_operand.comp` times a dependent
+`v_add_f32` chain with an SGPR or a VGPR second operand, one chain or two interleaved, and MB-036u's
+exact form (operands loaded from the input; the loop advances DEPTH per pass). Quiet smoke
+`join_t2_mb064` (10/10 x 5): every pattern 4.99 cycles per step; the MB-036u form 5.24. Operand kind
+and interleaving do not change the 5-cycle latency; MB-036u's ~7 cycles per pass-step came from the
+per-pass loop overhead (~34-41 cycles, a taken back-edge), which the cost model now carries.

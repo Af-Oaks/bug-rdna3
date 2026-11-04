@@ -5806,3 +5806,21 @@ per instruction in wave64 and 0.41 per program instruction for two wave32 waves 
 a dependent L0 load per wave costs 91 → 46 → 23 → 12.2 cycles per step at 1/2/4/8 waves per SIMD
 (wave64; wave32 floor 6.0): the latency divides by the resident waves down to a per-SIMD floor.
 The remaining 23 units are queued, not run.
+
+## Join tooling T2 — static cost model; MB-064 operand/interleave (2026-11-04)
+
+Tool validation plus one result. `src/analysis/costmodel.py` simulates one wave issuing a shader's
+ACO assembly in order with latencies generated from the MB-060/061 tables
+(`costmodel_ops.json`, every rule tied to a measured row; derived parameters for VCC masks, carries,
+depctr va_vcc and LDS occupancy traced to rows). Known answers: 200/203 MB-060/061 ladder-slots
+within 5% (the wave64 u32→f32→u32 pair is a named composition gap). Out of sample: MB-036u.low
+serial/independent ratio −5.4% / −4.0%, MB-037u.fp16_low +7.7% / −3.6% (short dispatch: one fixed
+per-dispatch cost). Coverage: unknown opcodes 0.04% (Elden Ring), 0.00% (SOTTR, new repeat-aware
+sample, session `20261104-102451_sottr_costmodel-coverage`), 0.85% (Cyberpunk 2077: int8 dot
+products). Correlation with per-pipeline time in an AC6 replay captured with `--isa`: Spearman 0.27
+(report). Result: **MB-064** (quiet smoke `join_t2_mb064`, 10/10 x 5) — a dependent `v_add_f32` chain
+costs 4.99 cycles with SGPR or VGPR operand, one chain or two interleaved; MB-036u's form 5.24. The
+model's first MB-036u miss came from loop overhead: every latency fit's intercept (34–41 cycles per
+pass) is a taken back-edge the model now carries (38 cycles, fitted). Worst-title reports
+(`data/analysis/costmodel/20261104/`): median costliest-loop latency is 3.2–3.7× its issue cost at
+one wave.

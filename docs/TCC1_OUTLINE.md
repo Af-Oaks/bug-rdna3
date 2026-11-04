@@ -69,6 +69,13 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   (an L0 load: 91 cycles at one wave per SIMD, halving with each doubling of waves down to a
   12-cycle floor). Together with the latency table they are the inputs of the cost model.
   [mechanisms](../src/microbench/mechanisms/CONTEXT.md).
+- **Static cost model** (`tool built`, T2, 2026-11-04): reads any shader's ISA and computes, per loop,
+  the dependent critical path and steady-state cycles from the measured latency tables, plus the
+  latency the resident waves can hide (MB-063). Reproduces 200 of 203 latency-ladder rows within 5%,
+  predicts MB-036u/037u within 10% out of sample, covers ≥ 99% of the worst titles' instructions,
+  and showed that loops pay a ~38-cycle taken back-edge. Reports for Elden Ring, SOTTR and
+  Cyberpunk 2077: median loop latency 3.2–3.7× its issue cost (≥ 3–4 waves needed to hide it).
+  [analysis](../src/analysis/CONTEXT.md).
 
 - **Two arms** (`tool built`): ARM1 static corpus (22 titles, ~40,000 shaders replayed through
   RADV/ACO, ISA parsed) and ARM2 controlled compute microbenchmarks. [ARM1](ARM1_CORPUS.md),
@@ -181,7 +188,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
-- 2026-11-04: T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
+- 2026-11-04: T2 cost model validated (§3); T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
 - 2026-11-03: join tooling plan (T1–T5) linked from §3.
 - 2026-11-03: latency table part 2 (MB-061, qf01_lat05–13).
 - 2026-11-03: per-instruction latency table (MB-060, qf01_lat01–04).

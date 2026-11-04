@@ -209,7 +209,7 @@ def test_battery_runs_every_eligible_unit_with_full_ladders():
     assert "units" not in bat
     units = quiet.units(spec, bat)
     ids = [u["id"] for u in units]
-    assert len(ids) == len(set(ids)) == 98 + 96 + 25   # + MB-061 (88 families + 8 re-runs), MB-062 (10 x 2 cases), MB-063 (5)
+    assert len(ids) == len(set(ids)) == 98 + 96 + 25 + 5   # + MB-061 (88 + 8 re-runs), MB-062 (10 x 2 cases), MB-063 (5), MB-064 (5)
     assert {"MB-061-dadd.lat", "MB-061-bperm64.lat_mem", "MB-061-chase_ic.lat_ic", "MB-061-vatom.lat_mem"} <= set(ids)
     assert {"MB-039.low", "MB-013a.full", "MB-020.full", "MB-033-medium.low"} <= set(ids)
     # corpus-derived ladders (2026-11-02): scalar-load density, its control, live accumulators

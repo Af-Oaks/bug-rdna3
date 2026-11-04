@@ -19,6 +19,8 @@
 #include <vulkan/vk_layer.h>
 #include <vulkan/vulkan.h>
 
+#include <sys/stat.h>
+
 #include <atomic>
 #include <cinttypes>
 #include <cstdio>
@@ -50,6 +52,7 @@ struct Config {
     int64_t frame_lo = -1, frame_hi = -1;
     uint64_t amplify_hash = 0;
     uint32_t amplify_k = 1;
+    bool isa = false;       // TCC_DRAWTIME_ISA=1: also capture each executable's assembly (isa/<id>.txt)
 };
 
 struct Writer {
@@ -139,6 +142,7 @@ struct DeviceData {
     DEV_FN(CmdWriteTimestamp) DEV_FN(CreateQueryPool) DEV_FN(DestroyQueryPool)
     DEV_FN(ResetQueryPool) DEV_FN(GetQueryPoolResults) DEV_FN(DeviceWaitIdle)
     DEV_FN(GetPipelineExecutablePropertiesKHR) DEV_FN(GetPipelineExecutableStatisticsKHR)
+    DEV_FN(GetPipelineExecutableInternalRepresentationsKHR)
 #undef DEV_FN
     PFN_vkQueueSubmit2 QueueSubmit2KHR = nullptr;
     PFN_vkCmdDrawIndirectCount CmdDrawIndirectCountKHR = nullptr;
@@ -211,6 +215,8 @@ void read_config() {
     g_cfg.timestamps = !(mode && !strcmp(mode, "off"));
     const char *top = getenv("TCC_DRAWTIME_TOP");
     g_cfg.top_all = top && !strcmp(top, "all");
+    const char *isa = getenv("TCC_DRAWTIME_ISA");
+    g_cfg.isa = isa && !strcmp(isa, "1");
     if (const char *f = getenv("TCC_DRAWTIME_FRAMES")) {
         long long a = -1, b = -1;
         if (sscanf(f, "%lld-%lld", &a, &b) == 2) { g_cfg.frame_lo = a; g_cfg.frame_hi = b; }
@@ -224,6 +230,7 @@ void read_config() {
     std::lock_guard<std::mutex> l(g_out.m);
     if (!g_out.events) {
         g_out.events = fopen((g_cfg.out + "/events.bin").c_str(), "wb");
+        if (g_cfg.isa) mkdir((g_cfg.out + "/isa").c_str(), 0755);
         g_out.pipelines = fopen((g_cfg.out + "/pipelines.jsonl").c_str(), "w");
         if (!g_out.events || !g_out.pipelines) {
             fprintf(stderr, "%s: cannot write to %s; disabled\n", kLayerName, g_cfg.out.c_str());
@@ -244,7 +251,9 @@ void json_escape(std::string &o, const char *s) {
     }
 }
 
-void record_pipelines(DeviceData *d, const char *kind, uint32_t n, const VkPipeline *pipes) {
+// `isa`: the pipelines were created with CAPTURE_INTERNAL_REPRESENTATIONS (querying them otherwise
+// is invalid and crashed RADV on AC6's ray-tracing pipeline, 2026-11-04).
+void record_pipelines(DeviceData *d, const char *kind, uint32_t n, const VkPipeline *pipes, bool isa = false) {
     count(C_PIPELINES);
     for (uint32_t i = 0; i < n; i++) {
         if (pipes[i] == VK_NULL_HANDLE) continue;
@@ -281,6 +290,25 @@ void record_pipelines(DeviceData *d, const char *kind, uint32_t n, const VkPipel
                         if (!strcmp(st[s].name, "Driver pipeline hash")) info.driver_hash = st[s].value.u64;
                     }
                     row += "}}";
+                    if (isa && d->GetPipelineExecutableInternalRepresentationsKHR) {
+                        // ACO's "Assembly" representation (disassembly with encodings) -> isa/<id>_<exe>.txt.
+                        uint32_t nr = 0;
+                        d->GetPipelineExecutableInternalRepresentationsKHR(d->device, &xi, &nr, nullptr);
+                        std::vector<VkPipelineExecutableInternalRepresentationKHR> reps(nr, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INTERNAL_REPRESENTATION_KHR});
+                        if (nr) d->GetPipelineExecutableInternalRepresentationsKHR(d->device, &xi, &nr, reps.data());   // sizes
+                        std::vector<std::vector<char>> bufs(nr);
+                        for (uint32_t k = 0; k < nr; k++) { bufs[k].assign(reps[k].dataSize + 1, 0); reps[k].pData = bufs[k].data(); }
+                        if (nr) d->GetPipelineExecutableInternalRepresentationsKHR(d->device, &xi, &nr, reps.data());   // text
+                        for (uint32_t k = 0; k < nr; k++) {
+                            if (strcmp(reps[k].name, "Assembly") || !reps[k].isText) continue;
+                            std::string path = g_cfg.out + "/isa/" + std::to_string(info.id) + "_" + std::to_string(e) + ".txt";
+                            if (FILE *f = fopen(path.c_str(), "w")) {
+                                fprintf(f, "### pipeline %" PRIu64 " executable %u stages %u subgroup %u\n", info.id, e, ex[e].stages, ex[e].subgroupSize);
+                                fputs(bufs[k].data(), f);
+                                fclose(f);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -295,15 +323,19 @@ void record_pipelines(DeviceData *d, const char *kind, uint32_t n, const VkPipel
     }
 }
 
+// Ray-tracing pipelines get statistics only: capturing internal representations changes them and
+// a replay's recorded shader-group handles then fail (VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS, AC6).
 template <typename CI>
-std::vector<CI> with_statistics(uint32_t n, const CI *infos) {
+std::vector<CI> with_statistics(uint32_t n, const CI *infos, bool want_isa = true) {
     std::vector<CI> copy(infos, infos + n);
     for (auto &ci : copy) {
         // VkPipelineCreateFlags2CreateInfo in pNext replaces `flags`: patch it there too.
         for (auto *p = (VkBaseOutStructure *)ci.pNext; p; p = p->pNext)
             if (p->sType == VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO)
-                ((VkPipelineCreateFlags2CreateInfo *)p)->flags |= VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR;
-        ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+                ((VkPipelineCreateFlags2CreateInfo *)p)->flags |= VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR |
+                    (g_cfg.isa && want_isa ? VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR : 0);
+        ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR |
+                    (g_cfg.isa && want_isa ? VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR : 0);
     }
     return copy;
 }
@@ -318,7 +350,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice device, VkPipeli
     }
     auto copy = with_statistics(n, ci);
     VkResult r = d->CreateGraphicsPipelines(device, cache, n, copy.data(), a, out);
-    if (r >= 0) record_pipelines(d, "graphics", n, out);
+    if (r >= 0) record_pipelines(d, "graphics", n, out, g_cfg.isa);
     return r;
 }
 
@@ -332,7 +364,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice device, VkPipelin
     }
     auto copy = with_statistics(n, ci);
     VkResult r = d->CreateComputePipelines(device, cache, n, copy.data(), a, out);
-    if (r >= 0) record_pipelines(d, "compute", n, out);
+    if (r >= 0) record_pipelines(d, "compute", n, out, g_cfg.isa);
     return r;
 }
 
@@ -345,7 +377,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateRayTracingPipelinesKHR(VkDevice device, VkD
         if (active() && r == VK_SUCCESS) record_pipelines(d, "ray_tracing", n, out);
         return r;
     }
-    auto copy = with_statistics(n, ci);
+    auto copy = with_statistics(n, ci, false);
     VkResult r = d->CreateRayTracingPipelinesKHR(device, op, cache, n, copy.data(), a, out);
     if (r == VK_SUCCESS) record_pipelines(d, "ray_tracing", n, out);
     return r;
@@ -922,6 +954,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice pd, const VkDeviceC
     LOAD(CmdExecuteCommands) LOAD(QueueSubmit) LOAD(QueueSubmit2) LOAD(QueuePresentKHR) LOAD(CmdWriteTimestamp)
     LOAD(CreateQueryPool) LOAD(DestroyQueryPool) LOAD(ResetQueryPool) LOAD(GetQueryPoolResults) LOAD(DeviceWaitIdle)
     LOAD(GetPipelineExecutablePropertiesKHR) LOAD(GetPipelineExecutableStatisticsKHR)
+    LOAD(GetPipelineExecutableInternalRepresentationsKHR)
 #undef LOAD
     d->QueueSubmit2KHR = (PFN_vkQueueSubmit2)gdpa(*out, "vkQueueSubmit2KHR");
     d->CmdDrawIndirectCountKHR = (PFN_vkCmdDrawIndirectCount)gdpa(*out, "vkCmdDrawIndirectCountKHR");

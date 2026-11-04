@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""MB-062 throughput and MB-063 latency hiding from quiet-run units (join tooling T3; read-only).
+"""MB-062 throughput, MB-063 latency hiding and MB-064 operand/interleave latency from quiet-run
+units (join tooling T2/T3; read-only).
 
 Inputs are quiet-battery unit directories (`data/microbench/mechanisms/quiet/<label>/<unit>/`),
 read as scripts/analyze_latency_ext.py reads them: per run and slot, the median GPU ns per
@@ -77,7 +78,28 @@ def per_run(rows: list[dict], slot: str, values: list[int]) -> dict[str, dict]:
     return out
 
 
+def analyse_operand(unit_dir: Path, lad: dict, case: dict) -> dict:
+    """MB-064: cycles per dependent step = slope of per-pass cycles over DEPTH (PAT 4's loop
+    advances DEPTH per pass, so it runs iterations / DEPTH passes; the others run iterations)."""
+    rows = unit_rows(unit_dir)
+    values = [int(v) for v in lad["values"]]
+    it = int(case["iterations"])
+    out = {}
+    for slot in lad["profiles"]:
+        runs = per_run(rows, slot, values)
+        slopes = []
+        for r in runs.values():
+            ys = [r["ns"][v] * r["mhz"] / 1000.0 / (it / v if lad["fixed"].get("PAT") == 4 else it) for v in values]
+            mx, my = statistics.fmean(values), statistics.fmean(ys)
+            slopes.append(sum((x - mx) * (y - my) for x, y in zip(values, ys)) / sum((x - mx) ** 2 for x in values))
+        med, lo, hi = boot(slopes)
+        out[slot] = {"wave": wave_size(slot), "runs": len(runs), "series": {}, "cycles_per_step": med, "ci": [lo, hi]}
+    return out
+
+
 def analyse_unit(unit_dir: Path, lad: dict, case_name: str, case: dict) -> dict:
+    if lad.get("kernel") == "kernel_operand.comp":
+        return analyse_operand(unit_dir, lad, case)
     rows = unit_rows(unit_dir)
     values = [int(v) for v in lad["values"]]
     depth = int(lad["fixed"].get("DEPTH", 16))
@@ -132,7 +154,7 @@ def main() -> None:
     spec = json.loads(args.ladders.read_text())
     result = {}
     for mb, lad in spec["ladders"].items():
-        if not mb.startswith(("MB-062-", "MB-063-")) or "work_loop_gate" not in lad:
+        if not mb.startswith(("MB-062-", "MB-063-", "MB-064-")) or "work_loop_gate" not in lad:
             continue
         for case_name in lad["cases"]:
             for label in args.labels.split(","):
@@ -143,6 +165,10 @@ def main() -> None:
     for unit, r in result.items():
         for slot, e in r.items():
             if slot == "label":
+                continue
+            if "cycles_per_step" in e:
+                print(f"{unit:24} {slot:13} {e['cycles_per_step']:.2f} cycles per dependent step "
+                      f"[{e['ci'][0]:.2f}, {e['ci'][1]:.2f}]")
                 continue
             curve = "  ".join(f"{v}:{s['cycles']:.2f}" + (f"(W{s['waves_per_simd_lds']:g})" if s.get("waves_per_simd_lds") else "")
                               for v, s in e["series"].items())

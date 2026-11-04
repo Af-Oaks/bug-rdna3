@@ -178,3 +178,7 @@ profile's own RADV_DEBUG and sets top-of-pipe per action) and records the layer 
 settings in `replay.json["layer"]`; output goes to `<replay>/drawtime/`. `drawlayer.build_record()`
 refuses a build whose sources or artifacts changed (rebuild with `scripts/build_layer.sh`).
 CLI: `tcc capture drawtime` / `drawtime-report`. See [src/layer/CONTEXT.md](../layer/CONTEXT.md).
+`replay(layer={..., "isa": True})` also captures every graphics/compute pipeline's ACO assembly
+(`drawtime/isa/<pipeline id>_<executable>.txt`, recorded as one `isa_manifest.json` artifact; the
+replay's artifacts are recorded inside `session.deferred_saves()`, one registry write: per-file
+saves of 6,446 ISA files took over 10 minutes).

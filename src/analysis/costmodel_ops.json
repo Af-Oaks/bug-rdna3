@@ -1,0 +1,510 @@
+{
+ "generated_by": "scripts/build_costmodel_ops.py",
+ "tables": [
+  "data/microbench/mechanisms/quiet/audits/latency_table_20261103.json",
+  "data/microbench/mechanisms/quiet/audits/latency_table_ext_20261103.json"
+ ],
+ "valu_to_sgpr": {
+  "w32": 1.0125530887026617,
+  "w64": 2.024704843652419
+ },
+ "valu_to_sgpr_note": "VCC/SGPR mask from a compare, read by v_cndmask / branches: cmp->cndmask pair - cndmask (MB-061-fcnd)",
+ "carry_latency": {
+  "w32": 5.001878958906067,
+  "w64": 6.0191551639097405
+ },
+ "carry_note": "carry out read as data by v_add_co_ci / subb: MB-061-i64add step - 1 issue cycle",
+ "depctr_va_vcc": {
+  "w32": 5.001878958906067,
+  "w64": 19.042094695381294
+ },
+ "depctr_note": "s_waitcnt_depctr with va_vcc = 0 waits until the last VALU VCC write completes (start + this); va_vdst/va_sdst waits are covered by result latencies",
+ "lds_busy": {
+  "default": {
+   "w32": 1.0,
+   "w64": 1.0
+  },
+  "store": {
+   "w32": 23.096185620012264,
+   "w64": 25.063939343559774
+  },
+  "bpermute": {
+   "w32": 1.0,
+   "w64": 44.131259826584234
+  }
+ },
+ "lds_busy_note": "LDS pipe occupancy before the next LDS op may start: store = MB-061-ldsrt step - LDS load latency; wave64 bpermute = MB-061-bperm64 step - bpermute - cndmask; others 1 (MB-062-lds measures loads)",
+ "branch_taken": {
+  "cycles": 38.0,
+  "source": "fit 2026-11-04: per-pass intercepts of the MB-060/061/064 `lat` ladders (40 of 182 ladder-slots, seeded sample): model minus measured median ~0 at 37.7, mean abs 3.6 cycles",
+  "note": "a taken loop back-edge delays the next pass's first issue (fetch redirect); long latencies in flight overlap it"
+ },
+ "vmem_wave_floor": {
+  "w32": 5.960822798729782,
+  "w64": 12.202489494588233
+ },
+ "vmem_wave_floor_note": "per-wave cycles per dependent L0 load at full occupancy (MB-063-vmem smoke, join_t3_smoke01): the hiding curve's floor; exposed() never goes below it",
+ "known_gaps": [
+  "wave64 u32->f32->u32 conversion pair: 16 measured vs 15 from the single conversions (MB-061-cvtu/cvtumul): a composition effect the per-opcode model does not express"
+ ],
+ "vmem_levels": {
+  "L0": {
+   "w32": 86.01262342801495,
+   "w64": 91.06707702870804
+  },
+  "L0_1line": {
+   "w32": 82.75439075235302,
+   "w64": 84.74842330223677
+  },
+  "GL1": {
+   "w32": 128.82804305136057,
+   "w64": 130.81182094210382
+  },
+  "L2": {
+   "w32": 239.1330266462554,
+   "w64": 230.89313371276828
+  },
+  "IC": {
+   "w32": 369.14721831801813,
+   "w64": 386.3014239152836
+  },
+  "VRAM": {
+   "w32": 800.0,
+   "w64": 800.0
+  }
+ },
+ "vmem_level_note": "VRAM 800 is MB-008's unpinned per-iteration figure (incl. ~6 ALU ops): an upper proxy, not measured as load-to-use",
+ "issue": {
+  "default": 1,
+  "note": "one issue cycle per instruction (VOPD pair = one); MB-062 measures the real issue interval"
+ },
+ "ops": [
+  {
+   "match": "^s_(waitcnt|delay_alu|nop|clause|set_inst_prefetch_distance|code_end|endpgm|branch|cbranch|barrier|sendmsg|setprio|sleep|inst_prefetch|dcache|icache|trap|wait_idle|ttracedata)",
+   "unit": "control",
+   "latency": null,
+   "source": null,
+   "note": "control flow and waits: modelled explicitly, no result",
+   "catch_all": false
+  },
+  {
+   "match": "^v_dual_",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.985246335759417,
+    "w64": 4.985209526039702
+   },
+   "source": "MB-060-fadd",
+   "note": "VOPD half: VALU latency (split on '::')",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(exp|log|rcp|rsq|sqrt|sin|cos)(_iflag)?_f(16|32)",
+   "unit": "trans",
+   "latency": {
+    "w32": 22.026379723373722,
+    "w64": 26.983724826227466
+   },
+   "source": "MB-060-sqrt",
+   "note": "transcendental incl. ACO's TransUse depctr wait (22 / 27)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(rcp|rsq|sqrt)_f64",
+   "unit": "trans64",
+   "latency": {
+    "w32": 38.00991039721996,
+    "w64": 63.911257351306894
+   },
+   "source": null,
+   "note": "FP64 transcendental: not measured; taken as FP64 add (MB-061-dadd) - proxy",
+   "catch_all": false
+  },
+  {
+   "match": "^v_\\w+_f64",
+   "unit": "valu64",
+   "latency": {
+    "w32": 38.00991039721996,
+    "w64": 63.911257351306894
+   },
+   "source": "MB-061-dadd",
+   "note": "FP64 VALU: 38 / 64",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(floor|ceil|trunc|rndne|fract)_f(16|32)",
+   "unit": "valu",
+   "latency": {
+    "w32": 5.020096653884998,
+    "w64": 6.010989236805944
+   },
+   "source": "MB-061-floor",
+   "note": "rounding: wave64 +1",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(maxmin|minmax|med3)_",
+   "unit": "valu",
+   "latency": {
+    "w32": 5.0187472934185235,
+    "w64": 6.020246466180364
+   },
+   "source": "MB-061-fmed3",
+   "note": "3-operand min/max: wave64 +1",
+   "catch_all": false
+  },
+  {
+   "match": "^v_fma_mix(lo|hi)_f16",
+   "unit": "valu",
+   "latency": {
+    "w32": 5.0162333694115135,
+    "w64": 6.01539828794693
+   },
+   "source": "MB-061-cvtf16f32",
+   "note": "f32->f16 as ACO's wave64 emits it: wave64 +1",
+   "catch_all": false
+  },
+  {
+   "match": "^v_fma_mix_f32",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.983640137781846,
+    "w64": 5.000524803003026
+   },
+   "source": "MB-061-cvtf32f16",
+   "note": "f16->f32 as ACO's wave64 emits it: 5 / 5",
+   "catch_all": false
+  },
+  {
+   "match": "^v_mul_lo_u32",
+   "unit": "valu",
+   "latency": {
+    "w32": 8.005254247440313,
+    "w64": 8.009617208652841
+   },
+   "source": "MB-060-imul",
+   "note": "32-bit multiply: 8 / 8",
+   "catch_all": false
+  },
+  {
+   "match": "^v_mul_hi_(u|i)32|^v_mad_(u|i)64_(u|i)32",
+   "unit": "valu",
+   "latency": {
+    "w32": 8.004981931548894,
+    "w64": 11.042037037258279
+   },
+   "source": "MB-061-imulhi",
+   "note": "high multiply 8 / 11 (mad64 by proxy)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_cmpx?_",
+   "unit": "valu_sdst",
+   "latency": {
+    "w32": 1.0125530887026617,
+    "w64": 2.024704843652419
+   },
+   "source": "to_sgpr",
+   "note": "compare: VCC/SGPR result 1 / 2 cycles after issue (cmp->cndmask pair - cndmask)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(add|sub|subrev)_co(_ci)?_u32|^v_(add|sub|subrev)c_",
+   "unit": "valu_carry",
+   "latency": {
+    "w32": 4.985246335759417,
+    "w64": 4.985209526039702
+   },
+   "source": "MB-060-fadd",
+   "note": "carry ops: VGPR 5, carry out like a compare",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(readfirstlane|readlane)_b32",
+   "unit": "valu_to_salu",
+   "latency": {
+    "w32": 5.999918216341843,
+    "w64": 7.021004237145449
+   },
+   "source": "MB-061-v2s",
+   "note": "VGPR->SGPR lane read: 6 / 7",
+   "catch_all": false
+  },
+  {
+   "match": "^v_writelane_b32",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.985246335759417,
+    "w64": 4.985209526039702
+   },
+   "source": "MB-060-fadd",
+   "note": "SGPR->lane write: VALU",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(permlane|permlanex)\\w*|\\w+_dpp$",
+   "unit": "valu",
+   "latency": {
+    "w32": 5.990738543076233,
+    "w64": 5.998857264038295
+   },
+   "source": "MB-061-dpp-d7",
+   "note": "cross-lane move: 6 (long-chain slope)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_mov_b32_dpp|^v_\\w+_dpp",
+   "unit": "valu",
+   "latency": {
+    "w32": 5.990738543076233,
+    "w64": 5.998857264038295
+   },
+   "source": "MB-061-dpp-d7",
+   "note": "DPP: 6",
+   "catch_all": false
+  },
+  {
+   "match": "^ds_(bpermute|permute|swizzle)",
+   "unit": "lds",
+   "latency": {
+    "w32": 36.24496164483199,
+    "w64": 36.24496164483199
+   },
+   "source": "MB-061-bperm",
+   "note": "LDS crossbar permute: 36 (swizzle by proxy)",
+   "catch_all": false
+  },
+  {
+   "match": "^ds_(store|write)",
+   "unit": "lds_store",
+   "latency": null,
+   "source": null,
+   "note": "LDS store: no result",
+   "catch_all": false
+  },
+  {
+   "match": "^ds_\\w+_rtn_|^ds_(cmpst|wrxchg|cmpstore)",
+   "unit": "lds",
+   "latency": {
+    "w32": 46.17706454550878,
+    "w64": 49.2482837937704
+   },
+   "source": "MB-061-ldsatom",
+   "note": "LDS atomic with return: 46 / 49",
+   "catch_all": false
+  },
+  {
+   "match": "^ds_(add|sub|inc|dec|min|max|and|or|xor|rsub)_",
+   "unit": "lds_store",
+   "latency": null,
+   "source": null,
+   "note": "LDS atomic without return: no result",
+   "catch_all": false
+  },
+  {
+   "match": "^ds_(load|read)|^ds_bvh|^lds_param_load|^lds_direct_load",
+   "unit": "lds",
+   "latency": {
+    "w32": 44.10196619840765,
+    "w64": 46.14254691939883
+   },
+   "source": "MB-061-lds",
+   "note": "LDS load: 44 / 46 (param/direct loads by proxy)",
+   "catch_all": false
+  },
+  {
+   "match": "^ds_",
+   "unit": "lds",
+   "latency": {
+    "w32": 44.10196619840765,
+    "w64": 46.14254691939883
+   },
+   "source": "MB-061-lds",
+   "note": "other LDS: proxy LDS load",
+   "catch_all": true
+  },
+  {
+   "match": "^s_(buffer_)?load_|^s_(scratch|atc)_load",
+   "unit": "smem",
+   "latency": {
+    "w32": 37.96223985253673,
+    "w64": 37.97037455676081
+   },
+   "source": "MB-061-smem",
+   "note": "scalar load, scalar-cache hit: 38",
+   "catch_all": false
+  },
+  {
+   "match": "^(buffer|global|flat|scratch|tbuffer)_atomic",
+   "unit": "vmem_atomic",
+   "latency": {
+    "w32": 278.91729296781733,
+    "w64": 295.6725923880001
+   },
+   "source": "MB-061-vatom",
+   "note": "VMEM atomic (with glc: result): L2 279 / 296",
+   "catch_all": false
+  },
+  {
+   "match": "^(buffer|global|flat|scratch|tbuffer)_(store|write)",
+   "unit": "vmem_store",
+   "latency": null,
+   "source": null,
+   "note": "VMEM store: no result",
+   "catch_all": false
+  },
+  {
+   "match": "^(buffer|global|flat|scratch|tbuffer)_load",
+   "unit": "vmem",
+   "latency": "level",
+   "source": "level",
+   "note": "VMEM load: latency of the chosen cache level",
+   "catch_all": false
+  },
+  {
+   "match": "^image_(sample|gather|load|bvh|msaa_load|get_resinfo|get_lod)",
+   "unit": "vmem",
+   "latency": "level",
+   "source": "level",
+   "note": "image fetch: VMEM level latency (texture filtering not measured: proxy)",
+   "catch_all": false
+  },
+  {
+   "match": "^image_(store|atomic)",
+   "unit": "vmem_store",
+   "latency": null,
+   "source": null,
+   "note": "image store/atomic: no result",
+   "catch_all": false
+  },
+  {
+   "match": "^exp\\b|^export",
+   "unit": "export",
+   "latency": null,
+   "source": null,
+   "note": "export: no result",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(add|sub|subrev|mul|mul_legacy|fma|fmac|fmaak|fmamk|mac|mad|min|max|ldexp|fma_legacy|dot2\\w*)_(f32|f16|dx9_zero_f32)",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.985246335759417,
+    "w64": 4.985209526039702
+   },
+   "source": "MB-060-fadd",
+   "note": "FP32/FP16 arithmetic: 5 (MB-060 fadd/fmul/ffma, MB-061 fsub/fmin/fmax/ldexp/hmul/hfma)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_pk_",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.984928595374599,
+    "w64": 5.001512643279426
+   },
+   "source": "MB-061-pkadd",
+   "note": "packed 16-bit: 5 (MB-061 pk_add/mul/fma f16, pk_add_u16)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(add|sub|subrev)_nc_(u|i)(32|16)|^v_(add|sub|subrev)_(u|i)16|^v_add3_u32|^v_xad_u32|^v_(lshl_add|add_lshl|lshl_or|and_or|or3|xor3|xnor|not|and|or|xor|bfrev|bfe|bfi|bfm|alignbit|alignbyte|lshlrev|lshrrev|ashrrev|lshl|lshr|ashr|min|max|med3|min3|max3|sad|msad|perm|cvt_pk|cvt_pknorm|cvt_off|bcnt|mbcnt|ctz|clz|cls|ffbh|ffbl|mul_u32_u24|mul_i32_i24|mul_hi_u32_u24|mul_hi_i32_i24|mad_u32_u24|mad_i32_i24|mad_u32_u16|mad_u16|mad_i16|mul_lo_u16|cubeid|cubesc|cubetc|cubema|frexp|ldexp|sat_pk|pack_b32|swap|swaprel)\\w*",
+   "unit": "valu",
+   "latency": {
+    "w32": 5.004044695001895,
+    "w64": 4.986294701568656
+   },
+   "source": "MB-061-isub",
+   "note": "integer / bit / 24-bit / pack ops: 5 (MB-061 isub, iand, ior, shifts, bfe/bfi/bfrev, bcnt, ctz, mul_u24, u16)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_cvt_\\w+",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.999482377850327,
+    "w64": 4.998729365509098
+   },
+   "source": "MB-061-cvtf32u",
+   "note": "conversion: 5 (MB-061 single conversions)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_(mov|movrel\\w*|cndmask|accvgpr\\w*)_",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.985246335759417,
+    "w64": 4.985209526039702
+   },
+   "source": "MB-060-fadd",
+   "note": "moves and selects: 5 (v_cndmask measured inside MB-061-fcnd; v_mov is a proxy, ACO removes chains of moves)",
+   "catch_all": false
+  },
+  {
+   "match": "^v_interp_|^v_(pipeflush|nop)",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.985246335759417,
+    "w64": 4.985209526039702
+   },
+   "source": "MB-060-fadd",
+   "note": "interpolation / misc VALU: proxy 5 (graphics only, not measurable in compute)",
+   "catch_all": false
+  },
+  {
+   "match": "^s_(mov|movk|cmov|cmovk|movrel|movreld|add|addc|addk|sub|subb|mulk|and|or|xor|andn2|orn2|andn1|orn1|nand|nor|xnor|not|lshl|lshr|ashr|bfe|bfm|min|max|abs|absdiff|cselect|bcnt|ff0|ff1|flbit|ctz|clz|cls|brev|sext|pack|getpc|setpc|swappc|wqm|quadmask|bitset|bitreplicate|lshl\\d_add|\\w+_saveexec|bitcmp|getreg|setreg|setvskip|version|round_mode|denorm_mode)\\w*",
+   "unit": "salu",
+   "latency": {
+    "w32": 2.0153733982759547,
+    "w64": 2.0161407000138647
+   },
+   "source": "MB-060-sadd",
+   "note": "SALU families: 2 (MB-060 sadd; MB-061 sxor, sand, smin, sshl, sbcnt, sff1)",
+   "catch_all": false
+  },
+  {
+   "match": "^s_mul_",
+   "unit": "salu",
+   "latency": {
+    "w32": 2.996296679867899,
+    "w64": 2.9953177439800944
+   },
+   "source": "MB-061-smul",
+   "note": "SALU multiply: 3",
+   "catch_all": false
+  },
+  {
+   "match": "^s_cmp",
+   "unit": "salu_scc",
+   "latency": {
+    "w32": 1.9769584431316378,
+    "w64": 1.976919786963348
+   },
+   "source": "s_cmp",
+   "note": "SALU compare: SCC after s_cmp->s_cselect pair - SALU",
+   "catch_all": false
+  },
+  {
+   "match": "^s_",
+   "unit": "salu",
+   "latency": {
+    "w32": 2.0153733982759547,
+    "w64": 2.0161407000138647
+   },
+   "source": "MB-060-sadd",
+   "note": "SALU: 2 (with ACO's SALU_CYCLE hints)",
+   "catch_all": true
+  },
+  {
+   "match": "^v_",
+   "unit": "valu",
+   "latency": {
+    "w32": 4.985246335759417,
+    "w64": 4.985209526039702
+   },
+   "source": "MB-060-fadd",
+   "note": "VALU default: 5",
+   "catch_all": true
+  }
+ ]
+}

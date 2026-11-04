@@ -1,0 +1,74 @@
+// MB-064: does the second operand or chain interleaving change dependent VALU latency?
+// (join tooling T2 validation, 2026-11-04)
+//
+// Why: the latency table (MB-060/061) chains use an SGPR or constant second operand and one
+// chain. The cost model built on it predicts 5 cycles per step for MB-036u's serial loop (two
+// interleaved v_add_f32 chains whose operand is a VGPR loaded from the input buffer), but the
+// quiet battery measured ~7 (qf01_b16), while MB-062's two interleaved SGPR-operand chains
+// measured ~5.1 (join_t3_smoke01). One workgroup, DEPTH steps per chain per pass:
+//   PAT 0  c += zero                       one chain, SGPR operand (MB-060-fadd form)
+//   PAT 1  c += vz                         one chain, VGPR operand (lane-computed zero)
+//   PAT 2  c += zero; d += zero2           two interleaved chains, SGPR operands (MB-062 form)
+//   PAT 3  c += vz;   d += vz2             two interleaved chains, VGPR operands (computed)
+//   PAT 4  c += in.z; d += in.w            two interleaved chains, VGPR operands from the input
+//                                          buffer (MB-036u form; the per-pass sum stays exact
+//                                          because the oracle's zw are small integers)
+#version 450
+#ifndef PAT
+#error "PAT must be defined"
+#endif
+#ifndef DEPTH
+#error "DEPTH must be defined (16, 32 or 64)"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+#if PAT == 0
+#define STEP c = c + zero;
+#elif PAT == 1
+#define STEP c = c + vz;
+#elif PAT == 2
+#define STEP c = c + zero; d = d + zero2;
+#elif PAT == 3
+#define STEP c = c + vz; d = d + vz2;
+#elif PAT == 4
+#define STEP c = c + input_value.z; d = d + input_value.w;
+#else
+#error "unknown PAT"
+#endif
+#define S8 STEP STEP STEP STEP STEP STEP STEP STEP
+void main() {
+    uint gid = gl_GlobalInvocationID.x, lid = gl_LocalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    uint opaque = pc.iterations >> 31;                  // 0 at run time, unknown to the compiler
+    float zero = uintBitsToFloat(opaque), zero2 = uintBitsToFloat(pc.count >> 31);
+    float vz = uintBitsToFloat(lid & opaque), vz2 = uintBitsToFloat((lid >> 1) & opaque);
+#if PAT == 4
+    // The chains themselves carry the per-pass sum: DEPTH x zw per pass, so the loop runs
+    // iterations / DEPTH passes and `acc` is not needed (the output is the usual closed form).
+    precise float c = input_value.x, d = input_value.y;
+    for (uint i = 0u; i < pc.iterations; i += DEPTH) {
+#else
+    precise float c = input_value.x, d = input_value.y;
+    precise vec2 acc = vec2(0.0);
+    for (uint i = 0u; i < pc.iterations; i++) {
+#endif
+        S8 S8
+#if DEPTH >= 32
+        S8 S8
+#endif
+#if DEPTH >= 64
+        S8 S8 S8 S8
+#endif
+#if PAT != 4
+        acc = acc + input_value.zw;
+#endif
+    }
+#if PAT == 4
+    dst.data[gid] = vec4(c, d, input_value.zw);
+#else
+    dst.data[gid] = vec4(vec2(c, d) + acc, input_value.zw);
+#endif
+}

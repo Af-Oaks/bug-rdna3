@@ -164,6 +164,24 @@ and an exposed-latency estimate; a diagnosis label `latency-bound` / `issue-boun
 
 **Done when** tests pass and a report for the three worst-title corpus slices exists.
 
+**As built (2026-11-04).** `costmodel_ops.json` is generated (`scripts/build_costmodel_ops.py`) from the
+latency tables, with each rule's source row; derived parameters are traceable to rows: VALU→VCC
+mask 1/2 cycles (cmp→cndmask pair), carry 5/6 (64-bit add step), `s_waitcnt_depctr va_vcc` in wave64
+(findMSB step), LDS occupancy of a store and of a wave64 bpermute (store→load and shuffle steps).
+Found while testing:
+- **Loops pay a taken back-edge**: per-pass intercepts of every latency ladder are 34–41 cycles that
+  the in-order model overlapped away; a fetch-redirect cost of 38 cycles (fitted on the
+  MB-060/061/064 intercepts, 40 of 182 ladder-slots, mean abs error 3.6) fixes them, and with it
+  MB-036u's serial/independent ratio is predicted within 4–5% out of sample.
+- **MB-064** (new, one smoke unit per ladder) shows operand kind and chain interleaving do not
+  change the 5-cycle latency (MB-036u's form: 5.24) — the earlier gap was loop overhead.
+- **MB-037u.fp16_low** dispatches are short (256 iterations, ~10 µs): the ratio check adds one fixed
+  per-dispatch cost per wave size, common to both arms (residual +7.7% / −3.6%).
+- **Criteria refined**: the known-answer test accepts named composition gaps (the wave64 u32→f32→u32
+  pair costs 16 against 15 from its parts); the 3-depth DPP/permlane rows compare with their
+  seven-depth long-chain slope. The layer gained `--isa` for the correlation (ray-tracing pipelines
+  excluded: the capture flag breaks a replay's recorded group handles).
+
 **TCC1 use.** Methodology (how a latency table becomes a diagnosis), and expected-results
 examples per worst-title pattern.
 
@@ -294,7 +312,7 @@ T2 cost model ◄── T3 ladders (hiding curve, throughput)
 | Tool | Status | Evidence |
 |---|---|---|
 | T1 per-draw time | **done** 2026-11-04 | `data/layer_validation/` compute, graphics, replay PASS; AC6 164251 frames 36–44: 100% of 5,463 events joined, overhead +2.75% (A/A 1.38%); ranked table `…/captures/replay/164251-stock-t1-overlap7/drawtime/drawtime_pipelines.csv` |
-| T2 cost model | planned | — |
+| T2 cost model | **done** 2026-11-04 | `tests/test_costmodel.py` (9) + `data/costmodel_validation/`: known answers 200/203 within 5% (named gap: wave64 conversion pair); MB-036u/037u ratios within 10%; unknown 0.04% / 0.00% / 0.85% (ER / SOTTR / CP2077); Spearman 0.27 (AC6 replay, report); reports `data/analysis/costmodel/20261104/` |
 | T3 throughput / hiding ladders | **done** 2026-11-04 | 15 ladders (MB-062 x10 with cases lat/full, MB-063 x5) statically audited, gates frozen; `tests/test_analyze_throughput.py`; smoke `join_t3_smoke01` (10/10 runs x 2): fadd issue 1.00 (w64) / 0.41 (2 x w32, VOPD); L0 hiding 91/46/23/12.2 at 1/2/4/8 waves (floor 12.2 w64, 6.0 w32) |
 | T4 replay counters | planned | — |
 | T5 amplification / extraction | planned | — |

@@ -1130,7 +1130,7 @@ def _drawtime_report(session, label: str, inventory_label: str | None, frames: s
 def cmd_capture_drawtime(args: argparse.Namespace) -> int:
     from launcher import capture as capture_mod
     session = session_mod.Session.load(args.session)
-    layer = {"mode": args.mode, "frames": args.frames, "amplify": args.amplify, "top": args.top}
+    layer = {"mode": args.mode, "frames": args.frames, "amplify": args.amplify, "top": args.top, "isa": args.isa}
     capture_mod.replay(session, Path(args.file), args.profile, args.label, screenshots=args.screenshots, layer=layer)
     _drawtime_report(session, args.label, args.inventory_label, args.report_frames)
     return 0
@@ -1203,6 +1203,7 @@ def _add_capture_parser(sub: argparse._SubParsersAction, common: argparse.Argume
     p.add_argument("--amplify", default=None, help="<driver pipeline hash>:<K>: re-issue that pipeline's draws K times")
     p.add_argument("--top", choices=("first", "all"), default=None,
                    help="top-of-pipe timestamps: first action per command buffer (overlap default) or every action (serial)")
+    p.add_argument("--isa", action="store_true", help="also capture every pipeline's ACO assembly into drawtime/isa/ (cost model)")
     p.add_argument("--screenshots", default="1", help="replay frames to screenshot (default 1)")
     p.add_argument("--inventory-label", default=None, help="replay label whose pipelines.csv to join")
     p.add_argument("--report-frames", default=None, help="layer frames a-b for the per-pipeline table")
@@ -1328,6 +1329,41 @@ def cmd_isa_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_isa_costmodel(args: argparse.Namespace) -> int:
+    import csv as csv_mod
+    from analysis import costmodel
+    ops = costmodel.load_ops()
+    if args.file:
+        rep = costmodel.analyse(Path(args.file).read_text(errors="replace").splitlines(), wave=args.wave,
+                                level=args.level, ops=ops)
+        if args.json:
+            print(json.dumps(rep, indent=2, default=str))
+            return 0
+        for lp in rep["loops"]:
+            print(f"loop {lp['from']}..{lp['to']}: {lp['instructions']} instr, {lp['cycles_per_iteration']:.1f} cycles/iteration "
+                  f"({lp['bound']}-bound, issue {lp['issue_cycles']}); critical path: {' '.join(lp['critical_path'][:16])}")
+        for b in rep["blocks"]:
+            print(f"block {b['label']}: {b['instructions']} instr, {b['cycles']:.1f} cycles")
+        print(f"unknown opcodes: {rep['unknown_share']:.2%} {rep['unknown']}")
+        return 0
+    if args.dump:
+        rows = costmodel.report_dump(Path(args.dump).read_text(errors="replace"), level=args.level, ops=ops)
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        cols = sorted({k for r in rows for k in r}, key=lambda k: (k not in ("index", "stage", "wave"), k))
+        with open(out, "w", newline="", encoding="utf-8") as f:
+            w = csv_mod.DictWriter(f, fieldnames=cols)
+            w.writeheader()
+            w.writerows(rows)
+        loops = [r for r in rows if r.get("loops")]
+        bound = {}
+        for r in loops:
+            bound[r["worst_loop_bound"]] = bound.get(r["worst_loop_bound"], 0) + 1
+        print(f"{len(rows)} shaders, {len(loops)} with loops ({bound}); wrote {out}")
+        return 0
+    raise SystemExit("give --file or --dump")
+
+
 def cmd_isa_pairing(args: argparse.Namespace) -> int:
     """Counterfactual VOPD pairing: why did each eligible pair fail to form?
 
@@ -1451,6 +1487,15 @@ def _add_isa_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentPa
     p.add_argument("--b", required=True)
     p.set_defaults(func=cmd_isa_diff)
 
+    p = isa_sub.add_parser("costmodel", parents=[common],
+                           help="static cost model: critical path, loop steady state and bound per shader (join tooling T2)")
+    p.add_argument("--file", default=None, help="one shader's ACO assembly (runner *.ir2.txt or drawtime isa/*.txt)")
+    p.add_argument("--dump", default=None, help="a RADV_DEBUG=asm dump (e.g. a repeat-audit stderr log): per-shader CSV")
+    p.add_argument("--out", default=None, help="CSV path for --dump")
+    p.add_argument("--wave", type=int, choices=(32, 64), default=64)
+    p.add_argument("--level", choices=("L0", "L0_1line", "GL1", "L2", "IC", "VRAM"), default="L0",
+                   help="cache level assumed for VMEM loads")
+    p.set_defaults(func=cmd_isa_costmodel)
     p = isa_sub.add_parser("pairing", parents=[common],
                            help="why each VOPD-eligible pair did or did not form")
     p.add_argument("--session", default=None)
