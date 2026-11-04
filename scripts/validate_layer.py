@@ -12,8 +12,12 @@ Each test writes `data/layer_validation/<UTC time>_<test>.json` with its inputs 
             (render pass, dynamic rendering, secondary), draw time linear in the fragment
             loop count (max residual <= 2% of the mean), every draw recorded once. Loop counts
             start at 256: below that a draw is bound by writing the 16 MiB RGBA32F target.
-  amplify   draw_app with TCC_AMPLIFY on its pipeline: time vs K linear, slope = the single
-            draw time within 3% (T5).
+  amplify   draw_app and the mechanisms runner (batch 1) with TCC_AMPLIFY on their pipeline,
+            under syncshaders: time vs K linear, slope = the single draw / dispatch time within 3% (T5).
+  amplify-replay
+            analyse finished serial `tcc capture drawtime` replays, two without and some with
+            `--amplify <hash>:K`: the target's time scales with K, the other pipelines' times stay
+            within the A/A noise, no GPU reset (T5).
   replay    analyse finished `tcc capture drawtime` replays: event coverage per frame, join
             rate to an inventory (>= 95% of events), overlap overhead vs the mean of no-layer
             replays (<= 3% median frame time), serial busy >= overlap busy per frame, top-of-pipe
@@ -182,11 +186,134 @@ def test_amplify(_args) -> bool:
     slope, icpt, resid = fit(ks, [times[k] for k in ks])
     single = times[1]
     err = slope / single - 1
-    passed = abs(err) <= 0.03 and not others and resid / statistics.fmean(times.values()) <= 0.02
-    save("amplify", {"passed": passed, "pipeline": target, "times_us": times, "slope_us": slope,
-                     "single_us": single, "slope_vs_single": err,
-                     "criteria": "time linear in K, slope within 3% of the K=1 draw; nothing amplified without TCC_AMPLIFY"})
-    print(f"  K->us {times}; slope {slope:.2f} us vs single {single:.2f} us ({err:+.2%})")
+    gfx_ok = abs(err) <= 0.03 and not others and resid / statistics.fmean(times.values()) <= 0.02
+    print(f"  graphics K->us {times}; slope {slope:.2f} us vs single {single:.2f} us ({err:+.2%})")
+    compute = _amplify_compute()
+    passed = gfx_ok and compute["passed"]
+    save("amplify", {"passed": passed, "graphics": {"passed": gfx_ok, "pipeline": target, "times_us": times, "slope_us": slope,
+                                                    "single_us": single, "slope_vs_single": err},
+                     "compute": compute,
+                     "criteria": "per kind: time linear in K (max residual <= 2% of the mean), slope within 3% of the K=1 "
+                                 "action; nothing amplified without TCC_AMPLIFY. Both under RADV_DEBUG=syncshaders: the "
+                                 "layer issues repeats without a barrier, so without it a small dispatch's repeats overlap"})
+    return passed
+
+
+def _amplify_compute() -> dict:
+    """The mechanisms runner's dispatch amplified K = 1, 2, 4, 8, with K x batch = 8 dispatches per submission.
+
+    At `auto` the GPU clock follows the load's duty cycle, and amplification changes it: with a fixed
+    batch, K=1 ran at ~2.41 ms per dispatch while K=8 stepped through 1.71 and 1.15 ms states (DPM
+    levels, 2026-11-04; a 60-batch warm-up did not move K=1). Holding the dispatches per submission
+    constant gives every K the same load, so the per-repeat time is comparable.
+    """
+    runs = sorted((REPO / "data/microbench/mechanisms/build").glob("*/tcc-mechanisms"))
+    spvs = sorted((REPO / "data/microbench/mechanisms/spv").glob("kernel_latency-*/depth64_op0.spv"))
+    if not runs or not spvs:
+        raise SystemExit("needs a mechanisms runner build and an MB-060 SPIR-V")
+    argv = [str(runs[-1]), "--spv", str(spvs[0]), "--mode", "time", "--count", "61440", "--iterations", "4096",
+            "--warmup", "4", "--repetitions", "8"]
+    sync = {"RADV_DEBUG": "syncshaders", "TCC_DRAWTIME_TOP": "all"}
+    times, target, unamplified = {}, None, None
+    with tempfile.TemporaryDirectory() as tmp:
+        for run, k in enumerate((1, 1, 2, 4, 8)):       # the first K=1 run finds the hash and warms the clock
+            out = Path(tmp) / f"run{run}_k{k}"
+            extra = dict(sync, **({"TCC_AMPLIFY": f"{target}:{k}"} if target else {}))
+            r = run_layer([*argv, "--batch", str(8 // k), "--out", str(out / "res.json")], out / "layer", extra)
+            if r.returncode:
+                raise SystemExit(f"runner failed: {r.stderr[-2000:]}")
+            data = drawtime.load(out / "layer")
+            period = float(data["meta"]["timestamp_period_ns"])
+            ev = [e for e in data["events"] if e["kind"] == "dispatch"]
+            if target is None:
+                target = next(p["driver_hash"] for p in data["pipelines"].values() if p["kind"] == "compute")
+                unamplified = [e for e in ev if e["repeats"] != 1]
+                continue
+            if not ev or any(e["repeats"] != k for e in ev):
+                raise SystemExit(f"K={k}: layer did not amplify the runner's dispatch ({ev[:1]})")
+            # the timed repetitions: the last 8 submissions of 8 // k dispatches
+            times[k] = statistics.median((e["t1"] - e["t0"]) * period / 1e3 for e in ev[-8 * (8 // k):])
+    ks = sorted(times)
+    slope, icpt, resid = fit(ks, [times[k] for k in ks])
+    err = slope / times[1] - 1
+    passed = abs(err) <= 0.03 and not unamplified and resid / statistics.fmean(times.values()) <= 0.02
+    print(f"  compute K->us {times}; slope {slope:.2f} us vs single {times[1]:.2f} us ({err:+.2%})")
+    return {"passed": passed, "pipeline": target, "runner": str(runs[-1]), "spv": str(spvs[0]), "times_us": times,
+            "slope_us": slope, "single_us": times[1], "slope_vs_single": err,
+            "max_resid_pct": 100 * resid / statistics.fmean(times.values())}
+
+
+def test_amplify_replay(args) -> bool:
+    """Serial-mode replays: >= 2 without amplification (run-to-run noise) and >= 1 with `--amplify <hash>:K`."""
+    base_dir = Path(args.session_root) / "captures" / "replay"
+    lo, hi = (int(x) for x in args.frames.split("-"))
+    frames = set(range(lo, hi + 1))
+
+    def load(label):
+        d = base_dir / label
+        rec = json.loads((d / "replay.json").read_text())
+        data = drawtime.load(d / "drawtime")
+        rows = [r for r in drawtime.attribute(data["events"], float(data["meta"]["timestamp_period_ns"]))
+                if r["frame"] in frames]
+        table = {a["driver_hash"]: a for a in drawtime.per_pipeline(rows, data["pipelines"])}
+        hashes = {p["id"]: p["driver_hash"] for p in data["pipelines"].values()}
+        return {"label": label, "rec": rec, "rows": rows, "table": table, "hashes": hashes,
+                "amplify": (rec.get("layer") or {}).get("amplify")}
+
+    bases = [load(x) for x in args.base.split(",")]
+    amps = [load(x) for x in args.amp.split(",")]
+    if len(bases) < 2 or any(b["amplify"] for b in bases) or not all(a["amplify"] for a in amps):
+        raise SystemExit("need >= 2 base replays without --amplify and amplified replays with it")
+    target = {a["amplify"].split(":")[0] for a in amps}
+    if len(target) != 1:
+        raise SystemExit(f"amplified replays target different pipelines: {target}")
+    target = target.pop()
+    t_base = statistics.fmean(b["table"][target]["incr_ns"] for b in bases)
+    scaling, repeats_ok = [], True
+    for a in amps:
+        k = int(a["amplify"].split(":")[1])
+        tr = [r for r in a["rows"] if a["hashes"].get(r["pipeline"]) == target]
+        repeats_ok &= bool(tr) and all(r["repeats"] == k for r in tr)
+        repeats_ok &= all(r["repeats"] == 1 for r in a["rows"] if a["hashes"].get(r["pipeline"]) != target)
+        repeats_ok &= len(tr) == bases[0]["table"][target]["events"]
+        t = a["table"][target]["incr_ns"]
+        scaling.append({"label": a["label"], "k": k, "target_ms": t / 1e6, "ratio": t / t_base, "ratio_vs_k": t / t_base / k - 1})
+    ks = [1] + [s["k"] for s in scaling]
+    ts = [t_base] + [s["target_ms"] * 1e6 for s in scaling]
+    slope, icpt, resid = fit(ks, ts)
+    # Other pipelines: the 30 costliest in the first base, each against the base mean; the A/A spread
+    # between the two bases is the noise floor.
+    others = [h for h in list(bases[0]["table"])[:31] if h != target][:30]
+    mean_base = {h: statistics.fmean(b["table"][h]["incr_ns"] for b in bases if h in b["table"]) for h in others}
+    aa = [abs(bases[0]["table"][h]["incr_ns"] / bases[1]["table"][h]["incr_ns"] - 1) for h in others
+          if h in bases[1]["table"]]
+    aa_total = abs(sum(bases[0]["table"][h]["incr_ns"] for h in others)
+                   / sum(bases[1]["table"][h]["incr_ns"] for h in others if h in bases[1]["table"]) - 1)
+    other_change = []
+    for a in amps:
+        ch = [abs(a["table"][h]["incr_ns"] / mean_base[h] - 1) for h in others if h in a["table"]]
+        tot = abs(sum(a["table"][h]["incr_ns"] for h in others if h in a["table"]) / sum(mean_base.values()) - 1)
+        other_change.append({"label": a["label"], "median_abs_change": statistics.median(ch), "total_abs_change": tot,
+                             "pipelines": len(ch)})
+    noise_med, noise_tot = max(2 * statistics.median(aa), 0.02), max(2 * aa_total, 0.02)
+    resets = {r["label"]: (r["rec"]["gpu_reset"], r["rec"]["returncode"]) for r in bases + amps}
+    no_fault = all(reset is False and rc == 0 for reset, rc in resets.values())
+    passed = (repeats_ok and no_fault and all(abs(s["ratio_vs_k"]) <= 0.15 for s in scaling)
+              and resid / statistics.fmean(ts) <= 0.05
+              and all(o["median_abs_change"] <= noise_med and o["total_abs_change"] <= noise_tot for o in other_change))
+    save("amplify_replay", {"passed": passed, "target": target, "frames": args.frames, "base": args.base, "amp": args.amp,
+                            "target_base_ms": t_base / 1e6, "scaling": scaling, "fit_slope_ms": slope / 1e6,
+                            "fit_max_resid_pct": 100 * resid / statistics.fmean(ts), "repeats_ok": repeats_ok,
+                            "others": other_change, "aa_median_abs": statistics.median(aa), "aa_total_abs": aa_total,
+                            "noise_limits": {"median": noise_med, "total": noise_tot}, "resets": resets,
+                            "criteria": "every target action carries repeats = K and nothing else is amplified; target "
+                                        "time / base time within 15% of K, linear in K (max residual <= 5% of the mean); "
+                                        "the 30 costliest other pipelines: median and total |change| vs the base mean within "
+                                        "max(2x the A/A spread, 2%); no GPU reset and replay exit 0"})
+    print(f"  target {target}: base {t_base / 1e6:.3f} ms; " + "; ".join(
+        f"K={s['k']} {s['target_ms']:.3f} ms (x{s['ratio']:.2f})" for s in scaling))
+    print(f"  others: {[(o['label'], round(o['median_abs_change'], 4), round(o['total_abs_change'], 4)) for o in other_change]}"
+          f" vs limits {noise_med:.4f}/{noise_tot:.4f} (A/A {statistics.median(aa):.4f}/{aa_total:.4f}); resets {resets}")
     return passed
 
 
@@ -253,6 +380,12 @@ def main() -> int:
     sub.add_parser("compute").set_defaults(func=test_compute)
     sub.add_parser("graphics").set_defaults(func=test_graphics)
     sub.add_parser("amplify").set_defaults(func=test_amplify)
+    p = sub.add_parser("amplify-replay")
+    p.set_defaults(func=test_amplify_replay)
+    p.add_argument("--session-root", required=True)
+    p.add_argument("--base", required=True, help="comma-separated serial replay labels without --amplify (>= 2)")
+    p.add_argument("--amp", required=True, help="comma-separated serial replay labels with --amplify <hash>:K")
+    p.add_argument("--frames", required=True, help="layer frames a-b compared")
     p = sub.add_parser("replay")
     p.set_defaults(func=test_replay)
     p.add_argument("--session-root", required=True)

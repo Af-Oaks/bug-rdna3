@@ -82,6 +82,13 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   submission; they confirm a diagnosis on the real frame (AC6: the costliest draws read 2–41 MB from
   VRAM with 29–90% L2 hits). Limit: the driver's shader-side counters (waves, VALU busy) read 0 on
   RDNA3, so occupancy and ALU load come from the cost model, not from counters.
+- **Isolating one real shader** (`tool built`, T5, 2026-11-04): the layer re-issues every draw or
+  dispatch of one pipeline K times in place, so a single shader's cost is measured on its real
+  bound data inside the replayed frame and a compiler profile's effect on that shader alone can be
+  read (AC6: the costliest pipeline scaled ×1.99 / ×3.97 at K = 2 / 4 while the rest of the frame
+  stayed within run-to-run noise). Extracting the dispatch into a standalone benchmark is not
+  possible on these captures: the D3D12 translation layer's descriptor heaps are not tracked by the
+  capture tool's resource dump (recorded negative result).
 
 - **Two arms** (`tool built`): ARM1 static corpus (22 titles, ~40,000 shaders replayed through
   RADV/ACO, ISA parsed) and ARM2 controlled compute microbenchmarks. [ARM1](ARM1_CORPUS.md),
@@ -175,7 +182,8 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 2. `both6` battery (OverDrive) and the clock-sensitivity comparison.
 3. Corpus-derived microbenchmarks from best/worst/middle titles, battery runs; the MB-062/063
    throughput and latency-hiding campaign (23 queued units).
-4. Compiler interventions on the cases with a measured effect; held-out reproduction.
+4. Compiler interventions on the cases with a measured effect; held-out reproduction; each one
+   also measured on its real shader in the replayed frame by in-place amplification (T5).
 5. Map measured effects back to the corpus census (prevalence × effect, labelled static).
 6. Writing: results, limitations, related work, conclusion; review rounds with the advisor.
 
@@ -194,7 +202,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
-- 2026-11-04: T4 replay counters validated (§3); T2 cost model validated (§3); T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
+- 2026-11-04: T5 amplification validated, extraction recorded negative (§3); T4 replay counters validated (§3); T2 cost model validated (§3); T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
 - 2026-11-03: join tooling plan (T1–T5) linked from §3.
 - 2026-11-03: latency table part 2 (MB-061, qf01_lat05–13).
 - 2026-11-03: per-instruction latency table (MB-060, qf01_lat01–04).

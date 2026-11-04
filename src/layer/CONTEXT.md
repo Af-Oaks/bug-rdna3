@@ -24,7 +24,7 @@ RADV statistics, including the **Driver pipeline hash**, which equals RGP's `api
 | `scripts/build_layer.sh` | Builds both into `build/tcc_layer/` with a manifest and `BUILD.json` (source and artifact hashes) |
 | `src/launcher/drawlayer.py` | Environment for one run; refuses a stale build |
 | `src/analysis/drawtime.py` | Reads the output: attribution, per-pipeline table, join |
-| `scripts/validate_layer.py` | Tool validation (compute, graphics, amplify, replay) |
+| `scripts/validate_layer.py` | Tool validation (compute, graphics, amplify, amplify-replay, replay) |
 
 Use: `tcc capture drawtime --session S --file X.gfxr --profile P --label L [--mode overlap|serial|off]
 [--frames a-b] [--top first|all] [--amplify <hash>:<K>] [--inventory-label L0]`, then
@@ -55,7 +55,10 @@ Use: `tcc capture drawtime --session S --file X.gfxr --profile P --label L [--mo
   chain); statistics are written per executable to `pipelines.jsonl`. Deferred ray-tracing
   creation is recorded without statistics.
 - `TCC_AMPLIFY=<hash>:<K>`: every action of the pipeline with that driver hash is issued K times
-  in place, inside one timestamp pair (T5).
+  in place, inside one timestamp pair (T5), with no barrier between repeats: under `serial`
+  (`syncshaders`) the time is K × the isolated cost; in `overlap` a small dispatch's repeats run
+  concurrently (its throughput cost). At `auto` the extra load can move the clock, so compare
+  amplified runs at equal load or at a fixed clock profile.
 - `TCC_COUNTERS=<group>` (`--counters`, T4): counter mode instead of timestamps. `VK_KHR_performance_query`
   (and its feature) is enabled, the queue family's counters are split greedily into groups that need
   one pass each (`counters.json`), the profiling lock is held for the device's life, and each primary
@@ -79,7 +82,8 @@ Use: `tcc capture drawtime --session S --file X.gfxr --profile P --label L [--mo
 |---|---|
 | compute (mechanisms runner) | per-submission span = runner's own query timing within 0.001% (batch 8); single-dispatch duration within 0.008% (batch 1) |
 | graphics (draw_app, serial, per repeat) | draw time linear in loop count for render pass, dynamic rendering and secondary: median max residual ≤ 1.1% |
-| amplify | time vs K linear, slope within 0.8% of the single draw |
+| amplify (syncshaders) | draw_app: slope −1.7% vs the single draw; runner (K × batch = 8 per submission): −0.97% |
+| amplify-replay (AC6, serial, frames 36–44) | target ×1.99 / ×3.97 at K = 2 / 4; 30 costliest other pipelines within the A/A spread (median 0.23% / 0.45% vs 0.27%); no GPU reset |
 | replay (AC6 164251, stock, frames 36–44) | 100% of 5,463 events joined to the inventory; same events overlap vs serial; serial busy ≥ overlap; host frame-time overhead +2.75% (A/A between two no-layer replays 1.38%) |
 
 ## Limits
@@ -95,5 +99,9 @@ Use: `tcc capture drawtime --session S --file X.gfxr --profile P --label L [--mo
   multiview seen in the captures so far).
 - A secondary executed by several primaries before it is read keeps only its last results.
 - Indirect draws record the draw count argument, not the GPU-side counts.
+- Standalone extraction of a replayed dispatch is not possible on the vkd3d captures (T5 negative
+  result, `data/layer_validation/20261104_extraction_ac6/verdict.json`): GFXReconstruct's
+  dump-resources does not track `vkCopyDescriptorSets` or mutable-descriptor heaps. Amplification
+  is the way to measure one real shader.
 - Timestamps at `auto` clocks measure what ran; clock changes between submissions are visible in
   the times (the graphics validation fits each submission on its own for that reason).

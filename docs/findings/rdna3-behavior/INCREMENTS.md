@@ -5837,3 +5837,18 @@ samples to submissions (exact partition; 98.6% of fetch bytes inside executions)
 SQ counters (waves, instructions, VALU/SALU busy) read 0 on gfx1101 (GFX10 SQ selects in
 `radv_perfcounter.c`); performance queries are hidden while RGP tracing is armed and accepted only
 on the general queue.
+
+## Join tooling T5 — amplification and extraction (tool validation, 2026-11-04)
+
+Tool, not a finding. In-place amplification (`TCC_AMPLIFY=<hash>:K`, drawtime layer) re-issues one
+pipeline's actions K times inside one timestamp pair. Under `syncshaders` the time is linear in K
+with slope = the single action: draw_app −1.7%, mechanisms runner −0.97%. On the AC6 replay (serial,
+frames 36–44) the costliest pipeline scaled ×1.99 / ×3.97 at K = 2 / 4, the 30 next pipelines moved
+within the A/A spread, and there was no GPU reset. Method notes: repeats carry no barrier (outside
+`syncshaders` small dispatches overlap); at `auto` the DPM state follows the load's duty cycle
+(2.41 / 1.71 / 1.15 ms per dispatch states), so amplified runs are compared at equal load. Standalone
+extraction of a replayed compute dispatch is a recorded negative: vkd3d-proton binds two
+1,000,000-entry `MUTABLE_EXT` heaps indexed by push constants and fills them mostly with
+`vkCopyDescriptorSets`, which GFXReconstruct a20d3db's dump-resources does not track (writes only,
+one type per binding; it crashes in `DumpDescriptors`). Evidence:
+`data/layer_validation/20261104_extraction_ac6/`.

@@ -287,6 +287,29 @@ SPM attribution puts 98.6% of an AC6 capture's fetch bytes inside command-buffer
 **Done when** amplification tests pass and extraction has a working prototype or a recorded
 negative result.
 
+**Result (2026-11-04).**
+- Amplification, runner and draw_app (`validate_layer.py amplify`, under `syncshaders`): graphics slope
+  −1.7% vs the single draw, compute −0.97% (2.41 → 4.80 → 9.58 → 19.12 ms at K = 1, 2, 4, 8). The layer
+  issues repeats with no barrier between them, so outside `syncshaders` a small dispatch's repeats
+  overlap (that is the throughput cost, not K× the isolated one). At `auto` the clock follows the
+  load's duty cycle, which amplification changes: with a fixed batch K=1 stayed at ~2.41 ms per
+  dispatch while K=8 stepped down through 1.71 and 1.15 ms DPM states; the compute check therefore
+  holds K × batch = 8 dispatches per submission.
+- Amplification, AC6 replay (`amplify-replay`, serial, frames 36–44, `c99e108292e8dd28`): ×1.99 at
+  K=2 and ×3.97 at K=4 (fit residual 0.09%); the 30 costliest other pipelines moved by a median 0.23%
+  / 0.45% (A/A 0.27%); no GPU reset.
+- Extraction: **negative, recorded** (`data/layer_validation/20261104_extraction_ac6/verdict.json`).
+  The target (80×45 dispatch of pipeline 17606) indexes vkd3d-proton's two 1,000,000-entry
+  `MUTABLE_EXT` heaps with push-constant root parameters; its heap entries were resolved (22771,
+  22739–22740, 22778–22780, 27392, 27400). GFXReconstruct a20d3db cannot dump them: its replay
+  descriptor tracking records writes only, with one type per binding, and ignores
+  `vkCopyDescriptorSets` (vkd3d fills the heap mostly by copies: 21,788 copies vs 9,062 writes in
+  frames 41–43); `DumpAllDescriptors` and an explicit list of the eight entries both crash in
+  `DumpDescriptors` (Release build, assert-only lookups), and without descriptors only vkd3d's two
+  internal storage buffers are dumped. Every capture here is a vkd3d title. Feasible only after
+  copy and per-element type tracking in GFXReconstruct (or dumping from the layer, which sees the
+  copies); in-place amplification measures the real shader on its real data instead.
+
 **TCC1 use.** Methodology (how a compiler change is measured on the real shader), the A/B design.
 
 ---
@@ -326,7 +349,7 @@ T2 cost model ◄── T3 ladders (hiding curve, throughput)
 | T2 cost model | **done** 2026-11-04 | `tests/test_costmodel.py` (9) + `data/costmodel_validation/`: known answers 200/203 within 5% (named gap: wave64 conversion pair); MB-036u/037u ratios within 10%; unknown 0.04% / 0.00% / 0.85% (ER / SOTTR / CP2077); Spearman 0.27 (AC6 replay, report); reports `data/analysis/costmodel/20261104/` |
 | T3 throughput / hiding ladders | **done** 2026-11-04 | 15 ladders (MB-062 x10 with cases lat/full, MB-063 x5) statically audited, gates frozen; `tests/test_analyze_throughput.py`; smoke `join_t3_smoke01` (10/10 runs x 2): fadd issue 1.00 (w64) / 0.41 (2 x w32, VOPD); L0 hiding 91/46/23/12.2 at 1/2/4/8 waves (floor 12.2 w64, 6.0 w32) |
 | T4 replay counters | **done** 2026-11-04 | `data/counters_validation/` micro, spm, replay PASS; `tests/test_replay_counters.py`; AC6 frame 41 per-pipeline table `…/164251-stock-t4-draw3-g0/drawtime/counters_pipelines.json` (200 pipelines, 717 draws) |
-| T5 amplification / extraction | planned | — |
+| T5 amplification / extraction | **done** 2026-11-04 (extraction: recorded negative) | `data/layer_validation/` amplify (graphics −1.7%, compute −0.97% slope vs single) and amplify_replay PASS (AC6 ×1.99 / ×3.97 at K=2/4, other pipelines within A/A); extraction verdict `data/layer_validation/20261104_extraction_ac6/verdict.json` (GFXReconstruct does not track descriptor copies or mutable heaps) |
 
 ## The goal (paste after `/goal`)
 
