@@ -68,7 +68,16 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
   wave64, VOPD dual issue in wave32) and MB-063 how many resident waves hide a dependent latency
   (an L0 load: 91 cycles at one wave per SIMD, halving with each doubling of waves down to a
   12-cycle floor). Together with the latency table they are the inputs of the cost model.
-  [mechanisms](../src/microbench/mechanisms/CONTEXT.md).
+  [mechanisms](../src/microbench/mechanisms/CONTEXT.md). Measured (`phase1_tput01`, 2026-11-05,
+  `measured`): full-GPU rates per CU per clock — FP32 add 119 (wave64) / 107 (wave32), FP32 FMA
+  61.5 / 31.3 (wave32 at half rate with two scalar operands; a discriminator is pending), integer
+  add 61, integer multiply and reciprocal 16, FP64 add 2; counted cycles in the shader agree with
+  time × clock within 1%. [Evidence](findings/rdna3-behavior/INCREMENTS.md#mb-062063-throughput-and-latency-hiding-with-twins-phase1_tput01-max-2026-11-05).
+- **Clocked twins** (`partial`, 2026-11-05): every timed kernel has a variant that reads the
+  shader cycle counter and the 100 MHz realtime clock around its measured loop, so a timing can
+  be read in counted cycles. Qualified at one-workgroup geometry (MB-039; 43/60 MB-062 cells),
+  not at full occupancy (firmware clock drop and realtime-message latency); cells fail when the
+  firmware runs more than 2% above the reference clock.
 - **Static cost model** (`tool built`, T2, 2026-11-04): reads any shader's ISA and computes, per loop,
   the dependent critical path and steady-state cycles from the measured latency tables, plus the
   latency the resident waves can hide (MB-063). Reproduces 200 of 203 latency-ladder rows within 5%,
@@ -180,8 +189,8 @@ Nothing here is a thesis claim until promoted through `.rules/REPORTING.md` and 
 Draft (`open`; to be agreed with the advisor). Intermediate steps for next semester:
 1. Finish the `max` battery and its analysis (10 valid runs per unit; A/A floors).
 2. `both6` battery (OverDrive) and the clock-sensitivity comparison.
-3. Corpus-derived microbenchmarks from best/worst/middle titles, battery runs; the MB-062/063
-   throughput and latency-hiding campaign (23 queued units).
+3. Corpus-derived microbenchmarks from best/worst/middle titles, battery runs (MB-062/063
+   throughput and latency-hiding campaign run on 2026-11-05; the latency table re-read in counted cycles).
 4. Compiler interventions on the cases with a measured effect; held-out reproduction; each one
    also measured on its real shader in the replayed frame by in-place amplification (T5).
 5. Map measured effects back to the corpus census (prevalence × effect, labelled static).
@@ -202,6 +211,7 @@ Draft (`open`; to be agreed with the advisor). Intermediate steps for next semes
 
 ## Change log (newest first)
 
+- 2026-11-05: MB-062/063 measured and clocked twins (§3); §5 item 3 updated.
 - 2026-11-04: T5 amplification validated, extraction recorded negative (§3); T4 replay counters validated (§3); T2 cost model validated (§3); T3 throughput/hiding ladders validated (§3, §5); T1 per-draw replay time validated (§3).
 - 2026-11-03: join tooling plan (T1–T5) linked from §3.
 - 2026-11-03: latency table part 2 (MB-061, qf01_lat05–13).

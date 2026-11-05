@@ -332,8 +332,12 @@ int run(int argc, char **argv) {
     require(!output.empty() && !spv_path.empty(), "--out and --spv are required");
     require(mode == "compile" || mode == "validate" || mode == "time" || mode == "counters",
             "unknown mode");
-    require(!clock || ((mode == "compile" || mode == "validate") && !probe_bytes && !heap && batch == 1),
-            "clock stamps support only single-dispatch compile/validate without probe or heap");
+    // Clocked twins (2026-11-05): time mode is allowed so a twin is timed exactly like its
+    // CLOCK=0 arm. Stamps are poisoned before and saved/checked after each repetition, outside
+    // the timestamps; with a batch, the repetition's last dispatch leaves the stamps.
+    require(!clock || ((mode == "compile" || mode == "validate" || (mode == "time" && control == "normal"))
+                       && (mode == "time" || batch == 1)),
+            "clock stamps support compile/validate (one dispatch) and time mode");
     require(!(clock || full_subgroups) || (required_subgroup != 0 && count % LOCAL_SIZE == 0),
             "full subgroups require an explicit subgroup size and full workgroups");
     require(control == "normal" || batch == 1, "negative controls run one dispatch per repetition");
@@ -486,12 +490,17 @@ int run(int argc, char **argv) {
     VkShaderModuleCreateInfo sci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     sci.codeSize = spv.size() * 4; sci.pCode = spv.data();
     VK_CHECK(vkCreateShaderModule(v.device, &sci, nullptr, &v.shader));
-    // Binding 2 exists only with --probe-bytes, so the qualified layout is unchanged.
-    const uint32_t binding_count = probe_bytes || clock ? 3 : 2;
-    VkDescriptorSetLayoutBinding bindings[3]{};
+    // Bindings 0/1 always; 2 (probe or heap array) only with --probe-bytes; 3 (clocked-twin stamps)
+    // only with --clock (2026-11-05: probe and stamps together, for memory-chain twins). Without
+    // --clock the layout is the qualified one; with --clock and no probe it stays {0, 1, 3}.
+    uint32_t binding_number[4]{0, 1, 0, 0};
+    uint32_t binding_count = 2;
+    if (probe_bytes) binding_number[binding_count++] = 2;
+    if (clock) binding_number[binding_count++] = 3;
+    VkDescriptorSetLayoutBinding bindings[4]{};
     for (uint32_t i = 0; i < binding_count; i++)
-        bindings[i] = {clock && i == 2 ? 3u : i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, i == 2 && heap ? heap : 1,
-                       VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        bindings[i] = {binding_number[i], VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                       binding_number[i] == 2 && heap ? heap : 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     lci.bindingCount = binding_count; lci.pBindings = bindings;
     VK_CHECK(vkCreateDescriptorSetLayout(v.device, &lci, nullptr, &v.layout));
@@ -644,15 +653,16 @@ int run(int argc, char **argv) {
     VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     da.descriptorPool = v.descriptors; da.descriptorSetCount = 1; da.pSetLayouts = &v.layout;
     VkDescriptorSet ds; VK_CHECK(vkAllocateDescriptorSets(v.device, &da, &ds));
-    VkDescriptorBufferInfo bi[3] = {{v.buffers[0], 0, bytes}, {v.buffers[1], 0, bytes},
-                                    {clock ? v.stamps : v.probe, 0, VK_WHOLE_SIZE}};
+    VkDescriptorBufferInfo bi[4] = {{v.buffers[0], 0, bytes}, {v.buffers[1], 0, bytes},
+                                    {v.probe, 0, VK_WHOLE_SIZE}, {v.stamps, 0, VK_WHOLE_SIZE}};
     std::vector<VkDescriptorBufferInfo> heap_info(heap, bi[2]);
-    VkWriteDescriptorSet writes[3]{};
+    VkWriteDescriptorSet writes[4]{};
     for (uint32_t i = 0; i < binding_count; i++) {
+        const uint32_t b = binding_number[i];
         writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}; writes[i].dstSet = ds;
-        writes[i].dstBinding = clock && i == 2 ? 3u : i; writes[i].descriptorCount = i == 2 && heap ? heap : 1;
+        writes[i].dstBinding = b; writes[i].descriptorCount = b == 2 && heap ? heap : 1;
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        writes[i].pBufferInfo = i == 2 && heap ? heap_info.data() : &bi[i];
+        writes[i].pBufferInfo = b == 2 && heap ? heap_info.data() : &bi[b];
     }
     vkUpdateDescriptorSets(v.device, binding_count, writes, 0, nullptr);
     VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};

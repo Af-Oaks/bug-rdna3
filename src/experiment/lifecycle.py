@@ -223,6 +223,24 @@ def archive_run(info: RunInfo, archive_dir: Path) -> dict:
             "archive_sha256": _sha256(dest), "archive_entries": len(listing)}
 
 
+def prior_archive(info: RunInfo) -> dict | None:
+    """The run's earlier archive when its LIFECYCLE.json names one that still exists with the
+    recorded sha256 and lists its entries; None otherwise. A second `apply` (2026-11-05) re-planned
+    runs archived on 2026-10-10 and stopped on `archive_run`'s refusal to overwrite."""
+    note = results.run_dir(info.experiment, info.run_id) / "LIFECYCLE.json"
+    if not note.exists():
+        return None
+    rec = json.loads(note.read_text(encoding="utf-8"))
+    path = Path(rec.get("archive_path") or "")
+    if not rec.get("archive_path") or not path.is_file() or _sha256(path) != rec.get("archive_sha256"):
+        return None
+    listing = subprocess.run(["tar", "--zstd", "-tf", str(path)], check=True, capture_output=True,
+                             text=True, timeout=3600).stdout.splitlines()
+    return {"archive_path": str(path), "archive_bytes": path.stat().st_size,
+            "archive_sha256": rec["archive_sha256"], "archive_entries": len(listing),
+            "listing": {line.rstrip("/") for line in listing}}
+
+
 def apply(plan: pd.DataFrame, infos: list[RunInfo], archive_dir: Path,
           dry_run: bool = True) -> pd.DataFrame:
     """Carry out the plan. Returns one row per run with what was (or would be) done."""
@@ -239,7 +257,18 @@ def apply(plan: pd.DataFrame, infos: list[RunInfo], archive_dir: Path,
             record["bulk_removed_gb"] = round(sum(f.stat().st_size for f in bulk) / 1e9, 2)
             if not dry_run:
                 if row["action"] == "archive":
-                    record.update(archive_run(info, archive_dir))
+                    prior = prior_archive(info)
+                    if prior:
+                        # only bulk the verified archive holds may go; anything newer stays
+                        data = paths.data_dir()
+                        listing = prior.pop("listing")
+                        made = Path(prior["archive_path"]).stat().st_mtime_ns
+                        bulk = [f for f in bulk if str(f.relative_to(data)) in listing
+                                and f.stat().st_mtime_ns <= made]
+                        record["bulk_removed_gb"] = round(sum(f.stat().st_size for f in bulk) / 1e9, 2)
+                        record.update(prior)
+                    else:
+                        record.update(archive_run(info, archive_dir))
                 for f in bulk:
                     f.unlink()
                 note = results.run_dir(info.experiment, info.run_id) / "LIFECYCLE.json"

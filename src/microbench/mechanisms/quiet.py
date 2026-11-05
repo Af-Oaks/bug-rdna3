@@ -137,7 +137,9 @@ def units(spec: dict, bat: dict) -> list[dict]:
         for sel in bat["units"]:
             mb, _, case = sel["unit"].rpartition(".")
             lad = spec["ladders"].get(mb)
-            if lad is None or case not in lad["cases"]:
+            twin = case.endswith(TWIN_SUFFIX)
+            case = case[:-len(TWIN_SUFFIX)] if twin else case
+            if lad is None or case not in lad["cases"] or (twin and not explore.twin_capable(lad)):
                 raise run.MechanismsError(f"battery unit {sel['unit']}: no such ladder/case")
             if not _eligible(mb, lad, bat):
                 raise run.MechanismsError(f"battery unit {sel['unit']}: ladder is blocked from timing")
@@ -148,7 +150,7 @@ def units(spec: dict, bat: dict) -> list[dict]:
             if lad["reference"] not in slots:
                 raise run.MechanismsError(f"battery unit {sel['unit']}: reference slot {lad['reference']} missing")
             out.append({"id": sel["unit"], "ladder": mb, "case": case, "values": values, "slots": slots,
-                        "family": sel.get("family"), "why": sel.get("why")})
+                        "family": sel.get("family"), "why": sel.get("why"), **({"twin": True} if twin else {})})
         if len({u["id"] for u in out}) != len(out):
             raise run.MechanismsError("battery units repeat")
         return out
@@ -160,7 +162,36 @@ def units(spec: dict, bat: dict) -> list[dict]:
             continue
         for case in lad["cases"]:
             out.append({"id": f"{mb}.{case}", "ladder": mb, "case": case})
+            if explore.twin_capable(lad) and int(spec["cases"][case]["count"]) <= TWIN_MAX_COUNT:
+                # Clocked-twin unit (2026-11-05): plain, #clk1 and #clk2 slots per profile at a
+                # wrap-safe iteration count, for the twin qualification and counted cycles. Only
+                # low-occupancy geometries: at a full GPU the twin does not qualify (twin_pilot02:
+                # realtime-message latency stretches short waves' spans; epilogue +1.5-3.4%).
+                out.append({"id": f"{mb}.{case}{TWIN_SUFFIX}", "ladder": mb, "case": case, "twin": True})
     return out
+
+
+TWIN_SUFFIX = "_twin"
+TWIN_MAX_COUNT = 3840      # 60 workgroups: about one wave64 per SIMD pair (case `low`)
+# 20-bit SHADER_CYCLES: a twin dispatch is cut to <= 2^18 cycles at the wrap-guard clock, so no
+# wave in it can reach the 2^19-cycle guard (a dispatch bounds each of its waves).
+TWIN_MAX_DISPATCH_CYCLES = 1 << 18
+TWIN_GUARD_HZ = 2.6e9
+
+
+def twin_ladder(lad: dict, unit: dict) -> dict:
+    """The ladder as a twin unit runs it: full subgroups and a SPIR-V >= 1.3 env for every arm."""
+    if not unit.get("twin"):
+        return lad
+    return {**lad, "full_subgroups": True, "target_env": explore.twin_env(lad)}
+
+
+def _clocks(unit: dict) -> list[int]:
+    return sorted({explore.slot_clock(s) for s in unit["slots"]}) if unit.get("twin") else [0]
+
+
+def twin_case(case: dict, unit: dict) -> dict:
+    return {**case, "iterations": int(unit["iterations"])} if unit.get("twin") else case
 
 
 def root(label: str) -> Path:
@@ -180,11 +211,12 @@ def _identity() -> dict:
             "sources": run.source_identity()}
 
 
-def _kwargs(lad: dict, value: int) -> dict:
+def _kwargs(lad: dict, value: int, slot: str = "") -> dict:
     memory, probe = explore._probe(lad)
     return {"memory": memory, "probe_bytes": probe, "heap": explore._heap(lad, value),
             "probe_pattern": lad.get("probe_pattern", "zero"), "output_oracle": explore._output_oracle(lad, value),
-            "full_subgroups": lad.get("full_subgroups", False)}
+            "full_subgroups": lad.get("full_subgroups", False),
+            "clock": explore.clock_stamps(lad, value) or explore.slot_clock(slot) != 0}
 
 
 def _digest(data: dict) -> str:
@@ -220,10 +252,11 @@ def _measure(session: Session, prefix: str, lad: dict, case: dict, unit: dict, s
         if time.monotonic() - start + expected > budget_s:
             raise run.MechanismsError(f"{unit['id']} block {block}: {key} would overrun the {budget_s:.0f} s step budget")
         base, rss = explore.split_slot(slot)
-        data = run.dispatch(session, base, f"{prefix}_v{value}_{_slot_label(slot)}", spvs[value],
+        data = run.dispatch(session, base, f"{prefix}_v{value}_{_slot_label(slot)}",
+                            spvs[(value, explore.slot_clock(slot))],
                             int(case["count"]), int(case["iterations"]), mode="time", warmup=unit["warmup"],
                             repetitions=unit["repetitions"], batch=unit["batch"][key], required_subgroup=rss,
-                            preroll=pre, **_kwargs(lad, value))
+                            preroll=pre, **_kwargs(lad, value, slot))
         code = _digest(data)
         if code != unit["code_sha256"][key]:
             raise run.MechanismsError(f"{unit['id']} {key}: reported code {code[:12]} differs from plan "
@@ -281,8 +314,11 @@ def _attach_telemetry(rows: list[dict], samples: list) -> list[dict]:
     return rows
 
 
-def _spvs(session: Session, lad: dict, values: list[int]) -> dict[int, Path]:
-    return {v: run.variant_spv(session, lad["kernel"], explore._defines(lad, v), lad.get("target_env")) for v in values}
+def _spvs(session: Session, lad: dict, values: list[int], clocks: list[int] = (0,)) -> dict[tuple[int, int], Path]:
+    """SPIR-V per (value, CLOCK): CLOCK 0 is the ladder's own build; 1/2 are its twins."""
+    return {(v, c): run.variant_spv(session, lad["kernel"], {**explore._defines(lad, v), **({"CLOCK": c} if c else {})},
+                                    lad.get("target_env"))
+            for v in values for c in clocks}
 
 
 def preroll_counts(per_dispatch_ns: dict, bat: dict) -> dict:
@@ -300,8 +336,17 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     tag = f"q{label}_{unit['id']}"
     values = [int(v) for v in unit.get("values", lad["values"])]
     slots = list(unit.get("slots", lad["profiles"]))
-    spvs = _spvs(session, lad, values)
-    static = [explore._static(session, tag, lad, v, s, spvs[v]) for v in values for s in slots]
+    reference_slot = lad["reference"]
+    if unit.get("twin"):
+        # Each profile's wave size from a plain compile, then plain / #clk1 / #clk2 slots at it.
+        plain = _spvs(session, lad, values[:1])[(values[0], 0)]
+        sized = {p: p if "@" in p else f"{p}@{explore._static(session, tag + '_ws', lad, values[0], p, plain)['subgroup_size']}"
+                 for p in slots}
+        reference_slot = sized.get(reference_slot, reference_slot)
+        slots = [sized[p] + suffix for p in slots for suffix in ("", "#clk1", "#clk2")]
+        lad = twin_ladder(lad, unit)
+    spvs = _spvs(session, lad, values, _clocks({**unit, "slots": slots}))
+    static = [explore._static(session, tag, lad, v, s, spvs[(v, explore.slot_clock(s))]) for v in values for s in slots]
     floor = int(lad.get("min_signature", 1))
     lost = [(s["value"], s["profile"]) for s in static if s["signature"] < floor]
     if lost:
@@ -310,17 +355,50 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
         failed = [(s["value"], s["profile"]) for s in static if not (s.get("work_loop") or {}).get("passed")]
         if failed:
             raise run.MechanismsError(f"work-loop gate failed in {failed}")
+    bracket = {}
+    if unit.get("twin"):
+        from . import clock_twin      # local import: clock_twin imports this module
+        by_key = {f"{st['value']}|{st['profile']}": st for st in static}
+        for v in values:
+            for s in [x for x in slots if not explore.slot_clock(x)]:
+                gate = explore.work_loop_gate_for_value("static", lad, v)
+                audit = clock_twin.bracket_audit_generic(clock_twin._assembly(by_key[f"{v}|{s}"]["assembly_file"]),
+                                                         clock_twin._assembly(by_key[f"{v}|{s}#clk1"]["assembly_file"]), gate)
+                bracket[f"{v}|{s}"] = {k: x for k, x in audit.items() if k != "loop_comparison"}
+                if not audit["passed"]:
+                    raise run.MechanismsError(f"twin bracket audit failed for v{v} {s}: {audit.get('reason') or audit}")
     for v in values:
         for s in slots:
-            explore._validate(session, f"{tag}_{unit['case']}", lad, v, s, spvs[v], case)
+            explore._validate(session, f"{tag}_{unit['case']}", lad, v, s, spvs[(v, explore.slot_clock(s))], case)
+    if unit.get("twin"):
+        # Wrap-safe geometry: size at the case's iterations, then cut them so the longest
+        # dispatch stays <= TWIN_MAX_DISPATCH_CYCLES at the guard clock (a multiple of the step).
+        longest = 0.0
+        with run.exploratory_timing():
+            for v in values:
+                for s in slots:
+                    base, rss = explore.split_slot(s)
+                    data = run.dispatch(session, base, f"{tag}_twinsize_v{v}_{_slot_label(s)}",
+                                        spvs[(v, explore.slot_clock(s))], int(case["count"]), int(case["iterations"]),
+                                        mode="time", warmup=1, repetitions=2, batch=1, required_subgroup=rss,
+                                        **_kwargs(lad, v, s))
+                    longest = max(longest, statistics.median(data["reps_ns"]))
+        step = max(1, int(lad.get("step", 1)))
+        cycles = longest * 1e-9 * TWIN_GUARD_HZ
+        iterations = int(case["iterations"])
+        if cycles > TWIN_MAX_DISPATCH_CYCLES:
+            iterations = max(step, int(iterations * TWIN_MAX_DISPATCH_CYCLES / cycles) // step * step)
+        unit = {**unit, "iterations": iterations}
+        case = twin_case(case, unit)
     per, batch = {}, {}
     with run.exploratory_timing():
         for v in values:
             for s in slots:
                 base, rss = explore.split_slot(s)
-                data = run.dispatch(session, base, f"{tag}_size_v{v}_{_slot_label(s)}", spvs[v], int(case["count"]),
+                data = run.dispatch(session, base, f"{tag}_size_v{v}_{_slot_label(s)}",
+                                    spvs[(v, explore.slot_clock(s))], int(case["count"]),
                                     int(case["iterations"]), mode="time", warmup=1, repetitions=2, batch=1,
-                                    required_subgroup=rss, **_kwargs(lad, v))
+                                    required_subgroup=rss, **_kwargs(lad, v, s))
                 ns = statistics.median(data["reps_ns"])
                 if ns > float(bat["max_dispatch_ns"]):
                     raise run.MechanismsError(f"v{v} {s}: one dispatch takes {ns / 1e6:.0f} ms")
@@ -330,7 +408,8 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     reps = max(int(bat["repetitions"]), math.ceil(float(bat["min_load_s"]) / one_rep_s) - int(bat["warmup"]))
     if reps > int(bat["max_repetitions"]):
         raise run.MechanismsError(f"needs {reps} repetitions for {bat['min_load_s']} s of load")
-    planned = {**unit, "status": "ok", "values": values, "slots": slots, "reference": lad["reference"],
+    planned = {**unit, "status": "ok", "values": values, "slots": slots, "reference": reference_slot,
+               **({"bracket": bracket} if unit.get("twin") else {}),
                "warmup": int(bat["warmup"]), "repetitions": reps, "batch": batch, "per_dispatch_ns": per,
                "code_sha256": {f"{s['value']}|{s['profile']}": s["code_sha256"] for s in static},
                "subgroup_size": {f"{s['value']}|{s['profile']}": s["subgroup_size"] for s in static},
@@ -462,8 +541,9 @@ def _step(session: Session, label: str, unit_id: str) -> dict:
     prepared = []
     for uid in ids:
         unit = units_by_id[uid]
-        lad, case = spec["ladders"][unit["ladder"]], spec["cases"][unit["case"]]
-        prepared.append((unit, lad, case, _spvs(session, lad, unit["values"])))
+        lad = twin_ladder(spec["ladders"][unit["ladder"]], unit)
+        case = twin_case(spec["cases"][unit["case"]], unit)
+        prepared.append((unit, lad, case, _spvs(session, lad, unit["values"], _clocks(unit))))
     order = prepared[::-1] if block % 2 == 1 else prepared
     run_dir = Path(env["TCC_QUIET_RUN_DIR"]) if env["TCC_QUIET_RUN_DIR"] else targets[ids[0]].parent
     t0 = time.monotonic()
@@ -507,7 +587,7 @@ def load(session: Session, seconds: float) -> dict:
     lad, case = spec["ladders"][mb], spec["cases"][case_name]
     value = int(lad["values"][0])
     run.build(session)
-    spv = _spvs(session, lad, [value])[value]
+    spv = _spvs(session, lad, [value])[(value, 0)]
     base, rss = explore.split_slot(slot)
     end = time.monotonic() + seconds
     calls, tag = 0, f"qload_{env['TCC_QUIET_RUN']}"

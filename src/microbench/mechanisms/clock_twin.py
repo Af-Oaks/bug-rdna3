@@ -1,15 +1,25 @@
-"""Untimed MB-039 clock feature, bracket audit, and raw-stamp pilot; no timing."""
+"""MB-039 clocked twin: untimed bracket audit and pilots, and the quiet-battery twin report.
+
+`twin_report(label)` (2026-11-05) qualifies a twin ladder timed in a quiet battery
+(ladders with a `clock_twin` block, e.g. MB-039t-s0/s1): per slot, the paired CLOCK=measured /
+CLOCK=unclocked dispatch-time ratio inside the battery margin, every wave's effective clock
+within 2% of the reference, the empty-twin overhead and the counted cycles per pass, and the
+bracket audit on the exact code that was timed (.rules/GPU_CLOCKS.md "Cycle counter").
+"""
 
 from __future__ import annotations
 
+import json
 import re
+import statistics
+import struct
 from pathlib import Path
 
 from core import provenance, util
 
-from . import analyze, backend_compare, explore, fp32_chain_fault, run
+from . import analyze, backend_compare, clock_stamps, explore, fp32_chain_fault, quiet, run
 
-_REG = re.compile(r"\b[sv]\d+\b")
+_REG = re.compile(r"\b[sv]\[\d+:\d+\]|\b[sv]\d+\b")   # ranges (64-bit pairs) map as one register
 
 
 def _clean_lines(text: str) -> list[str]:
@@ -44,8 +54,6 @@ def compare_loop_blocks(baseline_body: str, twin_body: str,
     forward: dict[str, str] = {}
     reverse: dict[str, str] = {}
     for i, (x, y) in enumerate(zip(left, right, strict=True)):
-        if re.search(r"\b[sv]\[", x + y):
-            return {"matched": False, "reason": f"register range unsupported at {i}"}
         if _REG.split(x) != _REG.split(y):
             return {"matched": False, "reason": f"non-register text differs at {i}"}
         for u, v in zip(_REG.findall(x), _REG.findall(y), strict=True):
@@ -259,3 +267,245 @@ def fault_pilot(session, label, profiles, clocks=(1, 2, 6, 7)):
     util.write_json(output, result)
     session.record_artifact(output, kind="mechanisms_clock_twin_fault_summary", producer="microbench.mechanisms.clock_twin")
     return result
+
+
+# --- Generic bracket audit for the TWIN_* kernels (2026-11-05) ------------------------------
+
+_STORE = re.compile(r"^(?:buffer|global|scratch|flat)_store_")
+
+
+def bracket_audit_generic(baseline_assembly: str, twin_assembly: str, gate: dict) -> dict:
+    """Audit a CLOCK=1 listing of a TWIN_BEGIN/TWIN_END kernel against its CLOCK=0 listing.
+
+    Requires: both pass the work-loop gate; the backward-branch loop blocks identical (opcodes,
+    count, no VGPR renames); exactly two SHADER_CYCLES and two REALTIME reads ordered
+    r0 < c0 < loop < c1 < r1; a compare and a branch between the loop's end and c1 (the
+    result-dependent end read); no memory store between c0 and c1 outside the loop block."""
+    base_loop = explore.work_loop_audit(baseline_assembly, gate)
+    twin_loop = explore.work_loop_audit(twin_assembly, gate)
+    if not (base_loop["passed"] and twin_loop["passed"]):
+        return {"passed": False, "reason": "work_loop_gate failed", "baseline_loop": base_loop, "twin_loop": twin_loop}
+    base_blocks = {m.group(1): m.group(2) for m in explore._BLOCK.finditer(baseline_assembly)}
+    twin_blocks = {m.group(1): m.group(2) for m in explore._BLOCK.finditer(twin_assembly)}
+    loop_cmp = compare_loop_blocks(base_blocks[base_loop["loop_label"]], twin_blocks[twin_loop["loop_label"]],
+                                   base_loop["loop_label"], twin_loop["loop_label"])
+    if not loop_cmp["matched"]:
+        # Unlike MB-039's audit, a consistent register renaming is accepted when the opcode
+        # sequence and count are identical (recorded below); the twin's paired timing ratio is
+        # the empirical check that renamed registers (read banks) did not change the cost.
+        return {"passed": False, "reason": f"loop block mismatch: {loop_cmp.get('reason')}", "loop_comparison": loop_cmp}
+    lines = _clean_lines(explore.expand_repetitions(twin_assembly))
+    cycles = [i for i, line in enumerate(lines) if "s_getreg_b32" in line and "HW_REG_SHADER_CYCLES" in line]
+    realtime = [i for i, line in enumerate(lines) if "s_sendmsg_rtn_b64" in line and "REALTIME" in line]
+    if len(cycles) != 2 or len(realtime) != 2:
+        return {"passed": False, "reason": "expected two cycle and two realtime reads",
+                "cycle_reads": len(cycles), "realtime_reads": len(realtime)}
+    (c0, c1), (r0, r1) = cycles, realtime
+    current, loop_insts = None, []
+    for i, line in enumerate(lines):
+        if re.fullmatch(r"BB\w+:", line):
+            current = line[:-1]
+        elif line and not line.endswith(":") and analyze._OPCODE.match(line) and current == twin_loop["loop_label"]:
+            loop_insts.append(i)
+    if not loop_insts:
+        return {"passed": False, "reason": "empty backward-branch loop block"}
+    loop_start, loop_end = loop_insts[0], loop_insts[-1]
+    tail = lines[loop_end + 1:c1]
+    compare_then_branch = any(re.match(r"v_cmp", x) for x in tail) and any(
+        re.match(r"s_cbranch|s_and_saveexec|s_and_b(?:32|64)\s+exec", x) for x in tail)
+    stores_in_bracket = [lines[i] for i in range(c0 + 1, c1)
+                         if _STORE.match(lines[i]) and not loop_start <= i <= loop_end]
+    order_ok = r0 < c0 < loop_start <= loop_end < c1 < r1
+    passed = order_ok and compare_then_branch and not stores_in_bracket
+    return {"passed": passed, "loop_label": twin_loop["loop_label"], "loop_comparison": loop_cmp,
+            "vgpr_renames": loop_cmp["vgpr_renames"], "order_ok": order_ok, "compare_then_branch_before_c1": compare_then_branch,
+            "stores_in_bracket": stores_in_bracket, "cycle_lines": [c0 + 1, c1 + 1],
+            "realtime_lines": [r0 + 1, r1 + 1], "loop_line_span": [loop_start + 1, loop_end + 1],
+            "instructions_between_loop_and_c1": len(tail)}
+
+
+# --- Quiet-battery twin report (2026-11-05) --------------------------------------------------
+
+# Wrap-guard maximum: above every profile target (max 2,275 MHz; both6 ~ +6%).
+WRAP_GUARD_HZ = 2.6e9
+
+
+def _row_cycles(raw: bytes) -> list[int]:
+    return [((c1 - c0) & clock_stamps.CYCLE_MASK) for c0, c1, *_ in clock_stamps.ROW.iter_unpack(raw)]
+
+
+def _span_ticks(raw: bytes) -> int:
+    """Realtime ticks from the earliest wave start to the latest wave end of one dispatch."""
+    rows = list(clock_stamps.ROW.iter_unpack(raw))   # c0, c1, r0lo, r0hi, r1lo, r1hi, width, reserved
+    return max(r[4] | r[5] << 32 for r in rows) - min(r[2] | r[3] << 32 for r in rows)
+
+
+def summarize_slot(measured: list[dict], empty_cycles: list[int], passes: int, target_hz: float,
+                   ratio: dict | None, margin: list[float], bracket_passed: bool, valid_runs: int,
+                   required_runs: int) -> dict:
+    """Pure aggregation for one (unit, slot). `measured` holds clock_stamps.analyze() results
+    (one per timed repetition) plus `span_ns` / `dispatch_ns` for the realtime cross-check."""
+    waves = [w for m in measured for w in m["waves"]]
+    eff = [w["effective_hz"] for w in waves]
+    corrected = [w["cycles_corrected"] for w in waves]
+    span_ratio = [m["span_ns"] / m["dispatch_ns"] for m in measured]
+    verified = sum(1 for w in waves if w["clock_verified"])
+    ratio_ok = bool(ratio) and ratio.get("verdict") == "equivalent"
+    realtime_ok = bool(span_ratio) and all(0.5 <= x <= 1.02 for x in span_ratio)
+    passed = (bool(waves) and verified == len(waves) and ratio_ok and bracket_passed and realtime_ok
+              and valid_runs >= required_runs)
+    med = statistics.median(corrected) if corrected else None
+    return {
+        "passed": passed,
+        "valid_runs": valid_runs, "required_runs": required_runs,
+        "waves": len(waves), "waves_clock_verified": verified,
+        "effective_mhz": {"min": min(eff) / 1e6, "median": statistics.median(eff) / 1e6,
+                          "p90": sorted(eff)[int(0.9 * (len(eff) - 1))] / 1e6,
+                          "cv_pct": 100 * statistics.pstdev(eff) / statistics.fmean(eff)} if eff else None,
+        "target_mhz": target_hz / 1e6,
+        "empty_overhead_cycles": statistics.median(empty_cycles) if empty_cycles else None,
+        "cycles_corrected_median": med,
+        "cycles_per_pass": med / passes if med is not None else None,
+        "passes": passes,
+        "realtime_span_over_dispatch": {"min": min(span_ratio), "max": max(span_ratio)} if span_ratio else None,
+        "clock_vs_unclocked": ratio, "margin": margin, "bracket_audit_passed": bracket_passed,
+        "criteria": "every wave's effective clock within 2% of the target; paired CLOCK=measured/CLOCK=0 "
+                    "dispatch-time ratio 'equivalent' inside the margin; bracket audit on the timed code; "
+                    "stamp realtime span 0.5-1.02x the dispatch time; >= required valid runs",
+    }
+
+
+def _assembly(run_directory: str) -> str:
+    data = json.loads((Path(run_directory) / "result.json").read_text(encoding="utf-8"))
+    return analyze.final_assembly(data, lambda f: Path(f).read_text(encoding="utf-8", errors="replace"))
+
+
+def twin_report(label: str) -> dict:
+    """Qualify every clock-twin unit of quiet battery `label` from its retained runs."""
+    base = quiet.root(label)
+    plan = json.loads((base / "plan.json").read_text(encoding="utf-8"))
+    spec = explore.definition()
+    bat = plan["battery"]
+    blocks, need = len(bat["rotation"]), int(bat["runs_per_unit"])
+    std = quiet.report(label)
+    out_units = []
+    for unit in plan["units"]:
+        lad = spec["ladders"].get(unit["ladder"], {})
+        if unit.get("twin") and unit.get("status") == "ok":
+            out_units.append(_twin_unit_report(label, base, unit, lad, std, blocks, need))
+            continue
+        tw = lad.get("clock_twin")
+        if not tw or unit.get("status") != "ok":
+            continue
+        good, _bad = quiet.collect(label, unit, blocks)
+        target_hz = float(unit["reference_sclk_mhz"]) * 1e6
+        passes = int(spec["cases"][unit["case"]]["iterations"]) // int(lad["step"])
+        serial = int(lad["fixed"].get("SERIAL", 0))
+        gate = lad["work_loop_gate"]
+        slots_out = {}
+        for slot in unit["slots"]:
+            per_value: dict[int, list[dict]] = {tw["measured"]: [], tw["empty"]: [], tw["unclocked"]: []}
+            for run_id in good:
+                for step in sorted((base / unit["id"] / run_id).glob("step*.json")):
+                    for row in json.loads(step.read_text(encoding="utf-8"))["rows"]:
+                        if row["slot"] == slot and row["value"] in per_value:
+                            per_value[row["value"]].append(row)
+            empty_cycles = []
+            for row in per_value[tw["empty"]]:
+                raw = (Path(row["run_directory"]) / f"result.json.stamps.{unit['warmup'] + row['rep']}.bin").read_bytes()
+                empty_cycles += _row_cycles(raw)
+            measured = []
+            for row in per_value[tw["measured"]]:
+                rd = Path(row["run_directory"])
+                res = json.loads((rd / "result.json").read_text(encoding="utf-8"))
+                realtime_hz = 1e9 / float(res["timestamp_period_ns"])
+                raw = (rd / f"result.json.stamps.{unit['warmup'] + row['rep']}.bin").read_bytes()
+                a = clock_stamps.analyze(raw, len(raw) // clock_stamps.ROW.size, int(row["subgroup_size"]),
+                                         realtime_hz, WRAP_GUARD_HZ, target_hz, empty_cycles)
+                a["span_ns"] = _span_ticks(raw) / realtime_hz * 1e9
+                a["dispatch_ns"] = float(row["gpu_ns_per_dispatch"])
+                measured.append(a)
+            base_row = per_value[tw["unclocked"]][0] if per_value[tw["unclocked"]] else None
+            twin_row = per_value[tw["measured"]][0] if per_value[tw["measured"]] else None
+            bracket = (bracket_audit(_assembly(base_row["run_directory"]), _assembly(twin_row["run_directory"]),
+                                     gate, serial) if base_row and twin_row else {"passed": False, "reason": "no rows"})
+            ratio = next((r["ratio_vs_first_value"] for r in std["rows"] if r["unit"] == unit["id"]
+                          and r["value"] == tw["measured"] and r["slot"] == slot), None)
+            summary = summarize_slot(measured, empty_cycles, passes, target_hz, ratio, bat["margin"],
+                                     bool(bracket.get("passed")), len(good), need)
+            summary["bracket_audit"] = {k: v for k, v in bracket.items() if k != "loop_comparison"}
+            slots_out[slot] = summary
+        out_units.append({"unit": unit["id"], "ladder": unit["ladder"], "case": unit["case"], "serial": serial,
+                          "slots": slots_out, "passed": bool(slots_out) and all(v["passed"] for v in slots_out.values())})
+    result = {"kind": "mechanisms_clock_twin_quiet_report", "label": label, "units": out_units,
+              "qualified": bool(out_units) and all(u["passed"] for u in out_units)}
+    out = base / "twin_report"
+    out.mkdir(exist_ok=True)
+    util.write_json(out / "summary.json", result)
+    return result
+
+
+def _stamps(row: dict, warmup: int) -> bytes:
+    return (Path(row["run_directory"]) / f"result.json.stamps.{warmup + row['rep']}.bin").read_bytes()
+
+
+_LOOP = re.compile(r"pc\.iterations;\s*(?:\+\+i|i\+\+|i \+= (?:(\d+)u?|uint\((\w+)\)))\s*\)")
+
+
+def loop_stride(lad: dict, value: int) -> int:
+    """Iterations consumed by one pass of the bracketed loop, read from the kernel source: the
+    loop after `TWIN_BEGIN` steps by 1, a literal, or `uint(VAR)` (the ladder's variable or a fixed
+    define). The ladder `step` field is not used: it differs on MB-018, MB-049/049v and MB-064-vgpr2in."""
+    lines = (Path(__file__).resolve().parent / lad["kernel"]).read_text(encoding="utf-8").splitlines()
+    begins = [i for i, line in enumerate(lines) if line.strip().startswith("TWIN_BEGIN")]
+    if not begins:
+        raise ValueError(f"{lad['kernel']}: no TWIN_BEGIN")
+    m = _LOOP.search("\n".join(lines[begins[-1] + 1:begins[-1] + 4]))
+    if not m:
+        raise ValueError(f"{lad['kernel']}: measured loop increment not recognised")
+    if m.group(1):
+        return int(m.group(1))
+    if m.group(2):
+        name = m.group(2)
+        n = value if lad.get("variable") == name else (lad.get("fixed") or {}).get(name)
+        if n is None:
+            raise ValueError(f"{lad['kernel']}: loop steps by {name}, which the ladder does not set")
+        return int(n)
+    return 1
+
+
+def _twin_unit_report(label: str, base: Path, unit: dict, lad: dict, std: dict, blocks: int, need: int) -> dict:
+    """A `<ladder>.<case>_twin` unit: per value and profile, plain vs #clk1 (paired ratio),
+    #clk1 stamps (per-wave clock, counted cycles) and #clk2 (empty overhead)."""
+    good, _bad = quiet.collect(label, unit, blocks)
+    bat_margin = json.loads((base / "plan.json").read_text(encoding="utf-8"))["battery"]["margin"]
+    target_hz = float(unit["reference_sclk_mhz"]) * 1e6
+    rows_by: dict[tuple[int, str], list[dict]] = {}
+    for run_id in good:
+        for step in sorted((base / unit["id"] / run_id).glob("step*.json")):
+            for row in json.loads(step.read_text(encoding="utf-8"))["rows"]:
+                rows_by.setdefault((row["value"], row["slot"]), []).append(row)
+    cells = []
+    for v in unit["values"]:
+        passes = int(unit["iterations"]) // loop_stride(lad, v)
+        for plain in [x for x in unit["slots"] if not explore.slot_clock(x)]:
+            clk1, clk2 = plain + "#clk1", plain + "#clk2"
+            ratio = quiet._ratio([statistics.fmean(r["blocks"][b][(v, clk1)] / r["blocks"][b][(v, plain)]
+                                                   for b in range(blocks)) for r in good.values()], bat_margin)
+            empty = [c for row in rows_by.get((v, clk2), []) for c in _row_cycles(_stamps(row, unit["warmup"]))]
+            measured = []
+            for row in rows_by.get((v, clk1), []):
+                res = json.loads((Path(row["run_directory"]) / "result.json").read_text(encoding="utf-8"))
+                realtime_hz = 1e9 / float(res["timestamp_period_ns"])
+                raw = _stamps(row, unit["warmup"])
+                a = clock_stamps.analyze(raw, len(raw) // clock_stamps.ROW.size, int(row["subgroup_size"]),
+                                         realtime_hz, WRAP_GUARD_HZ, target_hz, empty or [0])
+                a["span_ns"] = _span_ticks(raw) / realtime_hz * 1e9
+                a["dispatch_ns"] = float(row["gpu_ns_per_dispatch"])
+                measured.append(a)
+            bracket = (unit.get("bracket") or {}).get(f"{v}|{plain}", {})
+            cell = summarize_slot(measured, empty, passes, target_hz, ratio, bat_margin,
+                                  bool(bracket.get("passed")), len(good), need)
+            cells.append({"value": v, "slot": plain, **cell})
+    return {"unit": unit["id"], "ladder": unit["ladder"], "case": unit["case"], "iterations": unit["iterations"],
+            "cells": cells, "passed": bool(cells) and all(c["passed"] for c in cells)}

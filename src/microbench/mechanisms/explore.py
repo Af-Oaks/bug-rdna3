@@ -247,13 +247,43 @@ def _heap(lad: dict, value: int) -> int:
     return int(_defines(lad, value).get("HEAP", 0))
 
 
+def clock_stamps(lad: dict, value: int) -> bool:
+    """A clocked twin (kernel define CLOCK != 0) binds the stamp buffer; CLOCK=0 arms do not."""
+    if "variable" not in lad:
+        return False
+    return int(_defines(lad, value).get("CLOCK", 0)) != 0
+
+
+_CLK_SLOT = re.compile(r"#clk([12])$")
+
+
+def slot_clock(slot: str) -> int:
+    """Twin slot suffix: profile@N#clk1 is the measured twin (CLOCK=1), #clk2 the empty twin; else 0."""
+    m = _CLK_SLOT.search(slot)
+    return int(m.group(1)) if m else 0
+
+
+def twin_env(lad: dict) -> str:
+    """Twins need SPIR-V >= 1.3 (subgroupElect); every arm of a twin unit uses this env."""
+    env = lad.get("target_env")
+    return env if env in ("vulkan1.1", "vulkan1.2", "vulkan1.3") else "vulkan1.1"
+
+
+def twin_capable(lad: dict) -> bool:
+    """Kernels instrumented with the TWIN_BEGIN/TWIN_END blocks (CLOCK 0..2)."""
+    path = Path(__file__).resolve().parent / lad.get("kernel", "")
+    return path.is_file() and "TWIN_BEGIN" in path.read_text(encoding="utf-8")
+
+
 def _static(session: Session, label: str, lad: dict, value: int, profile: str, spv: Path) -> dict:
     _memory, probe = _probe(lad)
     base, rss = split_slot(profile)
     data = run.dispatch(session, base, f"{label}_static_v{value}_{profile.replace('@', '-w')}", spv, 64,
                         max(64, int(lad["step"])), mode="compile", probe_bytes=probe, required_subgroup=rss,
                         heap=_heap(lad, value), probe_pattern=lad.get("probe_pattern", "zero"),
-                        output_oracle=_output_oracle(lad, value))
+                        output_oracle=_output_oracle(lad, value),
+                        clock=clock_stamps(lad, value) or slot_clock(profile) != 0,
+                        full_subgroups=bool(lad.get("full_subgroups", False)))
     asm = analyze.final_assembly(data, lambda p: Path(p).read_text(encoding="utf-8", errors="replace"))
     stats = data.get("statistics", {})
     counts = mnemonic_counts(asm)
@@ -278,7 +308,9 @@ def _validate(session: Session, label: str, lad: dict, value: int, profile: str,
     run.dispatch(session, base, f"{label}_val_v{value}_{profile.replace('@', '-w')}_{control}", spv,
                  int(case["count"]), iterations, mode="validate", control=control, warmup=1, repetitions=1,
                  memory=memory, probe_bytes=probe, required_subgroup=rss, heap=_heap(lad, value),
-                 probe_pattern=lad.get("probe_pattern", "zero"), output_oracle=_output_oracle(lad, value))
+                 probe_pattern=lad.get("probe_pattern", "zero"), output_oracle=_output_oracle(lad, value),
+                 clock=clock_stamps(lad, value) or slot_clock(profile) != 0,
+                 full_subgroups=bool(lad.get("full_subgroups", False)))
 
 
 def _size_batch(session: Session, label: str, lad: dict, value: int, profile: str, spv: Path, case_name: str,

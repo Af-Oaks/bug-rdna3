@@ -5852,3 +5852,151 @@ extraction of a replayed compute dispatch is a recorded negative: vkd3d-proton b
 `vkCopyDescriptorSets`, which GFXReconstruct a20d3db's dump-resources does not track (writes only,
 one type per binding; it crashes in `DumpDescriptors`). Evidence:
 `data/layer_validation/20261104_extraction_ac6/`.
+
+## MB-039 clocked twin — timed qualification (`mb039twin01`, `max`, 2026-11-05)
+
+Plan step 1.1 ([MICROBENCH_CORPUS_GFXR_PLAN](../../plans/MICROBENCH_CORPUS_GFXR_PLAN.md)). The runner now
+accepts `--clock` in time mode (stamps poisoned before and saved/checked after each repetition,
+outside the timestamps; with a batch the repetition's last dispatch leaves them). Ladders
+`MB-039t-s0` (independent) and `MB-039t-s1` (serial): `kernel_fma_multiplicand.comp`, variable
+`CLOCK` 0 (GUARD=1 arm) / 6 (result-dependent bracket) / 7 (empty twin), slots `stock@64` and
+`stock-wave32@32`, full subgroups. New case `twin_low`: 60 workgroups as `low` but 4,096
+iterations, so each wave stays below the 20-bit counter's 2^19-cycle wrap guard (`low`'s 65,536
+would wrap). Quiet battery `mb039twin01`: 4 units, **40/40 unit-runs valid**, every step clock ok.
+Report `quiet/mb039twin01/twin_report/summary.json` (`clock_twin.twin_report`).
+
+| Unit, slot | waves within 2% of 2,275 MHz | effective MHz median [min] | CLOCK=6 / CLOCK=0 [95% CI] | empty overhead | counted cycles/pass |
+|---|---|---|---|---|---|
+| s1 (serial) twin_low, wave64 | 3,600/3,600 | 2,297 [2,283] | 1.009 [1.004, 1.019] equivalent | 46 | **58.01** |
+| s1 twin_low, wave32 | 7,200/7,200 | 2,294 [2,270] | 1.009 [1.000, 1.019] equivalent | 44 | **58.01** |
+| s0 (independent) twin_low, wave64 | 3,600/3,600 | 2,297 [2,286] | 0.995 [0.994, 0.996] equivalent | 159 | 49.39 |
+| s0 twin_low, wave32 | 7,200/7,200 | 2,293 [2,269] | 0.997 [0.997, 0.998] equivalent | 130 | 49.03 |
+| s1 full, wave64 / wave32 | 57,595/57,600 / 115,109/115,200 | 2,256 [2,228] / 2,256 [2,225] | 0.997 / 1.019 equivalent | 47 / 46 | — |
+| s0 full, wave64 / wave32 | 56,551/57,600 / 115,017/115,200 | 2,249 [2,218] / 2,253 [2,224] | 0.997 equivalent / **1.023 practical regression** | 164 / 131 | — |
+
+**Qualified: the twin at the latency geometry (twin_low), both wave sizes, both chain types.**
+Bracket audit passes on the timed code in all 8 slots. The serial chain counts 58.01 cycles per
+pass = 4 dependent FMAs × 5 (latency table) + the ~38-cycle taken back-edge (MB-064): cycles
+counted inside the shader agree with time × clock to 0.02 cycle.
+**Not qualified at full occupancy**, for two evidenced reasons: (1) under full ALU load the
+firmware lowers the clock up to ~2.5% (waves at 2,218–2,230 MHz; 0.1–1.8% of waves outside the 2%
+band), the drop the latency table's limits already noted; (2) the twin's epilogue (≈30–45 more
+instructions per wave: clock reads, compare, stamp stores; VGPRs and waves per SIMD unchanged)
+adds ~2% to a wave32 dispatch at 16 waves per SIMD. Full-occupancy timings therefore stay
+clock-held exploratory; counted latencies use the twin_low geometry. Effective clock at twin_low
+reads ~1% above the 2,275 MHz reference (2,293–2,297 median): the reference is the in-window
+gpu_metrics level, the counter is the shader clock itself.
+
+## Clocked twins for every timed kernel — rollout and pilot (`twin_pilot02`, `max`, 2026-11-05)
+
+Plan step 1.2. 48 mechanisms kernels now carry `TWIN_*` blocks (`kernel_fma_multiplicand.comp`
+keeps its own scheme, MB-039t). `CLOCK=0` SPIR-V is byte-identical to the previous sources for all
+419 ladder variants checked (first and last value of every ladder; all values for the six
+LDS/subgroup kernels); every `CLOCK=1/2` twin builds and passes `spirv-val` (SPIR-V >= 1.3 env).
+A battery unit `<ladder>.<case>_twin` times plain, `#clk1` and `#clk2` slots per profile at an
+iteration count cut below the counter's wrap guard; the plan refuses it unless
+`bracket_audit_generic` passes on the static listings. `twin_pilot01` failed in planning: the
+first empty twin read both realtime stamps back to back and the 100 MHz counter did not advance
+(runner check r1 > r0); the empty twin now reads realtime before the loop, as MB-039's CLOCK=7.
+
+`twin_pilot02` (3 units, 30/30 valid runs):
+- **MB-060-fadd.lat_twin** (350 iterations) and **MB-062-fadd.lat_twin** (414): every cell passes —
+  all waves within 2% (median 2,304–2,307 MHz), plain/#clk1 ratio 1.0000–1.0026 equivalent, bracket
+  audit passed. Counted cycles per pass for the dependent `v_add_f32` chain: 122.4 / 202.4 / 362.4
+  at DEPTH 16 / 32 / 64, a slope of **5.00 cycles per dependent add** and a 42-cycle intercept
+  (loop), the latency table's value now counted inside the shader. Empty-twin overhead 8 cycles.
+- **MB-063-fadd.hide_twin** (full GPU, 36 iterations): not qualified. Effective clocks down to
+  1,931 MHz while dispatch time and cycle counts stay consistent: the realtime reads are messages
+  whose return latency grows under a full GPU and stretches short waves' spans (spans 0.5–0.6 of
+  the dispatch: waves run in rounds), and the epilogue adds 1.5–3.4% (wave32 regressions). With
+  MB-039's full-occupancy result this is a property of the method, not of one kernel.
+
+Policy: twin units only for low-occupancy cases (count <= 3,840: `lat`, `lat_mem`, `lat_ic`,
+`low`, `fp16_low`), 161 units; full-occupancy timings stay clock-held exploratory. Other owners:
+`pattern_attack` and `vopd_operands` have no timed path (time mode rejected in code), so a twin
+does not apply until they gain one; `fp32_vopd` is the frozen MB-001 instrument outside the quiet
+battery, and its question (VOPD pairing) is covered by twin-capable mechanisms ladders (MB-049v).
+
+## MB-044/045/046 final-ISA dataflow and MB-047 control-flow audits (2026-11-05)
+
+Plan step 1.4 (untimed, CPU, over the retained compile listings; listing hashes checked).
+- **LDS final-ISA audit** (`mechanisms/lds_audit.py`, `scripts/audit_lds_final_isa.py`): per-lane
+  evaluation of the reported assembly (v0 = local invocation index 0..63; a small integer
+  instruction set; anything else makes a register unknown and an unknown LDS address fails). In
+  every case the four work-loop stores and four loads hit the designed byte address for all 64
+  lanes (MB-045/046: store `lid+1` at `lid·STRIDE·4`, load `((lid+1)&63)·STRIDE·4`; MB-044:
+  atomics lowered by both compilers to `ds_store_b32` of 0 and `ds_load_b32` at `lid·STRIDE·4`),
+  and every loaded value reaches the output store (taint through both VOPD halves).
+  **150/150 pass**: MB-044 10/10, MB-044b 35/35, MB-044c 35/35, MB-045 35/35, MB-046 35/35 (ACO and
+  LLVM, wave32 and wave64, strides 1–64). Negative tests (wrong neighbour mask, stride, stored
+  value, a load not reaching the output, an unmodelled address instruction) fail
+  (`tests/test_lds_audit.py`). Audit `data/analysis/suite-backend-audit/lds-final-isa-20261105.json`
+  SHA-256 `9935f75801137a2b1dda6347a8a69c490dd3639e1c74fb1d260cbaa6c9fd636b`. This closes the gap the NIR audit and two hand-read listings left; it is a
+  textual-order evaluation sufficient for these kernels, not a general CFG analysis, and it says
+  nothing about physical bank mapping.
+- **MB-047 control-flow audit** (`mechanisms/cfg_audit.py`, `scripts/audit_mb047_cfg.py`): basic
+  blocks split after every branch, labels normalized (`.LBB0_6` → `BB0_6`), dominators and
+  natural loops. **30/30 pass**, including the six LLVM branch cases the textual census left
+  unverified: each has one natural loop (header `BB0_3`) with two latches (`BB0_2`, `BB0_8`) —
+  the "multiple backward edges" — two 32-FMA arm blocks behind execution-mask branches (branch
+  mode) or one 32-FMA block (select mode), no FMA outside the loop. Audit
+  `data/analysis/suite-backend-audit/mb047-cfg-20261105.json` SHA-256 `891d1b1b1527427b3bf335d98b2295462e16809ceb3425c05fb4e671357317ec`.
+
+Next: lift the analysis blocks on MB-044/044b/044c/045/046/047a/047b and time them in the quiet
+battery (full occupancy: clock-held exploratory; MB-044.low and MB-047 low also with twins).
+
+## MB-062/063 throughput and latency hiding, with twins (`phase1_tput01`, `max`, 2026-11-05)
+
+Plan step 1.3. 33 units planned; 29 measured with 10/10 valid runs each (290 unit-runs, none
+invalid, in-window sclk 2,301–2,305 MHz). Four twin units were refused at planning and go to the
+next battery: MB-062-rcp/dadd/lds.lat_twin (the bracket audit then rejected consistent VGPR renames
+and 64-bit register ranges; fixed in `clock_twin.bracket_audit_generic`) and MB-062-vmem.lat_twin
+(the runner refused clock stamps together with the latency probe; runner patch staged). Report
+`quiet/phase1_tput01/report/summary.json` SHA-256 `4ff4b358f89ed6f595882cf2d149371606b80c810bf46332549691b3232dcbab`;
+twin report `quiet/phase1_tput01/twin_report/summary.json` SHA-256 `9e7bb2ce63d08f7a84257b4dc45942c2dc8a577f670d917d5782bea62a40397c`.
+
+**Full-GPU issue throughput** (case `full`, 61,440 invocations × 4,096 passes × CHAINS × 16
+instructions; lane-operations per clock per CU at the measured 2,304 MHz; 16 chains; ratios
+wave64/wave32 with 95% intervals in the report):
+
+| op | wave64 | wave32 | reading |
+|---|---|---|---|
+| `v_add_f32` | 118.7 | 107.0 | above 64: wave64 issues both halves at once; wave32 reaches it through VOPD |
+| `v_fma_f32` | 61.5 | 31.3 | **wave32 at half rate** (ratio 0.5095 [0.5090, 0.5099]) |
+| `v_sub_nc_u32` | 61.1 | 61.3 | full rate, no dual issue |
+| `v_pk_add_f16` | 61.0 | 61.1 | full rate (two f16 per lane-op not counted) |
+| `v_mul_lo_u32` | 15.7 | 15.7 | quarter rate |
+| `v_rcp_f32` | 15.8 | 15.8 | quarter rate (transcendental) |
+| `v_add_f64` | 2.0 | 2.0 | 1/32 of the FP32 non-dual rate |
+| `s_sub_u32` | 1.70 / clk / CU | 1.72 / clk / CU | SALU instructions, not lanes |
+| `ds_load_b32` | 28.9 | 28.9 | ~29 dwords/clk/CU |
+| `global_load` (L2) | 7.9 | 7.9 | ~8 dwords/clk/CU |
+
+The wave32 FMA listing is VOP3 `v_fma_f32 vN, vN, s1, s0` (two SGPR operands, no VOPD); the
+counted twin agrees (below: 2 cycles per FMA in both wave sizes, against 1 for `v_add_f32`).
+Hypothesis, not yet measured: a two-scalar-operand VOP3 costs an extra issue cycle that wave64's
+two-pass issue hides. A discriminator (VGPR / one SGPR / two SGPR operands, same chain shape) is
+a new unit, not a rerun.
+
+**Counted cycles** (`*.lat_twin`, one workgroup; slope between 8 and 16 chains, cycles per
+instruction per wave): `v_add_f32` 1.00 (both sizes), `v_fma_f32` 2.02 / 1.99, `v_sub_nc_u32`
+1.97 / 0.99 (wave64 / wave32), `v_pk_add_f16` 1.98 / 1.00, `v_mul_lo_u32` 7.93 / 4.00. Counted
+cycles per pass agree with the plain units' time × clock within 1% (ffma 16 chains wave64: 556.9
+counted, 552 from time; imul 2,086.8 / 2,089; isub 562.5 / 560).
+
+**Twin qualification: 43/60 cells pass.** 12 fail only the per-wave clock criterion: single
+dispatches ran at 2,320.6–2,327.3 MHz, 2.0–2.3% above the 2,275 MHz reference (`max`, measured
+2026-11-04 under a full-GPU load), while the other waves of the same cells sit at a median of
+2,304 MHz; their counted cycles equal the passing sibling cell's (fadd 1 chain: 121.49 wave64
+failed, 121.48 wave32 passed). This is the firmware clock under `max` at one-workgroup load, not
+a stamp error; the frozen 2% band is kept and these cells stay unqualified. 3 cells fail the
+paired ratio — `s_sub_u32` at 2 chains wave64 (0.968) and 8 chains (1.134 / 1.170): the twin's
+scalar reads perturb a pure-SALU loop, so SALU twins are not qualified at those depths — and 2 fail
+both (`v_mul_lo_u32` 1 chain, ratio 1.02 inconclusive, spans 0.83–0.96 of a short dispatch).
+
+**MB-063 latency hiding** (one dependent chain per wave, occupancy set by LDS_BYTES): the `fadd`
+chain is hidden from 8 KiB per workgroup down (82–84 µs, flat), `rcp` from 8 KiB (wave64 2–8%
+slower than wave32 in every cell), LDS loads from 4 KiB (95–97 µs), L2 (`glc`) loads from
+8 KiB for wave64 (388–403 µs) while wave32 needs ~1.95× the time at the same LDS footprint
+(757–801 µs; 32 KiB: equal at 960–970 µs). These are full-occupancy timings: clock-held, no
+twin (method limit, `twin_pilot02`).

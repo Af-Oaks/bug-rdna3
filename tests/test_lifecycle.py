@@ -98,6 +98,35 @@ def test_archive_is_verified_then_bulk_removed_and_records_kept(store, tmp_path)
         lifecycle.archive_run(next(i for i in infos if i.run_id == "r1"), tmp_path / "arch")
 
 
+def test_second_apply_reuses_a_verified_archive_and_keeps_unarchived_bulk(store, tmp_path):
+    make_run(store, "A", "r1", finished=False, session="s1")
+    make_run(store, "A", "r2", session="s2")
+    infos, _summaries, plan = plan_for(store)
+    lifecycle.apply(plan.reset_index(), infos, tmp_path / "arch", dry_run=False)
+    arch = tmp_path / "arch" / "A" / "r1.tar.zst"
+    before = arch.read_bytes()
+    (store / "results/A/r1/observations.csv").write_text("written after the archive\n")
+    infos, _summaries, plan = plan_for(store)
+    done = lifecycle.apply(plan.reset_index(), infos, tmp_path / "arch", dry_run=False).set_index("run")
+    assert arch.read_bytes() == before                                  # never overwritten
+    assert done.loc["A/r1", "archive_path"] == str(arch)
+    assert (store / "results/A/r1/observations.csv").exists()          # newer than the archive: kept
+
+
+def test_second_apply_with_a_changed_archive_does_not_remove_bulk(store, tmp_path):
+    make_run(store, "A", "r1", finished=False, session="s1")
+    make_run(store, "A", "r2", session="s2")
+    infos, _summaries, plan = plan_for(store)
+    lifecycle.apply(plan.reset_index(), infos, tmp_path / "arch", dry_run=False)
+    arch = tmp_path / "arch" / "A" / "r1.tar.zst"
+    (store / "results/A/r1/observations.csv").write_text("new\n")
+    arch.write_bytes(arch.read_bytes() + b"\0")                         # sha256 no longer matches
+    infos, _summaries, plan = plan_for(store)
+    with pytest.raises(FileExistsError):
+        lifecycle.apply(plan.reset_index(), infos, tmp_path / "arch", dry_run=False)
+    assert (store / "results/A/r1/observations.csv").exists()
+
+
 def test_master_index_lists_every_run_and_title(store, tmp_path):
     make_run(store, "A", "r1", games=("g", "h"))
     infos, summaries, plan = plan_for(store)

@@ -1,5 +1,38 @@
 # `mechanisms/` — controlled microbenchmark ladders
 
+## Clocked twins (2026-11-05, plan MICROBENCH_CORPUS_GFXR_PLAN step 1.2)
+
+- **Kernels.** 48 kernels carry a `TWIN_*` block (every timed kernel except
+  `kernel_fma_multiplicand.comp`, which keeps its own CLOCK 0..7 scheme and the `MB-039t-s0/s1`
+  ladders). `CLOCK=0` compiles to byte-identical SPIR-V (checked for all 419 ladder variants
+  against the previous sources). `CLOCK=1`: realtime and cycle reads before the measured loop,
+  end reads after an unfoldable test of the value about to be stored (`TWIN_END`/`TWIN_CHECK4`),
+  stamps after the output store. `CLOCK=2` (empty twin): realtime before the loop, the two cycle
+  reads back to back after the test (a back-to-back realtime pair does not advance the 100 MHz
+  counter, which the runner rejects). Twins need SPIR-V >= 1.3 (`subgroupElect`): every arm of a
+  twin unit compiles with `explore.twin_env` (vulkan1.1 unless the ladder asks for more).
+- **Runner.** `--clock` works in time mode (stamps poisoned before / saved and checked after each
+  repetition, outside the timestamps), and together with `--probe-bytes` (bindings 0/1, 2 = probe
+  or heap array, 3 = stamps; without `--clock` the layout is unchanged).
+- **Battery.** Every twin-capable `(ladder, case)` also has a unit `<ladder>.<case>_twin`
+  (`quiet.units`): slots `profile@N`, `profile@N#clk1`, `profile@N#clk2` per profile (N from a
+  plain compile), full subgroups, `bracket_audit_generic` at plan time (refuses the unit on
+  failure), and iterations cut so the longest dispatch is <= 2^18 cycles at 2.6 GHz (the 20-bit
+  counter's wrap guard is 2^19 per wave).
+- **Report.** `clock_twin.twin_report(label)`: per value and profile, paired #clk1/plain ratio,
+  per-wave effective clock (2% of the reference), empty-twin overhead, counted cycles per pass
+  (passes = iterations / `clock_twin.loop_stride(lad, value)`, read from the kernel's measured loop:
+  the ladder `step` is the iteration multiple, not always the stride).
+  `phase1_tput01` (MB-062 twins): 43/60 cells qualify; 12 fail only because single dispatches ran
+  2.0–2.3% above the 2,275 MHz reference at one-workgroup load (firmware; cycles unaffected), 3
+  pure-SALU cells (`s_sub_u32`) fail the paired ratio (the twin perturbs a SALU loop), 2 short
+  `v_mul_lo_u32` cells fail both — INCREMENTS.
+- **Timing blocks lifted** (`battery.json` overrides, 2026-11-05): MB-044/044b/044c/045/046 after the
+  final-ISA LDS audit, MB-047a/047b after the control-flow audit; base MB-047 stays blocked.
+  MB-039's qualification (`mb039twin01`): qualified at the latency geometry, not at full
+  occupancy (firmware clock drop, epilogue cost) — INCREMENTS.
+
+
 `clock_stamps.py` is a CPU-tested parser for the planned clocked twin's raw
 per-wave rows. It checks missing stamps, subgroup, realtime ordering and the
 20-bit wrap guard using caller-supplied calibration and empty-region samples.

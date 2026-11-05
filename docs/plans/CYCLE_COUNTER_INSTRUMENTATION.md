@@ -1,5 +1,7 @@
 # Cycle counter as a control in every microbenchmark
 
+Status 2026-11-05: **MB-039 twin timed and qualified at the latency geometry** (`mb039twin01`, INCREMENTS "MB-039 clocked twin — timed qualification"); full occupancy not qualified (firmware clock drop, epilogue perturbation). The generic `TWIN_*` blocks are in the throughput, hiding and latency kernels (plan [MICROBENCH_CORPUS_GFXR_PLAN](MICROBENCH_CORPUS_GFXR_PLAN.md) step 1.2). The 2026-11-02 status below is history:
+
 Status 2026-11-02: **instructions only; no benchmark code is instrumented yet.** A search
 of `src/microbench/` and `shaderlab/` finds no `clock2x32ARB`/`clockRealtime2x32EXT`. No
 runner enables `VkPhysicalDeviceShaderClockFeaturesKHR`. Timing today is

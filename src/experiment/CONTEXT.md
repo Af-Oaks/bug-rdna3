@@ -91,6 +91,9 @@ title set) stays local; other runs are archived to `[paths] archive_dir` as veri
 bulk without archiving (user-authorised). Records stay; each touched run gets
 `LIFECYCLE.json`; `data/results/_master/master.csv` indexes every run × title × arm with
 per-metric means and SVG charts. First apply: 7 runs archived, 21.6 GB freed.
+A later apply reuses a run's earlier archive when its `LIFECYCLE.json` names one whose
+sha256 still matches (`prior_archive`), and then removes only bulk the archive lists and
+that is not newer than it (2026-11-05: the second apply had stopped on the overwrite refusal).
 Experiments may name a `pilot` title for their gates (UD1: solcesto).
 The runner stops before a title when free disk is under `min_free_disk_gb` (resumable).
 

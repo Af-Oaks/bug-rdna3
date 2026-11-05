@@ -209,7 +209,16 @@ def test_battery_runs_every_eligible_unit_with_full_ladders():
     assert "units" not in bat
     units = quiet.units(spec, bat)
     ids = [u["id"] for u in units]
-    assert len(ids) == len(set(ids)) == 98 + 96 + 25 + 5   # + MB-061 (88 + 8 re-runs), MB-062 (10 x 2 cases), MB-063 (5), MB-064 (5)
+    plain = [i for i in ids if not i.endswith(quiet.TWIN_SUFFIX)]
+    twins = [i for i in ids if i.endswith(quiet.TWIN_SUFFIX)]
+    # 98 + MB-061 (88 + 8 re-runs), MB-062 (10 x 2 cases), MB-063 (5), MB-064 (5); MB-039t-s0/s1 (2 x 2
+    # cases, 2026-11-05); MB-044/044b/044c/045/046/047a/047b after their audits (10, 2026-11-05)
+    assert len(ids) == len(set(ids))
+    assert len(plain) == 98 + 96 + 25 + 5 + 4 + 10
+    # clocked twins: one per twin-capable low-occupancy (ladder, case), count <= TWIN_MAX_COUNT
+    assert len(twins) == 164
+    assert {"MB-044.low_twin", "MB-047a.low_twin", "MB-047b.low_twin", "MB-060-fadd.lat_twin"} <= set(twins)
+    assert not any(i.startswith("MB-047.") for i in ids)                 # base MB-047 stays blocked
     assert {"MB-061-dadd.lat", "MB-061-bperm64.lat_mem", "MB-061-chase_ic.lat_ic", "MB-061-vatom.lat_mem"} <= set(ids)
     assert {"MB-039.low", "MB-013a.full", "MB-020.full", "MB-033-medium.low"} <= set(ids)
     # corpus-derived ladders (2026-11-02): scalar-load density, its control, live accumulators
