@@ -6000,3 +6000,36 @@ slower than wave32 in every cell), LDS loads from 4 KiB (95–97 µs), L2 (`glc`
 8 KiB for wave64 (388–403 µs) while wave32 needs ~1.95× the time at the same LDS footprint
 (757–801 µs; 32 KiB: equal at 960–970 µs). These are full-occupancy timings: clock-held, no
 twin (method limit, `twin_pilot02`).
+
+## MB-062 twins after the warmup fix; latency in counted cycles (partial) (`phase1_lat02`, `p1lat_*`, `max`, 2026-11-06)
+
+Battery B ran as `phase1_lat02` (123 units; stopped by the user after 63 units completed 10/10
+valid runs) and then one battery per unit (`scripts/run_quiet_units.py`, labels `p1lat_<unit>`,
+with the L2/Infinity Cache flush before each step: `quiet.flush_caches`). Twin units use
+`twin_warmup` 2.
+
+**MB-062 twins (10 units, one battery each, all 10/10 valid): 83/100 cells qualify** (battery A:
+43/60). Clock band: **3 cells** still fail — fadd 1 chain wave32 (118/120 waves), imul 4 chains
+wave64 (59/60), vmem 1 chain wave32 (119/120); the four waves read 2,321.9–2,324.4 MHz (+2.06% to
++2.17% over the 2,275 MHz reference), all in the last timed repetition, so they are no longer a
+warm-up transient: under `max` the firmware occasionally runs a whole short dispatch just above the
+band (in-window median 2,298–2,300 MHz). Paired ratio: `s_sub_u32` 4 cells (0.965–0.976 at 1–2
+chains wave64, 1.136/1.173 at 8 chains) and every `vmem` cell (1.038–1.106: the twin's reads
+around a memory-probe chain slow it), `v_add_f64` 1 chain wave32 inconclusive (1.014). These twins
+are not qualified; their counted cycles are reported, not used as qualified rows.
+
+**phase1_lat02 twins (63 units): 372/420 measured cells qualify**; 35 fail only the clock band
+(waves at 2,321–2,331 MHz; 24/16/11 over-band waves in timed repetitions 0/1/2 of 12,906 each),
+13 the paired ratio (all `s_buffer_load` chains, MB-060-smem: 1.06–1.23 — scalar-path chains are
+perturbed by the twin's scalar reads, as `s_sub_u32`).
+
+**Latency in counted cycles (step 1.6, 128 rows from the 63 completed units;
+`scripts/analyze_counted_latency.py`, `quiet/audits/latency_table_counted_partial.json`):** every
+row agrees with the published time × clock table within 0.31 cycles (e.g. `v_sub_f32` 5.00 / 4.98,
+`v_rcp_f32` 22.00 / 22.02 wave32 and 27.00 / 27.00 wave64, `v_mul_hi_u32` 13.00 / 13.01 and
+16.00 / 16.03, `v_log_f32` 26.74 / 26.98). The same units' own time × clock slope is 8–9% higher
+(5.46 for `v_sub_f32`): a fixed **≈220 cycles per dispatch per loop instruction** (median 220,
+constant across units of 31–1,031 passes per dispatch and both wave sizes; `v_add3_u32` 450 as one
+emitted instruction holds two gated adds) that lies outside the counted bracket and that the
+published 16,384-pass dispatches dilute to ≤0.01 cycles. Candidate (not tested): cold instruction
+fetch of the loop body at each dispatch. The counted column therefore confirms the published table.
