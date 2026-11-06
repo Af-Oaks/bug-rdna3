@@ -27,6 +27,10 @@
   2.0–2.3% above the 2,275 MHz reference at one-workgroup load (firmware; cycles unaffected), 3
   pure-SALU cells (`s_sub_u32`) fail the paired ratio (the twin perturbs a SALU loop), 2 short
   `v_mul_lo_u32` cells fail both — INCREMENTS.
+- **One battery per unit** (`scripts/run_quiet_units.py`, user decision 2026-11-06): each unit runs as its own
+  `run_quiet_battery.sh --units <unit> --label <prefix>_<unit>` and reports before the next starts, so a stop
+  loses at most one unit; units complete in `--done-labels` are skipped, a partial unit gets a fresh `_aN`
+  label (never topped up). `phase1_lat02` was stopped after 63/123 complete units; the other 60 run this way.
 - **Run retention** (`retention.py`, user decision 2026-11-05): keeps the newest battery that
   measured each unit plus every run directory an audit, document or tool names; the first apply
   deleted 15,509 superseded or unreferenced directories (11.9 GB; manifest in
