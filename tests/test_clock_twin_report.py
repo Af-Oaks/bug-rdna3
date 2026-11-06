@@ -63,3 +63,10 @@ def test_loop_stride_reads_the_measured_loop_increment():
     assert clock_twin.loop_stride(lads["MB-044"], 1) == 4                # i += 4u
     assert clock_twin.loop_stride(lads["MB-049"], 64) == 64              # i += uint(LIVE), the variable
     assert clock_twin.loop_stride(lads["MB-064-vgpr2in"], 64) == 1       # ladder step 64 is not the stride
+
+
+def test_counted_fit_helpers_recover_slope_and_interval():
+    slope, icpt, resid = clock_twin._fit([16, 32, 64], [42 + 5 * 16, 42 + 5 * 32, 42 + 5 * 64])
+    assert abs(slope - 5) < 1e-12 and abs(icpt - 42) < 1e-9 and resid < 1e-9
+    med, lo, hi = clock_twin._boot([4.98, 4.99, 5.0, 5.0, 5.01])
+    assert lo <= med <= hi and med == 5.0

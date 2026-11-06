@@ -21,6 +21,7 @@ serial/independent, loop identical to `CLOCK=0`, 32/32 extra-FMA faults caught;
 | 1.3 | MB-062/063: the 23 queued throughput and latency-hiding units, with twins | full throughput and hiding tables with intervals |
 | 1.4 | Ladders without timing: MB-044/045/046 (final-ISA dataflow audit), MB-047 (control-flow-aware audit of LLVM branch layouts) | audits pass and units timed, or the blocker recorded |
 | 1.5 | Unresolved cells (MB-030.low R8, MB-027.low S64/S8, MB-030.full R0) | each re-measured only as a new, separately justified unit (MB-052-style discriminator), never as a rescue rerun; report stays a range otherwise |
+| 1.5 status | 2026-11-06: MB-030.full R0 withdrawn (telemetry artifact; `qf01_diag_clock01/02` separate units hold the clock and pass the gates); MB-030.low R8 and MB-027.low S64 explained by power-of-two lane spacing (MB-052, `qf01_b18`), kept as ranges; MB-027.low S8 (block-order shift at the highest power) gets its discriminator from the clocked twin `MB-027.low_twin` (counted cycles separate clock/power from work), run in battery C. New: MB-065 FMA operand-source discriminator (wave32 `v_fma_f32` half rate), drafted, added after battery B | done when the twin and MB-065 are measured |
 | 1.6 | Latency table re-read in counted cycles for the rows whose ladders got twins | table updated with a "counted" column; differences to time × clock explained |
 
 ## Phase 2 — corpus patterns and their microbenchmarks

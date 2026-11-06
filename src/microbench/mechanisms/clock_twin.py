@@ -509,3 +509,76 @@ def _twin_unit_report(label: str, base: Path, unit: dict, lad: dict, std: dict, 
             cells.append({"value": v, "slot": plain, **cell})
     return {"unit": unit["id"], "ladder": unit["ladder"], "case": unit["case"], "iterations": unit["iterations"],
             "cells": cells, "passed": bool(cells) and all(c["passed"] for c in cells)}
+
+
+# --- Counted latency (plan step 1.6, 2026-11-06) ------------------------------------------------
+
+def _fit(xs: list[float], ys: list[float]) -> tuple[float, float, float]:
+    mx, my = statistics.fmean(xs), statistics.fmean(ys)
+    sxx = sum((x - mx) ** 2 for x in xs)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+    resid = max(abs(y - (my + slope * (x - mx))) for x, y in zip(xs, ys))
+    return slope, my - slope * mx, resid
+
+
+def _boot(values: list[float], n: int = 2000, seed: int = 42) -> list[float]:
+    import random
+    rng = random.Random(seed)
+    meds = sorted(statistics.median(rng.choices(values, k=len(values))) for _ in range(n))
+    return [statistics.median(values), meds[int(0.025 * n)], meds[int(0.975 * n) - 1]]
+
+
+def counted_fit(label: str, unit_id: str) -> dict:
+    """Per plain slot of twin unit `unit_id` in battery `label`: the dependent-chain slope in
+    counted cycles (per run, median over every wave of each value's #clk1 stamps, minus the
+    unit's median empty-twin overhead, divided by passes; fitted against the frozen work-loop
+    gate's chain count per value) and the same unit's plain-arm slope in time x held clock
+    (GPU ns per pass x the run's median `busy_mhz`/`steady_mhz`, as scripts/analyze_latency_table.py).
+    Median and 2,000-resample whole-run bootstrap interval of each; the ratio counted/time."""
+    base = quiet.root(label)
+    plan = json.loads((base / "plan.json").read_text(encoding="utf-8"))
+    unit = next(u for u in plan["units"] if u["id"] == unit_id)
+    lad = explore.definition()["ladders"][unit["ladder"]]
+    counts = {int(k): float(v) for k, v in lad["work_loop_gate"]["operations"]["chain"]["count_by_value"].items()}
+    blocks = len(plan["battery"]["rotation"])
+    good, _bad = quiet.collect(label, unit, blocks)
+    iters = int(unit["iterations"])
+    rows_by: dict[tuple[str, int, str], list[dict]] = {}
+    for run_id in good:
+        for step in sorted((base / unit["id"] / run_id).glob("step*.json")):
+            for row in json.loads(step.read_text(encoding="utf-8"))["rows"]:
+                rows_by.setdefault((run_id, row["value"], row["slot"]), []).append(row)
+    out = {}
+    for plain in [x for x in unit["slots"] if not explore.slot_clock(x)]:
+        clk1, clk2 = plain + "#clk1", plain + "#clk2"
+        empty = {v: statistics.median([c for (r, vv, s), rows in rows_by.items() if vv == v and s == clk2
+                                       for row in rows for c in _row_cycles(_stamps(row, unit["warmup"]))] or [0])
+                 for v in unit["values"]}
+        counted, timed, resid = [], [], []
+        for run_id in good:
+            xs, yc, yt, clocks = [], [], [], []
+            for v in unit["values"]:
+                passes = iters // loop_stride(lad, v)
+                waves = [c - empty[v] for row in rows_by.get((run_id, v, clk1), [])
+                         for c in _row_cycles(_stamps(row, unit["warmup"]))]
+                plain_rows = rows_by.get((run_id, v, plain), [])
+                if not waves or not plain_rows:
+                    break
+                xs.append(counts[v])
+                yc.append(statistics.median(waves) / passes)
+                yt.append(statistics.median(r["gpu_ns_per_dispatch"] for r in plain_rows) / passes)
+                clocks += [r.get("busy_mhz") or r.get("steady_mhz") for r in plain_rows]
+            else:
+                sc, _ic, rc = _fit(xs, yc)
+                st, _it, _rt = _fit(xs, yt)
+                mhz = statistics.median(c for c in clocks if c)
+                counted.append(sc)
+                timed.append(st * mhz / 1000.0)
+                resid.append(100 * rc / statistics.fmean(yc))
+        if not counted:
+            continue
+        c, t = _boot(counted), _boot(timed)
+        out[plain] = {"counted_cycles_per_chain_instr": c, "time_x_clock_cycles_per_chain_instr": t,
+                      "counted_over_time": c[0] / t[0], "fit_max_resid_pct": max(resid), "runs": len(counted),
+                      "chain_per_step": lad.get("chain_per_step", 1)}
+    return {"unit": unit_id, "ladder": unit["ladder"], "label": label, "slots": out}
