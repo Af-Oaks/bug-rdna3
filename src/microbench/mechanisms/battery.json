@@ -10,6 +10,8 @@
   ],
   "rotation_note": "Two steps of one profile give the within-run A/A (step 1 reverses units and combinations). The user runs the same battery once per profile: `max` now, `both6` (OverDrive, sclk and mclk +6% together) another day (`run_quiet_battery.sh --profile both6`). Max vs both6 is an unpaired, cross-battery comparison.",
   "warmup": 1,
+  "twin_warmup": 2,
+  "twin_warmup_note": "Clocked-twin units only (2026-11-05, user: fix the twin until the 2% clock rule holds). phase1_tput01: 19 of 5,400 measured waves ran 2.0-2.3% above the 2,275 MHz reference, 14 of them in the first timed repetition of a runner invocation; the clock decays after the host gap. One more untimed repetition moves that period out of the timed window. Plain units keep `warmup`.",
   "repetitions": 3,
   "max_repetitions": 20,
   "target_rep_ns": 100000000,

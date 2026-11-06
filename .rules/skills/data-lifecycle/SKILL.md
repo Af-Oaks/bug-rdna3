@@ -24,3 +24,12 @@ each touched run gets `LIFECYCLE.json`; a session used by a kept run is never re
 an existing archive is never overwritten. The user authorised archiving and dropping
 near-duplicate bulk on 2026-10-10; any other deletion still needs the user.
 Keep at least 20 GB free on the data disk and one CPU thread free during runs.
+
+Mechanisms run directories (`data/microbench/mechanisms/runs`) have their own owner:
+`src/microbench/mechanisms/retention.py` (tests: `tests/test_retention.py`). `plan(mech_dir,
+[data/analysis, docs], [scripts, src])` changes nothing; `apply` writes a manifest under
+`data/microbench/mechanisms/retention/` and then deletes. It keeps the newest battery that
+measured each unit, battery-level directories of current labels, run directories that an audit,
+analysis, integrity report or document names, explorations of ladders no battery measured, and
+any name a tool builds in code; reports and summaries are never touched. User decision
+2026-11-05: older runs may be deleted, not archived.

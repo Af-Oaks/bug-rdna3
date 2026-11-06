@@ -27,6 +27,13 @@
   2.0–2.3% above the 2,275 MHz reference at one-workgroup load (firmware; cycles unaffected), 3
   pure-SALU cells (`s_sub_u32`) fail the paired ratio (the twin perturbs a SALU loop), 2 short
   `v_mul_lo_u32` cells fail both — INCREMENTS.
+- **Run retention** (`retention.py`, user decision 2026-11-05): keeps the newest battery that
+  measured each unit plus every run directory an audit, document or tool names; the first apply
+  deleted 15,509 superseded or unreferenced directories (11.9 GB; manifest in
+  `data/microbench/mechanisms/retention/`).
+- **Twin warmup** (`battery.json` `twin_warmup` 2, 2026-11-05): twin units run one more untimed
+  repetition; in `phase1_tput01` 14 of the 19 waves above the clock band were in the first timed
+  repetition after the host gap.
 - **Timing blocks lifted** (`battery.json` overrides, 2026-11-05): MB-044/044b/044c/045/046 after the
   final-ISA LDS audit, MB-047a/047b after the control-flow audit; base MB-047 stays blocked.
   MB-039's qualification (`mb039twin01`): qualified at the latency geometry, not at full

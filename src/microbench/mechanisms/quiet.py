@@ -405,12 +405,15 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
                 per[f"{v}|{s}"] = ns
                 batch[f"{v}|{s}"] = max(1, min(4096, round(float(bat["target_rep_ns"]) / ns)))
     one_rep_s = sum(batch[k] * per[k] for k in per) / 1e9
-    reps = max(int(bat["repetitions"]), math.ceil(float(bat["min_load_s"]) / one_rep_s) - int(bat["warmup"]))
+    # Twin units: battery `twin_warmup` untimed repetitions (phase1_tput01: 14 of 19 waves above the
+    # 2% clock band were in the first timed repetition, while the clock decays after the host gap).
+    warmup = int(bat.get("twin_warmup", bat["warmup"])) if unit.get("twin") else int(bat["warmup"])
+    reps = max(int(bat["repetitions"]), math.ceil(float(bat["min_load_s"]) / one_rep_s) - warmup)
     if reps > int(bat["max_repetitions"]):
         raise run.MechanismsError(f"needs {reps} repetitions for {bat['min_load_s']} s of load")
     planned = {**unit, "status": "ok", "values": values, "slots": slots, "reference": reference_slot,
                **({"bracket": bracket} if unit.get("twin") else {}),
-               "warmup": int(bat["warmup"]), "repetitions": reps, "batch": batch, "per_dispatch_ns": per,
+               "warmup": warmup, "repetitions": reps, "batch": batch, "per_dispatch_ns": per,
                "code_sha256": {f"{s['value']}|{s['profile']}": s["code_sha256"] for s in static},
                "subgroup_size": {f"{s['value']}|{s['profile']}": s["subgroup_size"] for s in static},
                "est_load_s": one_rep_s * reps, "preroll": preroll_counts(per, bat)}
