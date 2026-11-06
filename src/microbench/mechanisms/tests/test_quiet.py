@@ -233,3 +233,16 @@ def test_battery_runs_every_eligible_unit_with_full_ladders():
         quiet.units(spec, broken)
     with pytest.raises(run.MechanismsError, match="blocked"):
         quiet.units(spec, {**bat, "units": [{"unit": "MB-034.full"}]})
+
+
+def test_flush_caches_streams_twice_the_buffer_and_can_be_disabled(monkeypatch):
+    calls = []
+    monkeypatch.setattr(run, "variant_spv", lambda s, k, d, e: (k, d))
+    monkeypatch.setattr(run, "dispatch", lambda *a, **kw: calls.append((a, kw)) or {})
+    assert quiet.flush_caches(None, {"flush_bytes": 0}, "t") is None and not calls
+    with pytest.raises(run.MechanismsError, match="power of two"):
+        quiet.flush_caches(None, {"flush_bytes": 3 << 20}, "t")
+    r = quiet.flush_caches(None, {"flush_bytes": 1 << 28}, "t")
+    (args, kw), = calls
+    assert args[3] == ("kernel_flush.comp", {"FLUSH_LOG2": 24}) and args[4] == 65536 and args[5] == 512
+    assert kw == {"mode": "validate", "probe_bytes": 1 << 28} and r["bytes_read"] == 2 << 28

@@ -1,0 +1,29 @@
+// Cache flush between quiet steps (user decision 2026-11-06): not a microbenchmark.
+//
+// Why: a unit's first repetitions must not inherit L2 / Infinity Cache (MALL, 64 MB on the
+// RX 7800 XT) contents left by the previous unit or run. Each invocation reads `iterations`
+// 16-byte elements of the zero-filled, device-local probe buffer (binding 2, 1 << FLUSH_LOG2
+// elements), consecutive invocations reading consecutive elements, so a dispatch streams
+// count x iterations x 16 bytes through L2 and MALL and evicts what was there. The loads are
+// folded into the output as zeros (the compiler cannot know the buffer is zero), so the result
+// equals the runner's exact float oracle: x + n*z, y + n*w.
+#version 450
+#ifndef FLUSH_LOG2
+#error "FLUSH_LOG2 (log2 of probe elements) is required"
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(std430, set = 0, binding = 2) readonly buffer Probe { uvec4 data[]; } probe;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 v = src.data[gid];
+    const uint mask = (1u << FLUSH_LOG2) - 1u;
+    uint z = 0u;
+    for (uint i = 0u; i < pc.iterations; i++)
+        z |= probe.data[(gid + i * pc.count) & mask].x;
+    dst.data[gid] = vec4(v.xy + v.zw * float(pc.iterations) + vec2(float(z)), v.zw);
+}

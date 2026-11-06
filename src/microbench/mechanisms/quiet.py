@@ -321,6 +321,28 @@ def _spvs(session: Session, lad: dict, values: list[int], clocks: list[int] = (0
             for v in values for c in clocks}
 
 
+FLUSH_COUNT = 65536                     # oracle COUNT_MAX: 1,024 workgroups of 64
+
+
+def flush_caches(session: Session, bat: dict, tag: str) -> dict | None:
+    """Untimed cache flush before a quiet step's measurements (battery `flush_bytes`, user
+    decision 2026-11-06): one validated dispatch of kernel_flush.comp that streams 2 x
+    `flush_bytes` through L2 and the Infinity Cache from a zero-filled device-local buffer, so a
+    unit does not start on what the previous unit or run left there. None when disabled."""
+    nbytes = int(bat.get("flush_bytes", 0))
+    if nbytes <= 0:
+        return None
+    if nbytes & (nbytes - 1) or nbytes < FLUSH_COUNT * 16:
+        raise run.MechanismsError("flush_bytes must be a power of two >= 1 MiB")
+    elems = nbytes // 16
+    spv = run.variant_spv(session, "kernel_flush.comp", {"FLUSH_LOG2": elems.bit_length() - 1}, None)
+    iterations = 2 * elems // FLUSH_COUNT
+    t = time.monotonic()
+    run.dispatch(session, "stock", f"{tag}_flush", spv, FLUSH_COUNT, iterations, mode="validate",
+                 probe_bytes=nbytes)
+    return {"bytes_read": FLUSH_COUNT * iterations * 16, "elapsed_s": round(time.monotonic() - t, 3)}
+
+
 def preroll_counts(per_dispatch_ns: dict, bat: dict) -> dict:
     """Untimed dispatches before each timed batch (battery `preroll_ns`, 2026-11-03): enough to
     cover that much GPU time after the host gap's deep sleep, at least one; 0 when unset."""
@@ -549,6 +571,7 @@ def _step(session: Session, label: str, unit_id: str) -> dict:
         prepared.append((unit, lad, case, _spvs(session, lad, unit["values"], _clocks(unit))))
     order = prepared[::-1] if block % 2 == 1 else prepared
     run_dir = Path(env["TCC_QUIET_RUN_DIR"]) if env["TCC_QUIET_RUN_DIR"] else targets[ids[0]].parent
+    flushed = flush_caches(session, data["battery"], f"q{label}_{env['TCC_QUIET_RUN']}_s{block}")
     t0 = time.monotonic()
     measured: dict[str, tuple[list[dict], float]] = {}
     with run.exploratory_timing(), gputelemetry.Sampler(run_dir / f"step{block:02d}.gpu_metrics.csv",
@@ -568,7 +591,7 @@ def _step(session: Session, label: str, unit_id: str) -> dict:
     for uid in ids:
         rows, elapsed = measured[uid]
         result = {"kind": "mechanisms_quiet_step", "label": label, "unit": uid, "block": block, "quiet": env,
-                  "pack": ids, "elapsed_s": round(elapsed, 3), "plan_sha256": plan_sha,
+                  "pack": ids, "elapsed_s": round(elapsed, 3), "plan_sha256": plan_sha, "cache_flush": flushed,
                   "rows": _attach_telemetry(rows, samples)}
         util.write_json(targets[uid], result)
         session.record_artifact(targets[uid], kind="mechanisms_quiet_step", producer="microbench.mechanisms.quiet")

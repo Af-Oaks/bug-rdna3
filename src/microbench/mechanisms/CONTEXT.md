@@ -27,6 +27,11 @@
   2.0–2.3% above the 2,275 MHz reference at one-workgroup load (firmware; cycles unaffected), 3
   pure-SALU cells (`s_sub_u32`) fail the paired ratio (the twin perturbs a SALU loop), 2 short
   `v_mul_lo_u32` cells fail both — INCREMENTS.
+- **Cache flush per step** (`quiet.flush_caches`, `kernel_flush.comp`, battery `flush_bytes` 256 MiB; user
+  decision 2026-11-06): before each quiet step, outside its timed windows and budget clock, one validated
+  dispatch reads 512 MiB of a zero-filled VRAM buffer (8x the 64 MB Infinity Cache, 128x the 4 MB L2), so
+  no unit starts on what the previous unit or run left in the caches (~0.3 s; result in each step JSON as
+  `cache_flush`). Host page cache is not touched (needs root; GPU timestamps do not depend on it).
 - **One battery per unit** (`scripts/run_quiet_units.py`, user decision 2026-11-06): each unit runs as its own
   `run_quiet_battery.sh --units <unit> --label <prefix>_<unit>` and reports before the next starts, so a stop
   loses at most one unit; units complete in `--done-labels` are skipped, a partial unit gets a fresh `_aN`
