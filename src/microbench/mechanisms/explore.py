@@ -247,11 +247,14 @@ def _heap(lad: dict, value: int) -> int:
     return int(_defines(lad, value).get("HEAP", 0))
 
 
-def clock_stamps(lad: dict, value: int) -> bool:
-    """A clocked twin (kernel define CLOCK != 0) binds the stamp buffer; CLOCK=0 arms do not."""
+def clock_stamps(lad: dict, value: int) -> bool | int:
+    """CLOCK=8 MB-039 uses the extended 64-byte layout; other twins use 32 bytes."""
     if "variable" not in lad:
         return False
-    return int(_defines(lad, value).get("CLOCK", 0)) != 0
+    clock = int(_defines(lad, value).get("CLOCK", 0))
+    if clock == 8 and lad.get("kernel") == "kernel_fma_multiplicand.comp":
+        return 2
+    return clock != 0
 
 
 _CLK_SLOT = re.compile(r"#clk([12])$")
@@ -304,12 +307,15 @@ def _validate(session: Session, label: str, lad: dict, value: int, profile: str,
     base, rss = split_slot(profile)
     # Negative controls and the small validation use the case geometry with few iterations.
     step = int(lad["step"])
+    clock = clock_stamps(lad, value) or slot_clock(profile) != 0
     iterations = max(step, (int(case["iterations"]) // 64) // step * step)
+    if clock:
+        iterations = max(iterations, min(int(case["iterations"]), 256 // step * step))
     run.dispatch(session, base, f"{label}_val_v{value}_{profile.replace('@', '-w')}_{control}", spv,
                  int(case["count"]), iterations, mode="validate", control=control, warmup=1, repetitions=1,
                  memory=memory, probe_bytes=probe, required_subgroup=rss, heap=_heap(lad, value),
                  probe_pattern=lad.get("probe_pattern", "zero"), output_oracle=_output_oracle(lad, value),
-                 clock=clock_stamps(lad, value) or slot_clock(profile) != 0,
+                 clock=clock,
                  full_subgroups=bool(lad.get("full_subgroups", False)))
 
 

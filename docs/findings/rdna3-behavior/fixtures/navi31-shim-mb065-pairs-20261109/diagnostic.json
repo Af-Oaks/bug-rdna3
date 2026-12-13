@@ -1,0 +1,208 @@
+{
+  "scope": "compile only; no GPU dispatch; target Navi32 remains unverified",
+  "manifest_sha256": "8dd685677493d19f4a5835f40a37252bf12476ed1bd72824707fcc6179884cdf",
+  "audit_sources": {
+    "loop_compare.py": "d8282a0e6e3f75ba1bd01007c32adf9c30ddea4e80a47d2fb3e07e0608dbd5cc",
+    "isa.py": "aa9bb5981d4f243a959fff5e3bd69f8670d5a6797dcb859db45b206e7a3a3054",
+    "clock_path.py": "c279055d32e315626541080edad3e94c752394996daf3dda096f0b8856d3da45",
+    "clock_packing.py": "b7c1103648339f682c4ccd4c8140a4df32cb591fc989dc00c70a3dfd4413976b",
+    "cfg.py": "39f279572df46628eac0e2e0b32e63742197c29bdd0f9867b98a5210ea62d39f"
+  },
+  "rows": [
+    {
+      "pattern": 0,
+      "loop_comparison": {
+        "structural_match": true,
+        "instruction_count": 133,
+        "edges": [
+          [
+            1
+          ],
+          [
+            0,
+            "exit"
+          ]
+        ],
+        "scalar_renames": {
+          "s5": "s10",
+          "s0": "s7",
+          "s6": "s11"
+        },
+        "vector_renames": {},
+        "same_physical_vgprs": true,
+        "livein_values_proven": false,
+        "scope": "reported loop structure only; incoming values and runtime equivalence need separate proof"
+      },
+      "fault_isa": {
+        "passed": true,
+        "extra_instruction": "v_fma_f32 v12, v12, s10, s10",
+        "base_audit": {
+          "passed": true,
+          "pattern": 0,
+          "scalar_operands": 2,
+          "chains": 8,
+          "fma_count": 128,
+          "fmas_per_chain": 16,
+          "work_block": "BB5",
+          "operand_registers": [
+            "s10",
+            "s7"
+          ],
+          "chain_registers": [
+            "v12",
+            "v13",
+            "v14",
+            "v15",
+            "v16",
+            "v17",
+            "v18",
+            "v19"
+          ],
+          "scope": "reported static ISA only; no GPU correctness or timing qualification"
+        },
+        "scope": "reported static ISA only; fault must still be rejected by both output oracles"
+      },
+      "clock_path": {
+        "matched": true,
+        "packing_block": "BB8",
+        "clock_reads": 8,
+        "store_indices": [
+          25,
+          26,
+          27,
+          28
+        ],
+        "store_address": "off, s[20:23], s5",
+        "scope": "reported ISA only; runtime binding, uploaded code and GPU execution not proven"
+      }
+    },
+    {
+      "pattern": 1,
+      "loop_comparison": {
+        "structural_match": true,
+        "instruction_count": 133,
+        "edges": [
+          [
+            1
+          ],
+          [
+            0,
+            "exit"
+          ]
+        ],
+        "scalar_renames": {
+          "s1": "s10"
+        },
+        "vector_renames": {},
+        "same_physical_vgprs": true,
+        "livein_values_proven": false,
+        "scope": "reported loop structure only; incoming values and runtime equivalence need separate proof"
+      },
+      "fault_isa": {
+        "passed": true,
+        "extra_instruction": "v_fma_f32 v13, v13, v12, s10",
+        "base_audit": {
+          "passed": true,
+          "pattern": 1,
+          "scalar_operands": 1,
+          "chains": 8,
+          "fma_count": 128,
+          "fmas_per_chain": 16,
+          "work_block": "BB5",
+          "operand_registers": [
+            "v12",
+            "s0"
+          ],
+          "chain_registers": [
+            "v13",
+            "v14",
+            "v15",
+            "v16",
+            "v17",
+            "v18",
+            "v19",
+            "v20"
+          ],
+          "scope": "reported static ISA only; no GPU correctness or timing qualification"
+        },
+        "scope": "reported static ISA only; fault must still be rejected by both output oracles"
+      },
+      "clock_path": {
+        "matched": true,
+        "packing_block": "BB8",
+        "clock_reads": 8,
+        "store_indices": [
+          25,
+          26,
+          27,
+          28
+        ],
+        "store_address": "off, s[20:23], s5",
+        "scope": "reported ISA only; runtime binding, uploaded code and GPU execution not proven"
+      }
+    },
+    {
+      "pattern": 2,
+      "loop_comparison": {
+        "structural_match": true,
+        "instruction_count": 133,
+        "edges": [
+          [
+            1
+          ],
+          [
+            0,
+            "exit"
+          ]
+        ],
+        "scalar_renames": {},
+        "vector_renames": {},
+        "same_physical_vgprs": true,
+        "livein_values_proven": false,
+        "scope": "reported loop structure only; incoming values and runtime equivalence need separate proof"
+      },
+      "fault_isa": {
+        "passed": true,
+        "extra_instruction": "v_fma_f32 v14, v14, v13, s10",
+        "base_audit": {
+          "passed": true,
+          "pattern": 2,
+          "scalar_operands": 0,
+          "chains": 8,
+          "fma_count": 128,
+          "fmas_per_chain": 16,
+          "work_block": "BB5",
+          "operand_registers": [
+            "v13",
+            "v1"
+          ],
+          "chain_registers": [
+            "v14",
+            "v15",
+            "v16",
+            "v17",
+            "v18",
+            "v19",
+            "v20",
+            "v21"
+          ],
+          "scope": "reported static ISA only; no GPU correctness or timing qualification"
+        },
+        "scope": "reported static ISA only; fault must still be rejected by both output oracles"
+      },
+      "clock_path": {
+        "matched": true,
+        "packing_block": "BB8",
+        "clock_reads": 8,
+        "store_indices": [
+          25,
+          26,
+          27,
+          28
+        ],
+        "store_address": "off, s[20:23], s5",
+        "scope": "reported ISA only; runtime binding, uploaded code and GPU execution not proven"
+      }
+    }
+  ]
+}

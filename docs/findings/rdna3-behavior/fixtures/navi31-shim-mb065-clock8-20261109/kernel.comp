@@ -1,0 +1,129 @@
+// MB-065: equal-shape FMA chains with two, one, or zero scalar operands.
+// Runtime bounds make opaque == 0. The compiler cannot assume those bounds.
+#version 450
+#ifndef PATTERN
+#error "PATTERN must be 0 (SS), 1 (VS), or 2 (VV)"
+#endif
+#ifndef CHAINS
+#error "CHAINS must be 1, 2, 4, 8, or 16"
+#endif
+#ifndef FAULT
+#define FAULT 0
+#endif
+#ifndef CLOCK
+#define CLOCK 0
+#endif
+#if PATTERN < 0 || PATTERN > 2 || (CHAINS != 1 && CHAINS != 2 && CHAINS != 4 && CHAINS != 8 && CHAINS != 16)
+#error "invalid FMA operand case"
+#endif
+#if CLOCK != 0 && CLOCK != 8
+#error "CLOCK must be 0 or 8"
+#endif
+#if CLOCK == 8
+#extension GL_ARB_shader_clock : require
+#extension GL_EXT_shader_realtime_clock : require
+#extension GL_KHR_shader_subgroup_basic : require
+layout(std430, set = 0, binding = 3) writeonly buffer Stamps { uvec4 words[]; } stamps;
+#endif
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { vec4 data[]; } src;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { vec4 data[]; } dst;
+layout(push_constant) uniform Constants { uint count; uint iterations; } pc;
+
+#if PATTERN == 0
+#define MULT one_s
+#define ADD zero_s
+#elif PATTERN == 1
+#define MULT one_v
+#define ADD zero_s
+#else
+#define MULT one_v
+#define ADD zero_v
+#endif
+#define F(V) V = fma(V, MULT, ADD);
+#if CHAINS == 1
+#define ALL F(c0)
+#elif CHAINS == 2
+#define ALL F(c0) F(c1)
+#elif CHAINS == 4
+#define ALL F(c0) F(c1) F(c2) F(c3)
+#elif CHAINS == 8
+#define ALL F(c0) F(c1) F(c2) F(c3) F(c4) F(c5) F(c6) F(c7)
+#else
+#define ALL F(c0) F(c1) F(c2) F(c3) F(c4) F(c5) F(c6) F(c7) F(c8) F(c9) F(c10) F(c11) F(c12) F(c13) F(c14) F(c15)
+#endif
+#define F4 ALL ALL ALL ALL
+#define INIT(I) (input_value.x + float(I))
+#define FOLD(V, I) ((V) - INIT(I))
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.count) return;
+    vec4 input_value = src.data[gid];
+    uint opaque = pc.iterations >> 31;
+    float zero_s = uintBitsToFloat(opaque);
+    float one_s = uintBitsToFloat(0x3f800000u | opaque);
+    float zero_v = uintBitsToFloat(floatBitsToUint(input_value.x) & opaque);
+    float one_v = uintBitsToFloat(0x3f800000u | (floatBitsToUint(input_value.y) & opaque));
+    precise float c0 = INIT(0);
+#if CHAINS >= 2
+    precise float c1 = INIT(1);
+#endif
+#if CHAINS >= 4
+    precise float c2 = INIT(2), c3 = INIT(3);
+#endif
+#if CHAINS >= 8
+    precise float c4 = INIT(4), c5 = INIT(5), c6 = INIT(6), c7 = INIT(7);
+#endif
+#if CHAINS >= 16
+    precise float c8 = INIT(8), c9 = INIT(9), c10 = INIT(10), c11 = INIT(11);
+    precise float c12 = INIT(12), c13 = INIT(13), c14 = INIT(14), c15 = INIT(15);
+#endif
+    precise vec2 acc = vec2(0.0);
+#if CLOCK == 8
+    uvec2 r0 = clockRealtime2x32EXT();
+    uvec2 cstart = clock2x32ARB();
+#endif
+    for (uint i = 0; i < pc.iterations; ++i) {
+        F4 F4 F4 F4
+#if FAULT
+        c0 = fma(c0, MULT, one_s);
+#endif
+        acc = acc + input_value.zw;
+    }
+    precise float fold = FOLD(c0, 0);
+#if CHAINS >= 2
+    fold += FOLD(c1, 1);
+#endif
+#if CHAINS >= 4
+    fold += FOLD(c2, 2) + FOLD(c3, 3);
+#endif
+#if CHAINS >= 8
+    fold += FOLD(c4, 4) + FOLD(c5, 5) + FOLD(c6, 6) + FOLD(c7, 7);
+#endif
+#if CHAINS >= 16
+    fold += FOLD(c8, 8) + FOLD(c9, 9) + FOLD(c10, 10) + FOLD(c11, 11);
+    fold += FOLD(c12, 12) + FOLD(c13, 13) + FOLD(c14, 14) + FOLD(c15, 15);
+#endif
+#if CLOCK == 8
+    // The comparison must remain dependent on all chains and the accumulated output.
+    if (floatBitsToUint(fold) == 0x7fc00001u || floatBitsToUint(acc.x) == 0x7fc00001u ||
+        floatBitsToUint(acc.y) == 0x7fc00001u) return;
+    uvec2 cend = clock2x32ARB();
+    uvec2 r1 = clockRealtime2x32EXT();
+    uvec2 er0 = clockRealtime2x32EXT();
+    uvec2 e0 = clock2x32ARB();
+    uvec2 e1 = clock2x32ARB();
+    uvec2 er1 = clockRealtime2x32EXT();
+#endif
+    dst.data[gid] = vec4(input_value.xy + acc + vec2(fold, 0.0), input_value.zw);
+#if CLOCK == 8
+    if (subgroupElect()) {
+        uint wave = gl_WorkGroupID.x * gl_NumSubgroups + gl_SubgroupID;
+        stamps.words[4u * wave] = uvec4(cstart.x, cend.x, r0.x, r0.y);
+        stamps.words[4u * wave + 1u] = uvec4(r1.x, r1.y, gl_SubgroupSize, 0u);
+        stamps.words[4u * wave + 2u] = uvec4(e0.x, e1.x, er0.x, er0.y);
+        stamps.words[4u * wave + 3u] = uvec4(er1.x, er1.y, gl_SubgroupSize, 0xa5c30001u);
+    }
+#endif
+}

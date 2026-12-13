@@ -50,6 +50,8 @@ def main() -> int:
     ap.add_argument("--labels", required=True, help="comma-separated quiet battery labels")
     ap.add_argument("--out", type=Path, default=AUDITS / "latency_table_counted.json")
     args = ap.parse_args()
+    if args.out.exists():
+        ap.error(f"refusing to overwrite {args.out}; provide a fresh --out path")
     pub = published()
     rows = []
     for label in [x for x in args.labels.split(",") if x]:
@@ -65,11 +67,13 @@ def main() -> int:
                 t = [x * k for x in r["time_x_clock_cycles_per_chain_instr"]]
                 p = pub.get((fit["ladder"], wave(slot)))
                 rows.append({"ladder": fit["ladder"], "unit": uid, "label": label, "wave": wave(slot),
+                             "qualified": r["qualified"], "qualification": r["qualification"],
                              "counted_step_cycles": c, "time_x_clock_step_cycles": t,
                              "published_step_cycles": p, "counted_minus_published": None if p is None else c[0] - p,
                              "counted_over_time": r["counted_over_time"], "fit_max_resid_pct": r["fit_max_resid_pct"],
                              "runs": r["runs"]})
     rows.sort(key=lambda r: (r["ladder"], r["wave"]))
+    print("Exploratory counted fits: per-session REALTIME calibration and per-cell twin qualification are not established.")
     print(f"{'ladder':24} {'wave':4} {'counted [95% CI]':26} {'time×clk':9} {'published':9} {'Δ pub':7} fit%")
     for r in rows:
         c = r["counted_step_cycles"]

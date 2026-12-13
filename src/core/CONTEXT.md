@@ -312,3 +312,19 @@ Named `windows` (host-clock spans) repeat the sums for part of the run. A replay
 `frames` window excludes the state load and compilation, which make up ~37 of AC6's 42 s.
 The DRAM scale is duplicated from `microbench.fp32_vopd.explore` on purpose,
 because core must not import a microbenchmark.
+
+## Explicit temporary recorded logs (2026-11-09)
+
+`provenance.run_recorded` accepts an explicit log destination for the bounded FOZ
+instruction worker. External scratch paths are recorded absolutely; the default
+session-log paths and execution environment behavior are unchanged. The worker
+retains compressed ordered stderr, statistics, stdout and execution metadata
+before its marked scratch cleanup. It does not delete ordinary session logs.
+CPU child-process tests cover the destination and unaffected default behavior;
+the actual SOTTR one-pipeline compiler pilot exercised this path on Navi32.
+
+## Known problems, costs, and things I would flag
+
+Explicit scratch-log callers own retention and cleanup; the recorder itself
+does neither. Source identities including this module changed, so historical
+benchmark validation remains evidence for its recorded source epoch.

@@ -2,7 +2,9 @@
 
 The separately owned mechanisms and pattern-attack ISA parsers now expand
 RADV repeat annotations before hashing and counting. Historical records retain
-their original digests and are not retroactively requalified.
+their original digests and are not retroactively requalified. The mechanisms and
+FMA-operand owners now independently require REALTIME start completion before
+cycle starts; their old path approvals need fresh evidence.
 
 > Human context. Read this before the code, not instead of it.
 > **Update obligation:** any change under `src/microbench/` updates this file in
@@ -56,6 +58,7 @@ different orchestration.
 
 | folder | question it answers | read |
 |---|---|---|
+| `fma_operand/` | MB-065: isolated FMA scalar/vector source comparison; CPU and simulated static work only, no GPU qualification | [fma_operand/CONTEXT.md](fma_operand/CONTEXT.md) |
 | `fp32_vopd/` | With identical useful additions and verified wave32, what does VOPD scheduling change in the emitted code, and can a qualified instrument resolve the B/C dispatch-time ratio? Output-qualified 2026-09-09; timing blocked | [fp32_vopd/CONTEXT.md](fp32_vopd/CONTEXT.md) |
 | `mechanisms/` | Controlled ladders for occupancy, arithmetic, control flow, memory and other mechanisms, including MB-027–033 memory layouts, MB-034/035 integer chains, MB-036 FP32 chains, MB-037 FP16 chains and MB-038/039 FP32 FMA chains. `work_loop_gate` is enforced before validation/timing; MB-034 and MB-038 fail it on serial folding, while MB-035/036/037/039 pass. Timing remains blocked. | [mechanisms/CONTEXT.md](mechanisms/CONTEXT.md) |
 | `pattern_attack/` | MB-021: descriptive Elden Ring/SOTTR/Cyberpunk pattern freeze, 32 generated kernels, final-ISA `min_signature` and independent exact-output validation in wave32/wave64. Register-capacity ladder is static only; cost waits for E7 and A/A. It owns a copied runner and oracle | [pattern_attack/CONTEXT.md](pattern_attack/CONTEXT.md) |

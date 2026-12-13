@@ -76,9 +76,20 @@ def basic_blocks(assembly: str) -> list[dict]:
 
 
 def dominators(blocks: list[dict]) -> dict[str, set[str]]:
-    names = [b["name"] for b in blocks]
+    if not blocks:
+        return {}
+    by_name = {b["name"]: b for b in blocks}
+    reachable, pending = set(), [blocks[0]["name"]]
+    while pending:
+        name = pending.pop()
+        if name not in reachable:
+            reachable.add(name)
+            pending.extend(by_name[name]["succ"])
+    names = [b["name"] for b in blocks if b["name"] in reachable]
     preds = {n: set() for n in names}
     for b in blocks:
+        if b["name"] not in reachable:
+            continue
         for s in b["succ"]:
             preds[s].add(b["name"])
     dom = {n: set(names) for n in names}
@@ -97,15 +108,21 @@ def dominators(blocks: list[dict]) -> dict[str, set[str]]:
 def natural_loops(blocks: list[dict]) -> list[dict]:
     """One entry per loop header: its latches and body (union over its back edges)."""
     dom = dominators(blocks)
-    preds = {b["name"]: set() for b in blocks}
+    preds = {name: set() for name in dom}
     for b in blocks:
+        if b["name"] not in dom:
+            continue
         for s in b["succ"]:
             preds[s].add(b["name"])
     loops: dict[str, dict] = {}
     for b in blocks:
+        if b["name"] not in dom:
+            continue
         for h in b["succ"]:
             if h in dom[b["name"]]:                      # back edge b -> h
-                body, stack = {h, b["name"]}, [b["name"]]
+                # A self-loop's header is already in the body; walking its
+                # predecessors would incorrectly absorb the entry path.
+                body, stack = {h, b["name"]}, ([] if b["name"] == h else [b["name"]])
                 while stack:
                     x = stack.pop()
                     for p in preds[x]:

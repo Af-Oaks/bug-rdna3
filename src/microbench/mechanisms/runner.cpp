@@ -130,7 +130,49 @@ bool equal(const Vec &a, const Vec &b) {
             std::memcmp(&a[k], &b[k], sizeof(float))) return false;
     return true;
 }
+void validate_clock_row(const uint32_t *p, uint32_t wave, bool extended) {
+    for (uint32_t j = 0; j < 7; ++j) require(p[j] != UINT32_MAX, "missing or ambiguous clock stamp");
+    const uint64_t r0 = uint64_t(p[2]) | uint64_t(p[3]) << 32;
+    const uint64_t r1 = uint64_t(p[4]) | uint64_t(p[5]) << 32;
+    require(p[6] == wave, "invalid clock stamp subgroup width");
+    require(r1 > r0, "clock realtime did not advance");
+    if (extended) {
+        for (uint32_t j = 8; j < 15; ++j)
+            require(p[j] != UINT32_MAX, "missing or ambiguous empty-region stamp");
+        const uint64_t e0 = uint64_t(p[10]) | uint64_t(p[11]) << 32;
+        const uint64_t e1 = uint64_t(p[12]) | uint64_t(p[13]) << 32;
+        require(p[7] == 0 && p[14] == wave && p[15] == 0xa5c30001u,
+                "invalid extended clock stamp marker or subgroup");
+        require(p[0] < (1u << 20) && p[1] < (1u << 20) &&
+                p[8] < (1u << 20) && p[9] < (1u << 20), "extended cycle stamp exceeds 20 bits");
+        // Equal quantized endpoints are raw evidence, not an exact zero duration.
+        // Frequency calibration and the tick-inclusive wrap bound belong to analysis.
+        require(e0 >= r1 && e1 >= e0, "empty-region realtime is unordered");
+    }
+}
 void self_test() {
+    std::array<uint32_t, 16> stamps{1, 2, 10, 0, 20, 0, 64, 0, 3, 4, 21, 0, 22, 0, 64, 0xa5c30001u};
+    validate_clock_row(stamps.data(), 64, true);
+    auto quantized_empty = stamps;
+    quantized_empty[12] = quantized_empty[10];
+    validate_clock_row(quantized_empty.data(), 64, true);
+    quantized_empty[12] -= 1;
+    bool reversed_rejected = false;
+    try { validate_clock_row(quantized_empty.data(), 64, true); }
+    catch (const std::exception &) { reversed_rejected = true; }
+    require(reversed_rejected, "reversed empty REALTIME accepted");
+    for (uint32_t index : {8u, 12u, 14u, 15u}) {
+        auto bad_stamp = stamps; bad_stamp[index] = UINT32_MAX;
+        bool rejected = false;
+        try { validate_clock_row(bad_stamp.data(), 64, true); }
+        catch (const std::runtime_error &) { rejected = true; }
+        require(rejected, "invalid extended clock stamp escaped");
+    }
+    auto bad_order = stamps; bad_order[10] = 19;
+    bool order_rejected = false;
+    try { validate_clock_row(bad_order.data(), 64, true); }
+    catch (const std::runtime_error &) { order_rejected = true; }
+    require(order_rejected, "unordered extended clock stamp escaped");
     require(integer_expected(0, 64, true) == std::array<uint32_t, 4>{2038444844u, 18u, 38u, 72u},
             "serial uint32 oracle fixture");
     require(integer_expected(0, 64, false) == std::array<uint32_t, 4>{2744739477u, 2239448162u, 2120878746u, 596309600u},
@@ -325,7 +367,7 @@ int run(int argc, char **argv) {
         else if (key == "--oracle") output_oracle = value;
         else if (key == "--subgroup-size") required_subgroup = number(value, 32, 64);
         else if (key == "--heap") heap = number(value, 1, 65536);
-        else if (key == "--clock") clock = number(value, 0, 1);
+        else if (key == "--clock") clock = number(value, 0, 2);
         else if (key == "--full-subgroups") full_subgroups = number(value, 0, 1);
         else throw std::runtime_error("unknown option " + key);
     }
@@ -544,6 +586,7 @@ int run(int argc, char **argv) {
     if (heap) json << ",\"heap\":" << heap;
     if (clock || full_subgroups) json << ",\"full_subgroups\":true";
     if (clock) json << ",\"clock_stamps\":true,\"stamp_rows\":" << groups * (LOCAL_SIZE / wave);
+    if (clock == 2) json << ",\"stamp_stride_bytes\":64";
     if (probe_bytes) json << ",\"probe_pattern\":" << quote(probe_pattern);
     if (mode == "compile") {
         json << ",\"status\":\"compiled\",\"oracle_passed\":null,\"reps_ns\":[]}\n";
@@ -553,7 +596,8 @@ int run(int argc, char **argv) {
     require(bytes <= props.properties.limits.maxStorageBufferRange, "buffer exceeds storage range");
     VkPhysicalDeviceMemoryProperties mp; vkGetPhysicalDeviceMemoryProperties(gpu, &mp);
     const uint32_t stamp_rows = clock ? groups * (LOCAL_SIZE / wave) : 0;
-    const VkDeviceSize stamp_bytes = VkDeviceSize(stamp_rows) * 32;
+    const uint32_t stamp_words = clock == 2 ? 16 : 8;
+    const VkDeviceSize stamp_bytes = VkDeviceSize(stamp_rows) * stamp_words * sizeof(uint32_t);
     if (clock) {
         VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         ci.size = stamp_bytes; ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -847,13 +891,8 @@ int run(int argc, char **argv) {
             const auto *words = static_cast<const uint32_t *>(v.stamps_mapped);
             for (uint32_t group = 0; group < groups; ++group)
                 for (uint32_t sub = 0; sub < LOCAL_SIZE / wave; ++sub) {
-                    const auto *p = words + (group * (LOCAL_SIZE / wave) + sub) * 8;
-                    for (uint32_t j = 0; j < 7; ++j) require(p[j] != UINT32_MAX, "missing or ambiguous clock stamp");
-                    const uint64_t r0 = uint64_t(p[2]) | uint64_t(p[3]) << 32;
-                    const uint64_t r1 = uint64_t(p[4]) | uint64_t(p[5]) << 32;
-                    require(p[6] == wave, "invalid clock stamp subgroup width");
-                    require(r1 > r0, "clock realtime did not advance: start=" + std::to_string(r0) +
-                                     " end=" + std::to_string(r1));
+                    const auto *p = words + (group * (LOCAL_SIZE / wave) + sub) * stamp_words;
+                    validate_clock_row(p, wave, clock == 2);
                 }
         }
         if (timed) {

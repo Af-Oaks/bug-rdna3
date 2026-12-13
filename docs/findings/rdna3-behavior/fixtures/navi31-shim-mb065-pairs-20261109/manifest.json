@@ -1,0 +1,64 @@
+{
+  "kind": "offline simulated Navi31 MB-065 paired and fault compiler evidence",
+  "scope": "compile only; no GPU dispatch; target Navi32 remains unverified",
+  "shader_sha256": "6c2036d8de1765c65bf4132328e444011f366e0d28bc11609ba295925d942dd0",
+  "runner_sha256": "9265cf8b710253ecc2164c3227f169b34510339e0b305c45b490a2a356d28dea",
+  "temporary_runner_sha256": "5c7422e22c502d0a050726f0beffb15303d926116b21aaff167b0648c7667d32",
+  "temporary_runner_change": "only device filter 0x747e -> 0x744c and JSON id 29822 -> 29772",
+  "shim_sha256": "ba638aabc4d2b1297a291c90e1c70ecc65a0683bb611657c14404563ec1db8f8",
+  "driver_sha256": "75b83d909854d2d2654c9e0b4d2af4e044d6221145926902a65da86198ab8ea6",
+  "configuration": {
+    "CHAINS": 8,
+    "subgroup": 32,
+    "target_env": "vulkan1.2",
+    "RADV_PERFTEST": "cswave32,pswave32,gewave32",
+    "ACO_DEBUG": "nosched-vopd"
+  },
+  "artifacts": {
+    "p0_c0_f0": {
+      "isa_file": "p0_c0_f0.isa.txt",
+      "isa_sha256": "7be52828651a04b953f87c1c6173880c059620d1fd53d01f53e4b3f2689cbb82",
+      "spv_sha256": "f2e81587f155cf9ff746ed680113e59371635a060425b3407f3d980cb8a45961"
+    },
+    "p0_c8_f0": {
+      "isa_file": "p0_c8_f0.isa.txt",
+      "isa_sha256": "92556627548257b965ffe8f20f2e21ccecaff0d411e63100db907181f4ea5279",
+      "spv_sha256": "558c72f08a205617d68dfb2d6147d4f31f8c764a4cc8fecaf265d2fd503cc417"
+    },
+    "p0_c8_f1": {
+      "isa_file": "p0_c8_f1.isa.txt",
+      "isa_sha256": "8b805ee2064050ed833439fbd7cb0071a291c83640ce9b5028e047a411b32d19",
+      "spv_sha256": "5115b59f44551435b62b9c9e3d7b93a0fd674c2939a0fd85ed11411ec74eda71"
+    },
+    "p1_c0_f0": {
+      "isa_file": "p1_c0_f0.isa.txt",
+      "isa_sha256": "e9c5dfb3771956a8e308e9cb983a6c7cdc8f52c6b06571c797ece39eb63306a3",
+      "spv_sha256": "4da7f6198f1767aa57f4f403ee7bc75b6b2334b1307bd8c0bbae3eefe121982e"
+    },
+    "p1_c8_f0": {
+      "isa_file": "p1_c8_f0.isa.txt",
+      "isa_sha256": "6e15568202d6ea94d78a005a6066c6d33402e3e0a23bc58588c781411e197407",
+      "spv_sha256": "1937e483303f5782b9ce6b7450cb11360c0a5792fd85794090939640d2754491"
+    },
+    "p1_c8_f1": {
+      "isa_file": "p1_c8_f1.isa.txt",
+      "isa_sha256": "dd5d37d021d7b3c3a79e3203c81554010eba5ecd4518c387d8a16345e545c809",
+      "spv_sha256": "dff6b050a43c6cfa7a5c10c21a0515c4fd9758de24189d18159d09039c590e5d"
+    },
+    "p2_c0_f0": {
+      "isa_file": "p2_c0_f0.isa.txt",
+      "isa_sha256": "08024062969f3bfd40d34c6b6598db07a83f6e4c87f63f7dca509aa13698ca9c",
+      "spv_sha256": "7e51d0da60fcbf5243a17ab5eb6da44c46c1ed17ab0b9094a940cd07ed1f6257"
+    },
+    "p2_c8_f0": {
+      "isa_file": "p2_c8_f0.isa.txt",
+      "isa_sha256": "87f9a891af545ced67c9f86c6387a07693c7053c7c2d8c506a8c92e0f822ac4f",
+      "spv_sha256": "a4b124cec3a1ea2086294d2097ad49337488831e20f00d6a15f03535dfe59685"
+    },
+    "p2_c8_f1": {
+      "isa_file": "p2_c8_f1.isa.txt",
+      "isa_sha256": "113110822044065bffeac29a0417af4578c3051e7b5c7010f27956764dd10154",
+      "spv_sha256": "9ac6e54cf2594b9ad8112d327a7852222a51d28e16b1ce65dc7966ce63bd905d"
+    }
+  }
+}

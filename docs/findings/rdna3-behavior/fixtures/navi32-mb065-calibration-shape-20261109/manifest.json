@@ -1,0 +1,5 @@
+{
+  "scope": "actual Navi32 pattern0 chain8 wave64 ISA from untimed matrix at 64 iterations; no calibration hardware run",
+  "original": "data/microbench/fma_operand/runs/mb065_ordraw_p0_n8_w64_20261109_c8/result.json.ir2.txt",
+  "isa_sha256": "cef36a2978643808884a5b6252dfea2a9f4a499c48d607edebee6cc58b2ac6a5"
+}

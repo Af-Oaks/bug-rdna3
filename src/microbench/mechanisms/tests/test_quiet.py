@@ -1,11 +1,19 @@
 """CPU tests for quiet-run battery definition and statistical aggregation."""
 
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
 
-from microbench.mechanisms import explore, quiet, run
+from microbench.mechanisms import (
+    clock_twin,
+    explore,
+    fp32_chain_fault,
+    quiet,
+    realtime_calibration,
+    run,
+)
 
 
 def test_battery_configuration():
@@ -53,6 +61,71 @@ def test_quiet_env_fails_closed_outside_quiet_run(monkeypatch):
         quiet.quiet_env()
 
 
+def test_extended_twin_plan_requires_static_audit_and_recorded_fault(monkeypatch, tmp_path):
+    ladder = explore.definition()['ladders']['MB-039e-s1']
+    static = [{'value': v, 'profile': 'stock@64', 'assembly_file': f'asm{v}'} for v in (0, 8)]
+    monkeypatch.setattr(run, 'variant_spv', lambda *_: tmp_path / 'fault.spv')
+    monkeypatch.setattr(clock_twin, '_assembly', lambda path: path)
+    monkeypatch.setattr(clock_twin, 'audit_extended_candidate', lambda *_: {'static_checks_passed': False})
+    with pytest.raises(run.MechanismsError, match='static audit'):
+        quiet._extended_twin_gate(None, 'test', ladder, static, ['stock@64'])
+    monkeypatch.setattr(clock_twin, 'audit_extended_candidate', lambda *_: {'static_checks_passed': True})
+    monkeypatch.setattr(run, 'dispatch', lambda *_a, **_k: {})
+    with pytest.raises(run.MechanismsError, match='fault escaped'):
+        quiet._extended_twin_gate(None, 'test', ladder, static, ['stock@64'])
+
+    def reject(*_a, **_k):
+        raise run.MechanismsError('recorded mismatch')
+
+    monkeypatch.setattr(run, 'dispatch', reject)
+    monkeypatch.setattr(fp32_chain_fault, 'verify_fault', lambda *_: {'mismatched_invocations': 64})
+    result = quiet._extended_twin_gate(None, 'test', ladder, static, ['stock@64'])
+    assert result['stock@64']['fault']['mismatched_invocations'] == 64
+
+
+def test_step_captures_calibration_before_flush(tmp_path, monkeypatch):
+    root = tmp_path / 'battery'
+    root.mkdir()
+    (root / 'plan.json').write_text('{}')
+    unit = {'id': 'U', 'status': 'ok', 'ladder': 'L', 'case': 'C', 'values': [1],
+            'realtime_calibration': {'spv': str(tmp_path / 'shader'), 'spv_sha256': 'spv', 'code_sha256': 'code'}}
+    plan = {'units': [unit], 'battery': {'step_budget_s': 36, 'telemetry_interval_s': 0.01}}
+    env = {'TCC_QUIET_RUN': 'run1', 'TCC_QUIET_RUN_DIR': '', 'TCC_QUIET_STEP': '0',
+           'TCC_CLOCK_PROFILE': 'max', 'TCC_QUIET_DEADLINE_S': '60'}
+    order = []
+    monkeypatch.setattr(quiet, 'quiet_env', lambda: env)
+    monkeypatch.setattr(quiet, 'root', lambda _: root)
+    monkeypatch.setattr(quiet, 'load_plan', lambda _: plan)
+    monkeypatch.setattr(quiet.explore, 'definition', lambda: {'ladders': {'L': {}}, 'cases': {'C': {}}})
+    monkeypatch.setattr(run, 'build', lambda _: None)
+    monkeypatch.setattr(run, 'exploratory_timing', nullcontext)
+    monkeypatch.setattr(quiet, '_spvs', lambda *_: {})
+    monkeypatch.setattr(quiet, 'twin_ladder', lambda lad, _: lad)
+    monkeypatch.setattr(quiet, 'twin_case', lambda case, _: case)
+    monkeypatch.setattr(realtime_calibration, 'capture', lambda *_a, **_kw: order.append('calibration') or {'id': 1})
+    monkeypatch.setattr(quiet, 'flush_caches', lambda *_: order.append('flush') or {'bytes_read': 1})
+    monkeypatch.setattr(quiet, '_measure', lambda *_a: order.append('measure') or [])
+    monkeypatch.setattr(quiet, '_write_evidence', lambda *_: None)
+    monkeypatch.setattr(quiet, '_attach_telemetry', lambda rows, _: rows)
+
+    class Sampler:
+        def __init__(self, *_a, **_kw):
+            self.samples = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+    monkeypatch.setattr(quiet.gputelemetry, 'Sampler', Sampler)
+    session = SimpleNamespace(record_artifact=lambda *_a, **_kw: None)
+    quiet._step(session, 'batch', 'U')
+    saved = json.loads((root / 'U/run1/step00.json').read_text())
+    assert order == ['calibration', 'flush', 'measure']
+    assert saved['realtime_calibration'] == {'id': 1}
+
+
 def test_describe_statistics():
     vals = [10.0, 11.0, 12.0, 13.0, 14.0]
     st = quiet._describe(vals)
@@ -92,15 +165,24 @@ def test_report_aa_is_per_value_and_resamples_independent_runs(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("fault", ["clock", "plan", "block", "missing", "duplicate", "code", "subgroup", "nan",
-                                   "bool-rep", "malformed-steps"])
+                                   "bool-rep", "malformed-steps", "flush-missing", "flush-short", "flush-bool",
+                                   "calibration-missing"])
 def test_collect_rejects_corrupt_valid_runs(tmp_path, monkeypatch, fault):
     root = tmp_path / "battery"
     run_dir = root / "U" / "run1"
     run_dir.mkdir(parents=True)
     unit = {"id": "U", "values": [1], "slots": ["ref"], "repetitions": 2,
             "batch": {"1|ref": 3}, "code_sha256": {"1|ref": "code"}, "subgroup_size": {"1|ref": 32}}
+    if fault == 'calibration-missing':
+        unit['realtime_calibration'] = {'spv_sha256': 'frozen'}
+
+        def verify(data, *_args):
+            if data is None:
+                raise quiet.clock_stamps.ClockStampError('missing calibration')
+
+        monkeypatch.setattr(realtime_calibration, 'verify_capture', verify)
     plan_path = root / "plan.json"
-    plan_path.write_text(json.dumps({"battery": {"rotation": ["max", "max"]}, "units": [unit]}))
+    plan_path.write_text(json.dumps({"battery": {"rotation": ["max", "max"], "flush_bytes": 1024}, "units": [unit]}))
     plan_sha = quiet.provenance.sha256_file(plan_path)
     result_dir = tmp_path / "gpu_quiet" / "runs" / "run1"
     result_dir.mkdir(parents=True)
@@ -113,7 +195,9 @@ def test_collect_rejects_corrupt_valid_runs(tmp_path, monkeypatch, fault):
                  "code_sha256": "code", "subgroup_size": 32, "gpu_ns_per_dispatch": 10.0} for rep in range(2)]
         step = {"label": "batch", "unit": "U", "block": block, "plan_sha256": plan_sha,
                 "quiet": {"TCC_QUIET_RUN": "run1", "TCC_QUIET_STEP": str(block), "TCC_CLOCK_PROFILE": "max"},
-                "rows": rows}
+                "cache_flush": {"bytes_read": 2048}, "rows": rows}
+        if fault == 'calibration-missing':
+            step['realtime_calibration'] = {'present': True}
         (run_dir / f"step{block:02d}.json").write_text(json.dumps(step))
     monkeypatch.setattr(quiet, "root", lambda _label: root)
     monkeypatch.setattr(quiet.paths, "data_dir", lambda: tmp_path)
@@ -140,6 +224,14 @@ def test_collect_rejects_corrupt_valid_runs(tmp_path, monkeypatch, fault):
         step["rows"][0]["subgroup_size"] = 64
     elif fault == "bool-rep":
         step["rows"][0]["rep"] = False
+    elif fault == "flush-missing":
+        del step["cache_flush"]
+    elif fault == "flush-short":
+        step["cache_flush"]["bytes_read"] = 1024
+    elif fault == "flush-bool":
+        step["cache_flush"]["bytes_read"] = True
+    elif fault == 'calibration-missing':
+        del step['realtime_calibration']
     else:
         step["rows"][0]["gpu_ns_per_dispatch"] = float("nan")
     step_path.write_text(json.dumps(step))
@@ -214,7 +306,9 @@ def test_battery_runs_every_eligible_unit_with_full_ladders():
     # 98 + MB-061 (88 + 8 re-runs), MB-062 (10 x 2 cases), MB-063 (5), MB-064 (5); MB-039t-s0/s1 (2 x 2
     # cases, 2026-11-05); MB-044/044b/044c/045/046/047a/047b after their audits (10, 2026-11-05)
     assert len(ids) == len(set(ids))
-    assert len(plain) == 98 + 96 + 25 + 5 + 4 + 10
+    # Two new MB-039e same-dispatch candidates each have the twin_low case.
+    assert len(plain) == 98 + 96 + 25 + 5 + 4 + 10 + 2
+    assert {'MB-039e-s0.twin_low', 'MB-039e-s1.twin_low'} <= set(plain)
     # clocked twins: one per twin-capable low-occupancy (ladder, case), count <= TWIN_MAX_COUNT
     assert len(twins) == 164
     assert {"MB-044.low_twin", "MB-047a.low_twin", "MB-047b.low_twin", "MB-060-fadd.lat_twin"} <= set(twins)

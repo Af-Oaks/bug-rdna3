@@ -1,0 +1,16 @@
+{
+  "scope": "actual Navi32 serial1 wave64 reported static ISA; runtime multiwave stamp gate failed",
+  "shader_sha256": "73f6427cdff4d1b7f458e5d5f68c36df68c5fa80dabb7b4213558df926708020",
+  "artifacts": {
+    "0": {
+      "file": "clock0.isa.txt",
+      "sha256": "6eef3db2834bdf339dcf7718a4bd802d38e11e4bf520c6e418954e770e59a7f7",
+      "original": "data/microbench/mechanisms/runs/mb039_ordered_s1_20261109_static_v0_stock-w64/result.json.ir2.txt"
+    },
+    "8": {
+      "file": "clock8.isa.txt",
+      "sha256": "90f802e94b34c1ceacac1d15c06ee00e87185c4867ed37bceee6ce63422ef92d",
+      "original": "data/microbench/mechanisms/runs/mb039_ordered_s1_20261109_static_v8_stock-w64/result.json.ir2.txt"
+    }
+  }
+}

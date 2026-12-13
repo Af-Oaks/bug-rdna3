@@ -1,0 +1,275 @@
+BB0:
+	v_lshl_add_u32 v0, s5, 6, v0                                ; d6460000 04010c05
+	s_delay_alu instid0(VALU_DEP_1)                             ; bf870001
+	v_cmpx_gt_u32_e32 s3, v0                                    ; 7d980003
+	s_cbranch_execz BB28                                        ; bfa5019a
+BB1:
+	s_movk_i32 s3, 0x8000                                       ; b0038000
+	s_load_b128 s[8:11], s[2:3], null                           ; f4080201 f8000000
+	v_lshlrev_b32_e32 v0, 4, v0                                 ; 30000084
+	s_waitcnt lgkmcnt(0)                                        ; bf89fc07
+	buffer_load_b128 v[4:7], v0, s[8:11], 0 offen               ; e05c0000 80420400
+	s_lshr_b32 s0, s4, 31                                       ; 85009f04
+	s_mov_b32 s1, 0x7fc00001                                    ; be8100ff 7fc00001
+	s_waitcnt vmcnt(0)                                          ; bf8903f7
+	v_add_f32_e32 v3, 2.0, v4                                   ; 060608f4
+	v_add_f32_e32 v8, 0x40400000, v4                            ; 061008ff 40400000
+	v_and_b32_e32 v1, s0, v4                                    ; 36020800
+	v_cmp_eq_i32_e32 vcc_lo, s1, v4                             ; 7c840801
+	v_cmp_eq_i32_e64 s7, s1, v5                                 ; d4420007 00020a01
+	v_add_f32_e32 v2, 1.0, v4                                   ; 060408f2
+	v_add_f32_e32 v9, 4.0, v4                                   ; 061208f6
+	v_add_f32_e32 v10, 0x40a00000, v4                           ; 061408ff 40a00000
+	v_add_f32_e32 v11, 0x40c00000, v4                           ; 061608ff 40c00000
+	s_or_b32 s7, vcc_lo, s7                                     ; 8c07076a
+	v_cmp_eq_i32_e32 vcc_lo, s1, v6                             ; 7c840c01
+	v_add_f32_e32 v12, 0x40e00000, v4                           ; 061808ff 40e00000
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v7                             ; 7c840e01
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v2                             ; 7c840401
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v3                             ; 7c840601
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v8                             ; 7c841001
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v9                             ; 7c841201
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v10                            ; 7c841401
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v11                            ; 7c841601
+	s_or_b32 s7, s7, vcc_lo                                     ; 8c076a07
+	v_cmp_eq_i32_e32 vcc_lo, s1, v12                            ; 7c841801
+	s_nor_b32 s7, s7, vcc_lo                                    ; 8f076a07
+	s_delay_alu instid0(SALU_CYCLE_1)                           ; bf870009
+	s_and_saveexec_b32 s7, s7                                   ; be872007
+	s_cbranch_execz BB28                                        ; bfa5016a
+BB2:
+	s_sendmsg_rtn_b64 s[8:9], sendmsg(MSG_RTN_GET_REALTIME)     ; be884d83
+	s_getreg_b32 s1, hwreg(HW_REG_SHADER_CYCLES, 0, 20)         ; b881981d
+	v_and_or_b32 v13, s0, v5, 1.0                               ; d657000d 03ca0a00
+	s_mov_b32 s0, 0                                             ; be800080
+	v_mov_b32_e32 v14, v4                                       ; 7e1c0304
+	v_mov_b32_e32 v15, v2                                       ; 7e1e0302
+	v_mov_b32_e32 v16, v3                                       ; 7e200303
+	v_mov_b32_e32 v17, v8                                       ; 7e220308
+	v_mov_b32_e32 v18, v9                                       ; 7e240309
+	v_mov_b32_e32 v19, v10                                      ; 7e26030a
+	v_mov_b32_e32 v20, v11                                      ; 7e28030b
+	v_mov_b32_e32 v21, v12                                      ; 7e2a030c
+	v_mov_b32_e32 v22, 0                                        ; 7e2c0280
+	v_mov_b32_e32 v23, 0                                        ; 7e2e0280
+	s_branch BB3                                                ; bfa00103
+BB5:
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_add_f32_e32 v23, v23, v6                                  ; 062e0d17
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_add_f32_e32 v22, v22, v7                                  ; 062c0f16
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	s_add_u32 s0, s0, 1                                         ; 80008100
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+	v_fma_f32 v14, v14, v13, v1                                 ; d613000e 04061b0e
+	v_fma_f32 v15, v15, v13, v1                                 ; d613000f 04061b0f
+	v_fma_f32 v16, v16, v13, v1                                 ; d6130010 04061b10
+	v_fma_f32 v17, v17, v13, v1                                 ; d6130011 04061b11
+	v_fma_f32 v18, v18, v13, v1                                 ; d6130012 04061b12
+	v_fma_f32 v19, v19, v13, v1                                 ; d6130013 04061b13
+	v_fma_f32 v20, v20, v13, v1                                 ; d6130014 04061b14
+	v_fma_f32 v21, v21, v13, v1                                 ; d6130015 04061b15
+BB3:
+	s_cmp_ge_u32 s0, s4                                         ; bf090400
+	s_cbranch_scc0 BB5                                          ; bfa1fefb
+BB6:
+	v_sub_f32_e32 v14, v14, v4                                  ; 081c090e
+	v_sub_f32_e32 v15, v15, v2                                  ; 081e050f
+	v_sub_f32_e32 v16, v16, v3                                  ; 08200710
+	v_cmp_eq_i32_e64 s0, 0x7fc00001, v23                        ; d4420000 00022eff 7fc00001
+	v_sub_f32_e32 v17, v17, v8                                  ; 08221111
+	v_sub_f32_e32 v18, v18, v9                                  ; 08241312
+	v_sub_f32_e32 v19, v19, v10                                 ; 08261513
+	v_sub_f32_e32 v20, v20, v11                                 ; 08281714
+	v_sub_f32_e32 v21, v21, v12                                 ; 082a1915
+	v_add_f32_e32 v14, v14, v15                                 ; 061c1f0e
+	v_add_f32_e32 v16, v16, v17                                 ; 06202310
+	v_add_f32_e32 v18, v18, v19                                 ; 06242712
+	s_delay_alu instid0(VALU_DEP_2) | instskip(SKIP_1) | instid1(VALU_DEP_1) ; bf8700a2
+	v_add_f32_e32 v14, v14, v16                                 ; 061c210e
+	v_add_f32_e32 v18, v18, v20                                 ; 06242912
+	v_add_f32_e32 v18, v18, v21                                 ; 06242b12
+	s_delay_alu instid0(VALU_DEP_1) | instskip(NEXT) | instid1(VALU_DEP_1) ; bf870091
+	v_add_f32_e32 v14, v14, v18                                 ; 061c250e
+	v_cmp_eq_i32_e32 vcc_lo, 0x7fc00001, v14                    ; 7c841cff 7fc00001
+	s_or_b32 s0, vcc_lo, s0                                     ; 8c00006a
+	v_cmp_eq_i32_e32 vcc_lo, 0x7fc00001, v22                    ; 7c842cff 7fc00001
+	s_nor_b32 s0, s0, vcc_lo                                    ; 8f006a00
+	s_delay_alu instid0(SALU_CYCLE_1)                           ; bf870009
+	s_and_saveexec_b32 s0, s0                                   ; be802000
+	s_cbranch_execz BB28                                        ; bfa50038
+BB7:
+	s_getreg_b32 s4, hwreg(HW_REG_SHADER_CYCLES, 0, 20)         ; b884981d
+	s_sendmsg_rtn_b64 s[10:11], sendmsg(MSG_RTN_GET_REALTIME)   ; be8a4d83
+	s_sendmsg_rtn_b64 s[12:13], sendmsg(MSG_RTN_GET_REALTIME)   ; be8c4d83
+	s_getreg_b32 s14, hwreg(HW_REG_SHADER_CYCLES, 0, 20)        ; b88e981d
+	s_getreg_b32 s15, hwreg(HW_REG_SHADER_CYCLES, 0, 20)        ; b88f981d
+	s_sendmsg_rtn_b64 s[16:17], sendmsg(MSG_RTN_GET_REALTIME)   ; be904d83
+	s_load_b128 s[20:23], s[2:3], 0x10                          ; f4080501 f8000010
+	v_add_f32_e32 v4, v4, v23                                   ; 06082f04
+	v_add_f32_e32 v5, v5, v22                                   ; 060a2d05
+	s_delay_alu instid0(VALU_DEP_2) | instskip(SKIP_3) | instid1(SALU_CYCLE_1) ; bf8704c2
+	v_add_f32_e32 v4, v4, v14                                   ; 06081d04
+	s_waitcnt lgkmcnt(0)                                        ; bf89fc07
+	buffer_store_b128 v[4:7], v0, s[20:23], 0 offen             ; e0740000 80450400
+	s_ctz_i32_b32 s18, exec_lo                                  ; be92087e
+	s_lshl_b32 s18, 1, s18                                      ; 84121281
+	s_delay_alu instid0(SALU_CYCLE_1)                           ; bf870009
+	s_and_saveexec_b32 s18, s18                                 ; be922012
+	s_cbranch_execz BB28                                        ; bfa50024
+BB8:
+	s_load_b128 s[20:23], s[2:3], 0x20                          ; f4080501 f8000020
+	s_and_b32 s2, s6, 63                                        ; 8b02bf06
+	s_bfe_u32 s6, s6, 0x50014                                   ; 9306ff06 00050014
+	v_mov_b32_e32 v0, s1                                        ; 7e000201
+	v_mov_b32_e32 v1, s4                                        ; 7e020204
+	v_mov_b32_e32 v2, s8                                        ; 7e040208
+	v_mov_b32_e32 v3, s9                                        ; 7e060209
+	v_mov_b32_e32 v4, s10                                       ; 7e08020a
+	v_mov_b32_e32 v5, s11                                       ; 7e0a020b
+	v_mov_b32_e32 v6, 32                                        ; 7e0c02a0
+	v_mov_b32_e32 v7, 0                                         ; 7e0e0280
+	v_mov_b32_e32 v8, s14                                       ; 7e10020e
+	v_mov_b32_e32 v9, s15                                       ; 7e12020f
+	v_mov_b32_e32 v10, s12                                      ; 7e14020c
+	v_mov_b32_e32 v11, s13                                      ; 7e16020d
+	v_mov_b32_e32 v12, s16                                      ; 7e180210
+	s_mul_i32 s5, s5, s2                                        ; 96050205
+	v_mov_b32_e32 v13, s17                                      ; 7e1a0211
+	v_mov_b32_e32 v14, 32                                       ; 7e1c02a0
+	v_mov_b32_e32 v15, 0xa5c30001                               ; 7e1e02ff a5c30001
+	s_add_u32 s5, s5, s6                                        ; 80050605
+	s_delay_alu instid0(SALU_CYCLE_1)                           ; bf870009
+	s_lshl_b32 s5, s5, 6                                        ; 84058605
+	s_waitcnt lgkmcnt(0)                                        ; bf89fc07
+	s_clause 0x3                                                ; bf850003
+	buffer_store_b128 v[0:3], off, s[20:23], s5                 ; e0740000 05050080
+	buffer_store_b128 v[4:7], off, s[20:23], s5 offset:16       ; e0740010 05050480
+	buffer_store_b128 v[8:11], off, s[20:23], s5 offset:32      ; e0740020 05050880
+	buffer_store_b128 v[12:15], off, s[20:23], s5 offset:48     ; e0740030 05050c80
+BB28:
+	s_endpgm                                                    ; bfb00000
+ 

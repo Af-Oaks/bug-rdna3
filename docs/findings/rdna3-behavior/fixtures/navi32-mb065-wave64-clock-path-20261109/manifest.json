@@ -1,0 +1,7 @@
+{
+  "kind": "actual Navi32 reported clock-path regression fixture",
+  "scope": "pattern0 chain1 wave64; compile only, not timing qualification",
+  "record": "data/microbench/fma_operand/runs/mb065_tgt_p0_n1_w64_20261109_c8/record.json",
+  "record_sha256": "5b1b1848539683d5c92088e6e61b60a2fd4d97e0de146f73b51b345983c6a271",
+  "isa_sha256": "3581f06e33485f842166e84fd5b9c8e8915ce1e124cf4e40d56d53d82c02ffb5"
+}

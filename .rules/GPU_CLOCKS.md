@@ -131,8 +131,8 @@ source shows the length is needed.
   per session against Vulkan timestamps; do not assume 100 MHz.
 - Store raw start/end of **both** counters per wave (one elected lane), never only deltas.
 - A measured region must stay below 2¹⁹ cycles at the highest tested clock; reject a sample
-  whose REALTIME interval implies more (wrap). Prove in the final ISA that the reads bracket
-  exactly the measured instructions, including the wait that consumes the last result.
+  whose calibrated REALTIME interval, including a validated resolution bound, implies more (wrap). Prove in the final ISA that the reads bracket
+  exactly the measured instructions, with start REALTIME completion before cycle reads and waits consuming final results.
 - Effective clock per wave = Δcycles ÷ Δrealtime-seconds. It must match the profile target
   within 2%; otherwise the sample's clock state is unverified.
 - Subtract only the median of a same-dispatch, same-profile empty region (two adjacent

@@ -370,14 +370,38 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
 def cmd_corpus_build(args: argparse.Namespace) -> int:
     """Merge every collected .foz for a game into one deduplicated corpus."""
+    if getattr(args, 'inventory_batches', 0) < 0:
+        raise TccError('--inventory-batches must be nonnegative')
     slugs = args.game.split(",") if args.game else [
         d.name for d in sorted((paths_mod.data_dir() / "foz").iterdir())
         if d.is_dir()
     ]
     results, failures = [], {}
+    inventory_failed = False
     for slug in slugs:
         try:
-            results.append(corpus_mod.build(slug, force=args.force))
+            result = corpus_mod.build(slug, force=args.force)
+            results.append(result)
+            from analysis.instruction_inventory import request_corpus_inventory
+
+            request = request_corpus_inventory(
+                slug, result.index_path, paths_mod.data_dir() / 'analysis' / 'instruction_inventory' / 'requests'
+            )
+            print(f'{slug}: ISA instruction inventory requested; recorded replay pending ({request})')
+            if getattr(args, 'inventory_batches', 0):
+                from analysis.foz_instruction_worker import process
+
+                inventory_session = session_mod.Session.create(slug, 'corpus-instruction-inventory')
+                try:
+                    progress = process(inventory_session, result.foz_path,
+                                       paths_mod.data_dir() / 'analysis/instruction_inventory/compiled',
+                                       max_batches=args.inventory_batches)
+                    print(f'{slug}: ISA inventory {progress}')
+                except TccError as exc:
+                    inventory_failed = True
+                    failures[slug] = f'corpus built; instruction inventory remains pending: {exc}'
+                finally:
+                    inventory_session.close()
         except corpus_mod.CorpusError as exc:
             failures[slug] = str(exc)
 
@@ -389,7 +413,7 @@ def cmd_corpus_build(args: argparse.Namespace) -> int:
               f"(best single {best:,}, {pct}) {r.foz_path}")
     for slug, why in sorted(failures.items()):
         print(f"{slug:<18} SKIPPED  {why}", file=sys.stderr)
-    return 1 if failures and not results else 0
+    return 1 if inventory_failed or (failures and not results) else 0
 
 
 def cmd_corpus_reindex(args: argparse.Namespace) -> int:
@@ -801,6 +825,8 @@ def _add_corpus_parser(sub: argparse._SubParsersAction, common: argparse.Argumen
     p = corpus_sub.add_parser("build", parents=[common])
     p.add_argument("--game", default=None, help="comma-separated slugs (default: everything collected)")
     p.add_argument("--force", action="store_true", help="rebuild an existing corpus")
+    p.add_argument('--inventory-batches', type=int, default=1,
+                   help='bounded ISA compilation batches per game after build (default 1; 0 queues only)')
     p.set_defaults(func=cmd_corpus_build)
 
     p = corpus_sub.add_parser("show", parents=[common])
@@ -1127,6 +1153,24 @@ def _drawtime_report(session, label: str, inventory_label: str | None, frames: s
     return result
 
 
+def _publish_replay_instructions(session, label: str) -> Path:
+    from analysis.replay_instruction_inventory import publish
+
+    replay_root = Path(session.root) / 'captures' / 'replay' / label
+    snapshot = publish(replay_root / 'drawtime', session.game, label,
+                       replay_root / 'instruction-inventory')
+    for path in snapshot.iterdir():
+        session.record_artifact(path, kind='replay_instruction_inventory',
+                                producer='analysis.replay_instruction_inventory')
+    print(f'replay-only instruction CSV: {snapshot / "replay-instructions.csv"}')
+    return snapshot
+
+
+def cmd_capture_instruction_inventory(args: argparse.Namespace) -> int:
+    _publish_replay_instructions(session_mod.Session.load(args.session), args.label)
+    return 0
+
+
 def cmd_capture_drawtime(args: argparse.Namespace) -> int:
     from launcher import capture as capture_mod
     session = session_mod.Session.load(args.session)
@@ -1141,6 +1185,8 @@ def cmd_capture_drawtime(args: argparse.Namespace) -> int:
         print(f"{args.label}: counter group {g['group']} ({', '.join(g['names'])}): {len(g['rows'])} query rows")
         return 0
     _drawtime_report(session, args.label, args.inventory_label, args.report_frames)
+    if args.isa:
+        _publish_replay_instructions(session, args.label)
     return 0
 
 
@@ -1154,6 +1200,11 @@ def _add_capture_parser(sub: argparse._SubParsersAction, common: argparse.Argume
     p_cap = sub.add_parser("capture", parents=[common],
                            help="option B: replay GFXReconstruct captures under compiler profiles")
     cap_sub = p_cap.add_subparsers(dest="capture_action", required=True)
+    p = cap_sub.add_parser('instruction-inventory', parents=[common],
+                          help='feed the separate instruction CSV from an existing --isa scene replay')
+    p.add_argument('--session', required=True)
+    p.add_argument('--label', required=True)
+    p.set_defaults(func=cmd_capture_instruction_inventory)
     p = cap_sub.add_parser("replay", parents=[common])
     p.add_argument("--session", required=True)
     p.add_argument("--file", required=True, help=".gfxr capture (e.g. from `tcc bench run --capture gfxr`)")
@@ -1318,6 +1369,30 @@ def cmd_isa_repeat_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_isa_inventory_ingest(args: argparse.Namespace) -> int:
+    from analysis.compiled_instruction_inventory import ingest
+    from analysis.foz_compile_index import job_identity
+    from analysis.instruction_inventory import measured_map
+
+    identity = job_identity(args.foz, args.replayer, args.compiler, args.profile,
+                            args.selection, args.environment,
+                            paths_mod.repo_root() / 'src/analysis/instruction_inventory.py')
+    result = ingest(args.root, args.game, identity, args.dump, args.stats, args.coverage,
+                    measured_map(), replace_game=args.replace_game, cleanup=args.cleanup_staging)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_isa_inventory_build(args: argparse.Namespace) -> int:
+    from analysis.foz_instruction_worker import process
+
+    session = session_mod.Session.load(args.session)
+    corpus = args.foz if args.foz else corpus_mod.corpus_foz(session.game)
+    print(json.dumps(process(session, corpus, args.root, batch_size=args.batch_size,
+                             max_batches=args.max_batches, selection=args.selection), indent=2))
+    return 0
+
+
 def cmd_isa_metrics(args: argparse.Namespace) -> int:
     session = session_mod.Session.load(args.session)
     rows = isa_mod.parse_dir(session.subdir("isa") / args.driver)
@@ -1343,6 +1418,7 @@ def cmd_isa_diff(args: argparse.Namespace) -> int:
 
 def cmd_isa_costmodel(args: argparse.Namespace) -> int:
     import csv as csv_mod
+
     from analysis import costmodel
     ops = costmodel.load_ops()
     if args.file:
@@ -1471,6 +1547,27 @@ def _add_isa_parser(sub: argparse._SubParsersAction, common: argparse.ArgumentPa
     p_isa = sub.add_parser("isa", parents=[common],
                            help="disassemble shaders and count instruction classes")
     isa_sub = p_isa.add_subparsers(dest="isa_action", required=True)
+
+    p = isa_sub.add_parser('inventory-build', parents=[common],
+                          help='compile bounded Fossilize batches and resume the static instruction CSV')
+    p.add_argument('--session', required=True)
+    p.add_argument('--foz', type=Path, default=None)
+    p.add_argument('--selection', type=Path, default=None)
+    p.add_argument('--batch-size', type=int, default=16)
+    p.add_argument('--max-batches', type=int, default=1)
+    p.add_argument('--root', type=Path, default=paths_mod.data_dir() / 'analysis/instruction_inventory/compiled')
+    p.set_defaults(func=cmd_isa_inventory_build)
+
+    p = isa_sub.add_parser('inventory-ingest', parents=[common],
+                          help='hash and ingest an already compiled Fossilize batch into the static CSV')
+    p.add_argument('--game', required=True)
+    for name in ('foz', 'replayer', 'compiler', 'profile', 'selection', 'environment', 'dump', 'stats', 'coverage'):
+        p.add_argument(f'--{name}', type=Path, required=True)
+    p.add_argument('--root', type=Path,
+                   default=paths_mod.data_dir() / 'analysis' / 'instruction_inventory' / 'compiled')
+    p.add_argument('--replace-game', action='store_true', help='activate a changed corpus/compiler epoch for this game')
+    p.add_argument('--cleanup-staging', action='store_true', help='remove only marked job staging after publication')
+    p.set_defaults(func=cmd_isa_inventory_ingest)
 
     p = isa_sub.add_parser("extract", parents=[common])
     p.add_argument("--session", required=True)
@@ -1675,6 +1772,23 @@ def _add_microbench_parser(sub, common) -> None:
     p_mb = sub.add_parser("microbench", parents=[common],
                           help="self-contained microbenchmarks (one folder each)")
     mb_sub = p_mb.add_subparsers(dest="microbench")
+    p = mb_sub.add_parser("fma-operand", parents=[common],
+                          help="MB-065 independent runner build and target ISA compile")
+    p.add_argument("--session", required=True)
+    p.add_argument("--mode", required=True, choices=["build", "compile", "validate", "compare-loops", "calibration-fit"])
+    p.add_argument("--label", help="fresh compile artifact label")
+    p.add_argument("--compile-record", type=Path, help="passing compile record for validation")
+    p.add_argument("--plain-isa", type=Path, help="compare-loops: retained plain shader assembly")
+    p.add_argument("--clocked-isa", type=Path, help="compare-loops: retained instrumented assembly")
+    p.add_argument("--calibration-records", type=Path, help="calibration-fit: JSON blocks of timed record directories")
+    p.add_argument("--fault", action="store_true", help="validate the injected extra-FMA control")
+    p.add_argument("--control", choices=("normal", "zero-work", "partial-write", "corrupt-output"), default="normal",
+                   help="validate: output-oracle negative control")
+    p.add_argument("--pattern", type=int, choices=(0, 1, 2), default=0)
+    p.add_argument("--chains", type=int, choices=(1, 2, 4, 8, 16), default=8)
+    p.add_argument("--subgroup-size", type=int, choices=(32, 64), default=32)
+    p.add_argument("--clock", type=int, choices=(0, 8), default=0)
+    p.set_defaults(func=cmd_microbench_fma_operand)
     p = mb_sub.add_parser("vopd-operands", parents=[common],
                           help="A1 VOPD operand fixtures and exact-output kernel qualification")
     p.add_argument("--session", required=True)
@@ -1748,6 +1862,29 @@ def _add_microbench_parser(sub, common) -> None:
     p.add_argument("--memory", choices=["host", "vram"], default="host",
                    help="explore: buffer placement (host = system RAM over PCIe, as qualified)")
     p.set_defaults(func=cmd_microbench_fp32_vopd)
+
+
+def cmd_microbench_fma_operand(args: argparse.Namespace) -> int:
+    from microbench.fma_operand import build, calibration, compile, loop_compare, validate
+    session = session_mod.Session.load(args.session)
+    if args.mode == "build":
+        result = build.build(session)
+    elif args.mode == "compile":
+        result = compile.case(session, args.label, args.pattern, args.chains, args.subgroup_size, args.clock)
+    elif args.mode == "compare-loops":
+        if args.plain_isa is None or args.clocked_isa is None:
+            raise build.FmaOperandError("compare-loops requires --plain-isa and --clocked-isa")
+        result = loop_compare.record(session, args.label, args.plain_isa, args.clocked_isa, args.pattern, args.chains)
+    elif args.mode == "calibration-fit":
+        if args.calibration_records is None:
+            raise calibration.CalibrationError("calibration-fit requires --calibration-records")
+        result = calibration.record_fit(session, args.label, args.calibration_records)
+    else:
+        if args.compile_record is None:
+            raise build.FmaOperandError("validation requires --compile-record")
+        result = validate.case(session, args.label, args.compile_record, args.fault, args.control)
+    print(json.dumps(result, indent=2))
+    return 0
 
 
 def cmd_microbench_mechanisms(args: argparse.Namespace) -> int:

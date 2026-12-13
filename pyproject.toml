@@ -26,11 +26,12 @@ package-dir = { "" = "src" }
 packages = ["core", "core.schemas", "shader_extractor", "analysis", "benchmark",
             "launcher", "microbench", "microbench.fp32_vopd",
             "microbench.mechanisms", "microbench.pattern_attack",
-            "microbench.vopd_operands"]
+            "microbench.vopd_operands", "microbench.fma_operand"]
 py-modules = ["cli"]
 
 [tool.setuptools.package-data]
 "core" = ["schemas/*.schema.json"]
+"microbench.fma_operand" = ["*.comp", "*.cpp"]
 
 # ---------------------------------------------------------------------------
 # Lint. ruff was a declared dependency with no configuration and nothing running
@@ -66,5 +67,6 @@ ignore = ["E501", "B008", "RUF001"]
 # here explicitly: `testpaths = ["tests"]` alone does not reach a nested folder,
 # so a new microbenchmark's regressions would silently never run.
 testpaths = ["tests", "src/microbench/fp32_vopd/tests", "src/microbench/mechanisms/tests",
-             "src/microbench/pattern_attack/tests", "src/microbench/vopd_operands/tests"]
+             "src/microbench/pattern_attack/tests", "src/microbench/vopd_operands/tests",
+             "src/microbench/fma_operand/tests"]
 pythonpath = ["src"]

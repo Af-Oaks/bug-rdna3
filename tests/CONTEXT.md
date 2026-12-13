@@ -60,3 +60,20 @@ The C++ canary's exact oracle, Vulkan error handling, synchronization and actual
 | `test_capture.py` | The RGP overlay uses the container-safe driver and clears a stale trigger; the GFXR overlay starts on F10 and disables vkd3d descriptor buffers; `stock` profiles get the perf ICD and `custom` is refused; marks outside the window and malformed lines are skipped; screenshot comparison reports identity and the share of changed pixels; the mark script creates the trigger and ignores an expired armed profile; the combo overlay records frames with an RGP burst inside them; links pair RGP files with requests and the recording start (replay frames 41..161, offset -2), and a second press starts a second burst; the default mark creates both triggers; replays default to the capture driver configuration (perf ICD for stock, RGP tracer armed, no capture requested); the wrapper check reads each account's launch options; `bench run` preflight refuses a missing wrapper and an excluded anti-cheat title; capture policies parse; games status counts scenes and only clean replays |
 | `test_gpuguard.py` | A restricted dmesg falls back to the journal and still sees a gfx ring reset; an unreadable kernel log is unknown (None), never clean |
 | `test_mb040_dataflow_audit.py` | The static exp-use trace counts one VOPD encoding as one vector instruction, records an intervening wait, and rejects an overwritten exp destination |
+
+## Instruction inventory pipeline regressions (2026-11-09)
+
+`test_compiled_instruction_inventory.py` checks hash-bound batch ingestion, leading
+zeroes, percentages, repeated/overlapping selections, epoch replacement, retained
+evidence tampering and marked-only cleanup. `test_foz_instruction_worker.py` checks
+bounded resume, complete eligible denominators, failed/missing/reset/disk refusal,
+preserved attempts and the automatic corpus-build trigger. Replay tests cover
+separate snapshots and the `drawtime --isa` hook. A CPU child-process provenance
+test verifies explicit temporary logs leave normal session logs untouched.
+
+## Known problems, costs, and things I would flag
+
+These fixtures do not certify full-corpus coverage. Actual validation is recorded
+separately: SOTTR one pipeline/two bodies and a no-compilation repeat, plus offline
+AC6 processing of retained 203-pipeline/391-listing scene data. The CPU baseline's
+cost-model test still fails because historical static ISA fixtures are missing.

@@ -288,7 +288,8 @@ def rule_shared_rules(out: list[Violation]) -> None:
             out.append(Violation("shared-rules", f"docs/{name}", 0,
                                  "procedure belongs in .rules; preserve the old file in attic"))
     for name in ("increment", "claim-audit", "bench-deterministic", "run-experiment",
-                 "profile-audit", "context-sync", "foz-capture", "preproject-build"):
+                 "profile-audit", "context-sync", "foz-capture", "preproject-build",
+                 "tcc-writing-ptbr", "local-ai-swarm"):
         canonical = directory / "skills" / name / "SKILL.md"
         if not canonical.is_file():
             out.append(Violation("shared-rules", _rel(canonical), 0, "missing research skill"))

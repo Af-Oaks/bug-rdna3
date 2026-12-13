@@ -78,3 +78,42 @@ def test_missing_pdf_is_failed_not_crashed(tmp_path):
     (tmp_path / "PRE_PROJETO_v6.tex").write_text("src")
     result = tool.validate(6, tmp_path, run=fake_run())
     assert result["status"] == "failed" and result["problems"] == ["pdf missing"]
+
+
+def test_tcc1_prefix_discovery_and_allocation(tmp_path):
+    tool = load()
+    (tmp_path / "TCC1_v1.tex").write_text("v1 tcc1")
+    assert [n for n, _ in tool.discover(tmp_path, prefix="TCC1_v")] == [1]
+    nxt = tool.create_next(tmp_path, prefix="TCC1_v")
+    assert nxt.name == "TCC1_v2.tex" and nxt.read_text() == "v1 tcc1"
+
+
+def test_folder_revisions_discover_copy_and_validate(tmp_path):
+    tool = load()
+    v6 = tmp_path / "TCC1_v6"
+    v6.mkdir()
+    (v6 / "TCC1_v6.tex").write_text("v6 body")
+    v7 = tmp_path / "TCC1_v7"
+    v7.mkdir()
+    (v7 / "main.tex").write_text("main v7")
+    (v7 / "01-intro.tex").write_text("intro v7")
+    (v7 / "references.bib").write_text("@misc{a}")
+    (v7 / "main.aux").write_text("ignored build artifact")
+
+    assert [(n, p.relative_to(tmp_path).as_posix()) for n, p in tool.discover(tmp_path, prefix="TCC1_v")] == [
+        (6, "TCC1_v6/TCC1_v6.tex"),
+        (7, "TCC1_v7/main.tex"),
+    ]
+    nxt = tool.create_next(tmp_path, prefix="TCC1_v")
+    assert nxt == tmp_path / "TCC1_v8" / "main.tex"
+    assert nxt.read_text() == "main v7"
+    assert (tmp_path / "TCC1_v8" / "01-intro.tex").read_text() == "intro v7"
+    assert (tmp_path / "TCC1_v8" / "references.bib").read_text() == "@misc{a}"
+    assert not (tmp_path / "TCC1_v8" / "main.aux").exists()
+
+    (tmp_path / "TCC1_v8" / "main.pdf").write_bytes(b"%PDF")
+    (tmp_path / "TCC1_v8" / "main.log").write_text("Output written on main.pdf (24 pages).\n")
+    result = tool.validate(8, tmp_path, run=fake_run(pages="24"), prefix="TCC1_v")
+    assert result["status"] == "ok" and result["pages"] == 24
+    out = tool.record(result, tmp_path, prefix="TCC1_v")
+    assert out == tmp_path / "TCC1_v8" / "TCC1_v8.validation.json"

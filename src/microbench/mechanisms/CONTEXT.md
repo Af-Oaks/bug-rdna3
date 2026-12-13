@@ -1,5 +1,25 @@
 # `mechanisms/` — controlled microbenchmark ladders
 
+Current correction (2026-11-10): CLOCK=8 completes REALTIME starts before the
+cycle pairs. Raw readers now retain equal empty endpoints as unresolved
+quantized data, while rejecting reversed/poisoned fields. Timing analysis needs
+both an independent frequency interval and a resolution bound; it carries d±q
+uncertainty through wrap, effective-clock and dispatch-span checks. Frequency
+fitting alone leaves q unestablished. The recorded quiet-fit owner now retains
+absolute endpoints and derives a GCD upper bound under a frozen uniform-step
+counter model, verifying host order, counter epoch and raw provenance. Fresh
+quiet battery `mb039e_twin01` completed 10/10 valid runs for both same-dispatch
+CLOCK=8 candidates (`MB-039e-s0.twin_low`, `MB-039e-s1.twin_low`), fitting
+`REALTIME` to `99.911–99.933 MHz` with `resolution_bound_ticks = 1`,
+`empty_overhead_cycles = 8.0`, and `50.55`/`50.16` (`s0`) and `59.05`/`59.05`
+(`s1`) counted cycles/pass (`stock@64`/`stock-wave32@32`), while CLOCK=8 adds
+`+2.45%` to `+5.05%` dispatch time at `iterations = 4096` (`practical_regression`
+against the 2% perturbation gate). Generic `_twin` batteries `p1rem_b13`–`p1rem_b18`
+completed all remaining eligible generic twins (`150/164` complete with 10 valid
+runs; `14/164` deterministically refused by `bracket_audit_generic` in recorded
+`plan.json` files). Earlier paragraphs below describe their recorded dates and
+are superseded where this correction applies.
+
 ## Clocked twins (2026-11-05, plan MICROBENCH_CORPUS_GFXR_PLAN step 1.2)
 
 - **Kernels.** 48 kernels carry a `TWIN_*` block (every timed kernel except
@@ -627,3 +647,190 @@ exact form (operands loaded from the input; the loop advances DEPTH per pass). Q
 `join_t2_mb064` (10/10 x 5): every pattern 4.99 cycles per step; the MB-036u form 5.24. Operand kind
 and interleaving do not change the 5-cycle latency; MB-036u's ~7 cycles per pass-step came from the
 per-pass loop overhead (~34-41 cycles, a taken back-edge), which the cost model now carries.
+
+## Phase 1 report and calibration correction (2026-11-09)
+
+`progress.audit()` and `scripts/audit_phase1_pending.py` count retained complete
+unit reports separately from twin qualification; the audit is read-only apart from its
+fresh output JSON. `clock_twin.summarize_slot()` requires independent per-session
+REALTIME calibration and a real empty-twin sample. The present report paths estimate
+frequency from `timestamp_period_ns` and provide no independent calibration, so their
+qualification verdict now fails closed. Counted fits require empty stamps and remain
+explicitly exploratory. `extension_diagnostic()` quantifies a conditional fixed-overhead
+hypothesis under the existing dispatch-cycle budget; it is not a measured result.
+[Correction and current count](../../../docs/findings/rdna3-behavior/INCREMENTS.md#phase-1-run-count-and-twin-calibration-correction-2026-11-09).
+
+## Known problems, costs, and things I would flag
+
+The realtime calibration owner, timed calibration experiment, perturbation fixes and
+pending Phase 1 runs are not implemented or validated. Old twin reports are retained but
+cannot establish their previous qualification. Reports depend on raw run directories;
+retention must not remove evidence needed for reproducibility. MB-065 is not defined.
+
+The twin bracket check now compares every natural-loop block, its edges and header,
+not only the selected work block. CFG self-loops exclude preheaders and unreachable
+blocks do not affect dominance. The retained MB-047 30-listing static audit still
+passes after this correction. For MB-050/051 a restricted scalar register-reuse
+comparison is diagnostic only: preheader live-in equality remains unproven and the
+gate still refuses those units.
+
+## Known problems, costs, and things I would flag
+
+Historical twin bracket verdicts did not run the full-CFG gate and must be re-audited.
+Calibration, perturbation and the remaining units still require the work noted above.
+
+The retention planner explicitly protects MB-060/061 static ISA listings used by the
+cost-model known-answer test's dynamically constructed glob. This protects any future
+listings; already missing artifacts still need to be regenerated or recovered.
+
+## Known problems, costs, and things I would flag
+
+Clock calibration, affected twin fixes, pending runs and full retention recovery remain
+open; the retention planner cannot restore previously deleted evidence.
+
+`clock_stamps.fit_realtime_frequency()` performs only the CPU arithmetic for a future
+independent calibration: a per-block linear fit with an intercept and whole-block
+bootstrap. It explicitly does not validate the raw recorded source or enable the twin
+gate. Synthetic tests distinguish shader frequency from Vulkan timestamp frequency and
+reject nonlinear, under-replicated and too-short samples.
+
+## Known problems, costs, and things I would flag
+
+No recorded per-session calibration collector or gate integration exists yet. The
+calculator must not be interpreted as a calibrated hardware result.
+
+Twin loop comparisons expand scalar/vector register ranges before checking individual
+register aliases; a mismatched scalar use of a range member is rejected. Historical
+bracket outcomes predating this alias correction are not retroactively qualified.
+
+## Known problems, costs, and things I would flag
+
+A complete historical re-audit and independent REALTIME calibration are still pending.
+
+`scripts/audit_historical_twins.py` rechecked the latest complete generic twin report
+per unit: 1,084/1,084 retained static cells pass the current CFG/range/alias gate with
+matching plan digests. This excludes special MB-039 clock-twin units and does not
+establish calibration or timing equivalence.
+
+## Known problems, costs, and things I would flag
+
+The separate `scripts/audit_mb039_twins.py` audit checks all eight retained
+MB-039 serial/unit/wave-size pairs against their recorded code digests and the
+current special bracket gate; all pass the static gate.
+
+Refused units and runtime clock calibration remain open. The MB-039 static audit
+does not establish timing equivalence or independently calibrate REALTIME.
+
+`scripts/audit_pending_quiet_runs.py` checks the existing quiet owner records for
+pending units by individual plan and hashes available record and step evidence.
+It does not combine attempts, decide whether a run may be resumed, or qualify
+timing. The latest audit found two valid, one invalid and one incomplete MB-024b
+run directory in `p1rem_b12`.
+
+## Known problems, costs, and things I would flag
+
+New calibration collection and actual GPU qualification remain unimplemented; the
+pending-run audit relies on the quiet owner's existing integrity checks.
+
+The quiet collector checks each required cache flush against the frozen plan's
+two-pass byte count. Missing, short or non-integer flush records invalidate the
+run. A recheck found 159/159 formerly completed report/plan combinations retain
+their required valid-run count; this does not qualify the twins. The quiet owner
+source changed, so old frozen plans cannot be used for new execution.
+
+## Known problems, costs, and things I would flag
+
+The flush record checks the recorded byte count, not an independent hardware
+cache-state measurement. REALTIME calibration and twin perturbation remain open.
+
+`realtime_calibration.py` now prepares a source-identified CLOCK=0/6 calibration
+specimen, captures three levels with one wave and one dispatch per timestamp, and
+checks the raw artifacts, two output oracles and frozen identity. Fresh max-profile
+twin plans rehearse this work and steps capture it before the cache flush; the quiet
+collector requires its evidence. The standalone `fit_realtime_calibration.py`
+fits one fixed repetition per independent valid run. This is CPU-tested, not
+GPU-tested, and the exploratory fit cannot enable twin qualification.
+
+## Known problems, costs, and things I would flag
+
+The calibration specimen's real timing range, linearity, overhead and resource
+requirements need a GPU rehearsal. The fitter checks workload device/driver and
+runner identity against the calibration evidence, but has not exercised this on
+new GPU records and does not apply an uncertainty-aware twin gate. Older plans and
+measurements do not gain a retrospective calibration. Adding calibration changes
+the quiet owner and requires fresh plans; extra capture data and preparation cost
+must be considered alongside the 20 GiB disk reserve.
+
+Twin reports use available same-unit REALTIME fits and test both 95% frequency
+bounds, including wrap and span checks. The stamp decoder validates all rows before
+computing an overhead median. `scripts/report_clock_twins.py` writes fresh reports
+without replacing the original report or the standard summary. Existing empty twins
+measure a separate dispatch; the report cannot pass the required same-dispatch
+empty-region gate until a new instrument and ISA audit establish it.
+
+## Known problems, costs, and things I would flag
+
+Calibration and interval checks are CPU-tested but lack a new hardware validation.
+No existing twin supplies the required same-dispatch empty region. A bootstrap
+interval does not account for unmodeled systematic calibration errors. The report
+is not a confirmatory latency result and the 23 pending units and MB-065 remain.
+
+The MB-039 shader has an experimental `CLOCK=8` form which records two extra raw
+same-dispatch cycle endpoints in a marked, losslessly packed version of its existing
+row. `clock_stamps.decode_same_dispatch` rejects unmarked rows and recovers the
+ordinary measured row plus raw empty endpoints. `audit_same_dispatch_candidate`
+checks read adjacency and the existing bracket only as a diagnostic: it always
+refuses qualification until final-ISA dataflow to the packed store is proven.
+GLSL/SPIR-V and CPU decoding tests pass; no new GPU compilation or dispatch ran.
+
+## Known problems, costs, and things I would flag
+
+At that prototype stage `CLOCK=8` was not yet a planned or qualified ladder. Final-ISA packing dataflow,
+oracle/fault controls, perturbation, calibration and quiet-run validation remain.
+The poison sentinel can reject a rare legitimate packed word. Disk availability
+is below the 20 GiB reserve; do not start the GPU campaign until space is restored.
+
+`clock_packing_audit.py` symbolically traces the supported scalar bit operations
+and moves into two 16-byte stores. On a retained compile-only simulated Navi 31
+fixture it matches all four cycle endpoints, both REALTIME values, subgroup size
+and marker; negative fixtures fail closed. The shim device is not the project's
+Navi 32 and did not execute a shader. The combined candidate audit still refuses
+qualification even when this diagnostic matches.
+
+## Known problems, costs, and things I would flag
+
+That bit-flow diagnostic alone does not prove CFG reachability, store-address stability,
+async completion, uploaded bytes, or the actual GPU's compiler output. Calibration,
+perturbation, campaign runs and storage reserve remain open.
+
+The experimental packed CLOCK=8 row is superseded by a versioned 64-byte row:
+work and same-dispatch empty pairs each retain raw cycle and REALTIME endpoints.
+`run.dispatch(clock=2)` binds the larger buffer, checks the variant manifest and
+registers `record.json`; the runner and decoder reject malformed rows. The report
+checks each pair's calibrated wrap bound and subtracts the empty median from its
+own dispatch. Fresh MB-039e serial/independent low-occupancy plans gate on reported
+ISA and an extra-FMA fault, and reports require session artifact hashes as well as
+the usual independent calibration, clock and equivalence checks.
+
+## Known problems, costs, and things I would flag
+
+Only CPU tests, SPIR-V validation and a simulated Navi 31 compile have exercised
+the extended format. No new actual-device plan, fault, calibration or timing has
+run; the two new units are unmeasured. The 23 generic twins, MB-065 and drive-space
+reserve remain open. A reported ISA audit does not establish uploaded bytes.
+
+`clock_path_audit.py` checks, for a deliberately narrow supported ISA subset,
+ordered clock-read dominance, no intermediate clock-register clobber, REALTIME
+waits, adjacent relative stores and waited address loads. It reruns the packing
+bit model scoped to the final packing block. The simulated Navi 31 fixture passes;
+branch, wait, address and out-of-block negative fixtures fail. The combined audit
+still returns not qualified, and plan identity hashes this audit code.
+
+## Known problems, costs, and things I would flag
+
+This proves properties only of a reported assembly listing under its restricted
+model. Runtime descriptor binding, actual Navi 32 and uploaded code, GPU execution,
+calibration and nonperturbation remain unverified. Actual serial wave64
+execution exposed equal empty ticks; new raw checks retain them without assigning
+a duration. Actual resolution/frequency calibration and quiet timing remain open. CLOCK=8
+has no qualified timing result; the drive reserve has been restored.

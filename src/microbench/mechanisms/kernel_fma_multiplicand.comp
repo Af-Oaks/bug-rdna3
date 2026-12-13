@@ -9,8 +9,8 @@
 #if GUARD != 0 && GUARD != 1
 #error "GUARD must be 0 or 1"
 #endif
-#if CLOCK < 0 || CLOCK > 7
-#error "CLOCK must be 0 through 7"
+#if CLOCK < 0 || CLOCK > 8
+#error "CLOCK must be 0 through 8"
 #endif
 #if CLOCK != 0
 #extension GL_ARB_shader_clock : require
@@ -40,8 +40,12 @@ void main() {
     // Only the positive exact-oracle workload is supported by the clock twin.
     if (any(lessThanEqual(input_value, vec4(0.0))) || one.x < 1.0) return;
 #endif
-#if CLOCK == 1 || CLOCK == 2 || CLOCK == 6 || CLOCK == 7
+#if CLOCK == 1 || CLOCK == 2 || CLOCK == 6 || CLOCK == 7 || CLOCK == 8
     uvec2 r0 = clockRealtime2x32EXT();
+#if CLOCK == 8
+    // Complete the asynchronous REALTIME start before its cycle bracket.
+    if (r0.y == 0xffffffffu) return;
+#endif
 #if CLOCK != 7
     uvec2 c0 = clock2x32ARB();
 #endif
@@ -87,7 +91,7 @@ void main() {
 #endif
     float threshold = uintBitsToFloat(0x3f000000u + (c0.x & 1u));
 #endif
-#if CLOCK == 1 || CLOCK == 3 || CLOCK == 4 || CLOCK == 5 || CLOCK == 6 || CLOCK == 7
+#if CLOCK == 1 || CLOCK == 3 || CLOCK == 4 || CLOCK == 5 || CLOCK == 6 || CLOCK == 7 || CLOCK == 8
 #if CLOCK == 4 || CLOCK == 5 || CLOCK == 7
     bool valid = all(greaterThanEqual(a, vec2(threshold)));
 #else
@@ -105,10 +109,19 @@ void main() {
 #if CLOCK == 4 || CLOCK == 5 || CLOCK == 7
     valid = valid && prevalid;
 #endif
-#if CLOCK == 5 || CLOCK == 6 || CLOCK == 7
+#if CLOCK == 5 || CLOCK == 6 || CLOCK == 7 || CLOCK == 8
     if (!valid) return;
     uvec2 c1 = clock2x32ARB();
     uvec2 r1 = clockRealtime2x32EXT();
+#if CLOCK == 8
+    // Independently bracket the adjacent empty pair in REALTIME. This makes its
+    // 20-bit wrap guard measurable without extending the work's time interval.
+    uvec2 empty_r0 = clockRealtime2x32EXT();
+    if (empty_r0.y == 0xffffffffu) return;
+    uvec2 empty0 = clock2x32ARB();
+    uvec2 empty1 = clock2x32ARB();
+    uvec2 empty_r1 = clockRealtime2x32EXT();
+#endif
 #else
     uvec2 c1 = uvec2(0u), r1 = uvec2(0u);
     if (valid) {
@@ -124,11 +137,19 @@ void main() {
     uvec2 r1 = clockRealtime2x32EXT();
 #endif
     dst.data[gid] = vec4(a, input_value.zw);
-#if CLOCK == 1 || CLOCK == 3 || CLOCK == 4 || CLOCK == 5 || CLOCK == 6 || CLOCK == 7
+#if CLOCK == 1 || CLOCK == 3 || CLOCK == 4 || CLOCK == 5 || CLOCK == 6 || CLOCK == 7 || CLOCK == 8
     if (valid && subgroupElect()) {
         uint wave = gl_WorkGroupID.x * gl_NumSubgroups + gl_SubgroupID;
+#if CLOCK == 8
+        // Versioned 64-byte row: both pairs retain raw cycle and REALTIME ends.
+        stamps.w[4u * wave] = uvec4(c0.x, c1.x, r0.x, r0.y);
+        stamps.w[4u * wave + 1u] = uvec4(r1.x, r1.y, gl_SubgroupSize, 0u);
+        stamps.w[4u * wave + 2u] = uvec4(empty0.x, empty1.x, empty_r0.x, empty_r0.y);
+        stamps.w[4u * wave + 3u] = uvec4(empty_r1.x, empty_r1.y, gl_SubgroupSize, 0xa5c30001u);
+#else
         stamps.w[2u * wave] = uvec4(c0.x, c1.x, r0.x, r0.y);
         stamps.w[2u * wave + 1u] = uvec4(r1.x, r1.y, gl_SubgroupSize, 0u);
+#endif
     }
 #elif CLOCK == 2
     if (subgroupElect()) {

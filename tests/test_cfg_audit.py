@@ -44,8 +44,35 @@ def test_fma_outside_loop_or_second_loop_fails():
     assert not cfg_audit.mb047_audit(BRANCH.replace("\ts_mov_b32 s5, 0", "\ts_mov_b32 s5, 0\n\tv_fma_f32 v9, s0, v9, v3"),
                                      "branch")["passed"]
     two_loops = BRANCH.replace("BB0_8:\n", "BB0_7:\n\ts_cbranch_scc0 .LBB0_7\nBB0_8:\n")
+    two_loops = two_loops.replace("s_cbranch_scc1 .LBB0_8", "s_cbranch_scc1 .LBB0_7")
     assert not cfg_audit.mb047_audit(two_loops, "branch")["passed"]
 
 
 def test_select_mode_wants_one_block():
     assert not cfg_audit.mb047_audit(BRANCH, "select")["passed"]
+
+
+def test_self_loop_does_not_absorb_preheader():
+    assembly = 'BB0:\n s_mov_b32 s0, 0\nBB1:\n s_add_u32 s0, s0, 1\n s_cbranch_scc1 BB1\nBB2:\n s_endpgm\n'
+    loops = cfg_audit.natural_loops(cfg_audit.basic_blocks(assembly))
+    assert len(loops) == 1
+    assert loops[0]['body'] == ['BB1']
+
+
+def test_unreachable_textual_predecessor_does_not_break_loop_dominance():
+    assembly = '''\
+BB0:
+ s_branch BB2
+ s_set_inst_prefetch_distance 2
+BB1:
+ v_add_f32_e32 v0, v0, v1
+BB2:
+ s_cmp_lt_u32 s0, s1
+ s_cbranch_scc1 BB1
+BB3:
+ s_endpgm
+'''
+    blocks = cfg_audit.basic_blocks(assembly)
+    loops = cfg_audit.natural_loops(blocks)
+    assert len(loops) == 1 and set(loops[0]['body']) == {'BB1', 'BB2'}
+    assert 'BB0+' not in cfg_audit.dominators(blocks)

@@ -68,3 +68,14 @@ def test_directories_a_tool_builds_in_code_are_kept(tmp_path):
                                   'p = f"mb050_static01_static_v{value}_{profile}"\n')
     keep = {r["name"] for r in retention.plan(mech, [], [code]) if r["action"] == "keep"}
     assert keep == {"qqf01_b17_MB-1.full_static_v1_stock", "mb050_static01_static_v1_stock"}
+
+
+def test_latency_static_listings_used_by_dynamic_costmodel_glob_are_kept(tmp_path):
+    mech = tmp_path / 'mechanisms'
+    listing = 's1_MB-060-fadd_20261104_static_v16_stock-w64'
+    other = 's1_MB-059-other_20261104_static_v16_stock-w64'
+    run(mech, listing)
+    run(mech, other)
+    rows = {r['name']: r for r in retention.plan(mech, [], [])}
+    assert rows[listing]['action'] == 'keep'
+    assert rows[other]['action'] == 'delete'

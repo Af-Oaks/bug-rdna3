@@ -462,6 +462,8 @@ def replay_stats(
     whitelist: Path | None = None,
     module_cache_mb: int = 0,
     single_process: bool = False,
+    log_dir: Path | None = None,
+    overall_timeout_s: float | None = None,
 ) -> ReplayResult:
     """Run the patched replayer (REPLAY_TOOL) --enable-pipeline-stats against foz_path.
 
@@ -519,10 +521,12 @@ def replay_stats(
     # --timeout-seconds is *per pipeline*; this outer bound is a safety net against
     # the whole process wedging. Million-pipeline titles legitimately take hours.
     proc = provenance.run_recorded(
-        session, step, argv, env=env, timeout=max(12 * 3600, timeout_s * 200)
+        session, step, argv, env=env,
+        timeout=overall_timeout_s if overall_timeout_s is not None else max(12 * 3600, timeout_s * 200),
+        **({'log_dir': log_dir} if log_dir is not None else {}),
     )
 
-    stderr_log = session.subdir("logs") / f"{step.replace('/', '_').replace(' ', '_')}.stderr.log"
+    stderr_log = (log_dir if log_dir is not None else session.subdir("logs")) / f"{step.replace('/', '_').replace(' ', '_')}.stderr.log"
     failure_count = 0
     if stderr_log.is_file():
         with stderr_log.open(encoding="utf-8", errors="replace") as stream:

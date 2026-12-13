@@ -21,6 +21,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "docs" / "faculdade" / "preprojeto"
+DEFAULT_PREFIX = "PRE_PROJETO_v"
+TARGETS = {
+    "preprojeto": (ROOT / "docs" / "faculdade" / "preprojeto", "PRE_PROJETO_v"),
+    "tcc1": (ROOT / "docs" / "faculdade" / "tcc1", "TCC1_v"),
+}
 PATTERN = re.compile(r"^PRE_PROJETO_v(\d+)\.tex$")
 LATEXMK = ["latexmk", "-pdf", "-interaction=nonstopmode", "-halt-on-error", "-file-line-error"]
 LOG_FAILURES = (
@@ -34,45 +39,76 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def discover(src_dir: Path = SRC_DIR) -> list[tuple[int, Path]]:
-    found = []
-    for path in sorted(src_dir.glob("PRE_PROJETO_v*.tex")) if src_dir.is_dir() else []:
-        match = PATTERN.match(path.name)
-        if match:
-            found.append((int(match.group(1)), path))
-    return sorted(found)
+def discover(src_dir: Path = SRC_DIR, prefix: str = DEFAULT_PREFIX) -> list[tuple[int, Path]]:
+    found: dict[int, Path] = {}
+    if not src_dir.is_dir():
+        return []
+    flat_pat = re.compile(rf"^{re.escape(prefix)}(\d+)\.tex$")
+    dir_pat = re.compile(rf"^{re.escape(prefix)}(\d+)$")
+    for path in sorted(src_dir.iterdir()):
+        if path.is_file():
+            match = flat_pat.match(path.name)
+            if match:
+                found[int(match.group(1))] = path
+        elif path.is_dir():
+            match = dir_pat.match(path.name)
+            if match:
+                rev = int(match.group(1))
+                for candidate in (path / "main.tex", path / f"{prefix}{rev}.tex"):
+                    if candidate.is_file():
+                        found[rev] = candidate
+                        break
+    return sorted(found.items())
 
 
-def next_revision(src_dir: Path = SRC_DIR) -> int:
-    revisions = discover(src_dir)
+def resolve_revision(rev: int, src_dir: Path = SRC_DIR, prefix: str = DEFAULT_PREFIX) -> Path | None:
+    for number, path in discover(src_dir, prefix=prefix):
+        if number == rev:
+            return path
+    return None
+
+
+def next_revision(src_dir: Path = SRC_DIR, prefix: str = DEFAULT_PREFIX) -> int:
+    revisions = discover(src_dir, prefix=prefix)
     return (revisions[-1][0] + 1) if revisions else 1
 
 
-def create_next(src_dir: Path = SRC_DIR) -> Path:
-    revisions = discover(src_dir)
+def create_next(src_dir: Path = SRC_DIR, prefix: str = DEFAULT_PREFIX) -> Path:
+    revisions = discover(src_dir, prefix=prefix)
     if not revisions:
-        raise SystemExit(f"no PRE_PROJETO_v<N>.tex under {src_dir}; nothing to copy from")
-    number = revisions[-1][0] + 1
-    target = src_dir / f"PRE_PROJETO_v{number}.tex"
+        raise SystemExit(f"no {prefix}<N>.tex under {src_dir}; nothing to copy from")
+    prev_rev, prev_tex = revisions[-1]
+    number = prev_rev + 1
+    if prev_tex.parent != src_dir:
+        target_dir = src_dir / f"{prefix}{number}"
+        if target_dir.exists():
+            raise SystemExit(f"refusing to overwrite {target_dir}")
+        target_dir.mkdir(parents=True)
+        for item in sorted(prev_tex.parent.iterdir()):
+            if item.is_file() and item.suffix in (".tex", ".bib"):
+                dest_name = f"{prefix}{number}.tex" if item.name == f"{prefix}{prev_rev}.tex" else item.name
+                shutil.copyfile(item, target_dir / dest_name)
+        return target_dir / ("main.tex" if prev_tex.name == "main.tex" else f"{prefix}{number}.tex")
+    target = src_dir / f"{prefix}{number}.tex"
     if target.exists():
         raise SystemExit(f"refusing to overwrite {target}")
-    shutil.copyfile(revisions[-1][1], target)
+    shutil.copyfile(prev_tex, target)
     return target
 
 
-def build(rev: int, src_dir: Path = SRC_DIR, run=subprocess.run) -> dict:
-    tex = src_dir / f"PRE_PROJETO_v{rev}.tex"
-    if not tex.is_file():
-        raise SystemExit(f"missing {tex}")
-    proc = run([*LATEXMK, tex.name], cwd=src_dir, capture_output=True, text=True)
-    return {"command": [*LATEXMK, tex.name], "returncode": proc.returncode,
+def build(rev: int, src_dir: Path = SRC_DIR, run=subprocess.run, prefix: str = DEFAULT_PREFIX) -> dict:
+    tex = resolve_revision(rev, src_dir=src_dir, prefix=prefix)
+    if tex is None or not tex.is_file():
+        raise SystemExit(f"missing {src_dir / f'{prefix}{rev}.tex'}")
+    proc = run([*LATEXMK, tex.name], cwd=tex.parent, capture_output=True, text=True, errors="replace")
+    return {"command": [*LATEXMK, tex.name], "cwd": str(tex.parent), "returncode": proc.returncode,
             "stderr_tail": proc.stderr[-2000:]}
 
 
-def validate(rev: int, src_dir: Path = SRC_DIR, run=subprocess.run) -> dict:
+def validate(rev: int, src_dir: Path = SRC_DIR, run=subprocess.run, prefix: str = DEFAULT_PREFIX) -> dict:
     """Judge the built artifact, not the build's exit code alone."""
-    base = src_dir / f"PRE_PROJETO_v{rev}"
-    tex, pdf, log = base.with_suffix(".tex"), base.with_suffix(".pdf"), base.with_suffix(".log")
+    tex = resolve_revision(rev, src_dir=src_dir, prefix=prefix) or (src_dir / f"{prefix}{rev}.tex")
+    pdf, log = tex.with_suffix(".pdf"), tex.with_suffix(".log")
     result: dict = {"revision": rev, "tex": str(tex), "pdf": str(pdf), "problems": []}
     if not pdf.is_file():
         result["problems"].append("pdf missing")
@@ -102,14 +138,18 @@ def validate(rev: int, src_dir: Path = SRC_DIR, run=subprocess.run) -> dict:
     return result
 
 
-def record(result: dict, src_dir: Path = SRC_DIR) -> Path:
-    out = src_dir / f"PRE_PROJETO_v{result['revision']}.validation.json"
+def record(result: dict, src_dir: Path = SRC_DIR, prefix: str = DEFAULT_PREFIX) -> Path:
+    tex = resolve_revision(result["revision"], src_dir=src_dir, prefix=prefix)
+    out_dir = tex.parent if tex is not None else src_dir
+    out = out_dir / f"{prefix}{result['revision']}.validation.json"
     out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return out
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--target", choices=sorted(TARGETS), default="preprojeto",
+                    help="document family (default: preprojeto)")
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="list revisions with hashes")
     sub.add_parser("new", help="copy the highest revision to the next number")
@@ -117,22 +157,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--rev", type=int, help="revision number (default: highest)")
     p.add_argument("--no-build", action="store_true", help="validate an existing build only")
     args = ap.parse_args(argv)
+    src_dir, prefix = TARGETS[args.target]
 
     if args.command == "status":
-        for number, path in discover():
+        for number, path in discover(src_dir, prefix=prefix):
             pdf = path.with_suffix(".pdf")
             print(f"v{number}: {sha256(path)[:16]} tex  {sha256(pdf)[:16] if pdf.is_file() else 'no-pdf':<16} pdf")
-        print(f"next: v{next_revision()}  ({SRC_DIR})")
+        print(f"next: v{next_revision(src_dir, prefix=prefix)}  ({src_dir})")
         return 0
     if args.command == "new":
-        print(create_next())
+        print(create_next(src_dir, prefix=prefix))
         return 0
-    rev = args.rev or (discover() or [(None, None)])[-1][0]
+    rev = args.rev or (discover(src_dir, prefix=prefix) or [(None, None)])[-1][0]
     if rev is None:
         raise SystemExit("no revision to build")
-    out = {"build": None if args.no_build else build(rev)}
-    out.update(validate(rev))
-    path = record(out)
+    out = {"build": None if args.no_build else build(rev, src_dir=src_dir, prefix=prefix)}
+    out.update(validate(rev, src_dir=src_dir, prefix=prefix))
+    path = record(out, src_dir=src_dir, prefix=prefix)
     print(json.dumps({k: out[k] for k in ("revision", "status", "pages", "problems") if k in out},
                      indent=2))
     print(f"record: {path}")

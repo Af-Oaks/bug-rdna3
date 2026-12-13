@@ -353,3 +353,21 @@ re-running months later could silently select different input.
 6. **`corpus.py` imports `_tool` from `foz.py`** — a private name across module
    boundaries. It works and it is one import, but it is the kind of coupling that
    should become a real export if a third caller appears.
+
+## Bounded instruction-inventory replay (2026-11-09)
+
+`foz.replay_stats` now permits a temporary log directory and explicit whole-run
+timeout, used by `analysis.foz_instruction_worker` for bounded single-thread stock
+compilation. Default callers retain their existing log destination and timeout.
+The worker uses this existing owner, recorded environments and the device lease;
+it validates exact selected/stats pipeline IDs, emitted-body counts and reset state
+before indexing counts. Successful temporary output is reduced only after retained
+evidence exists. A real SOTTR one-pipeline/two-body pilot passed, and its repeated
+worker invocation performed no new compilation. `corpus build` triggers a bounded
+batch by default, with a zero-budget queue-only option.
+
+## Known problems, costs, and things I would flag
+
+Unsupported or failed payload pipelines remain in the coverage denominator. The
+pilot covers 1/81,659 SOTTR payload IDs; complete-corpus processing has not run.
+Body/statistics-row equality is not an individual executable/body identity proof.

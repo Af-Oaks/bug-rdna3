@@ -11,9 +11,10 @@ Current user instructions and execution permissions take precedence.
 | Any work | PROJECT.md, then root ONGOING.md |
 | Research or findings review | WORKFLOW.md, METHODOLOGY.md, relevant METRICS.md section |
 | Delegated work | COLLABORATION.md and the assigned plan in docs/plans/ |
-| Producing findings / updating the behavioral model | REPORTING.md |
+| Producing findings, updating the behavioral model, or iterating TCC/proposal revisions | REPORTING.md, skills/preproject-build/SKILL.md, and skills/tcc-writing-ptbr/SKILL.md |
 | Terminal commands | TERMINAL.md |
 | GPU timing, clock profiles, in-kernel clock counting, quiet runs | GPU_CLOCKS.md and METHODOLOGY.md timing sections |
+| Post-processing massive logs, SPIR-V, or ISA dumps with the local Qwen4 swarm | skills/local-ai-swarm/SKILL.md |
 
 Research questions, scientific arguments, bibliography, vocabulary, plans and
 findings belong in `docs/`. Rules contain no changing result tables, work queues,

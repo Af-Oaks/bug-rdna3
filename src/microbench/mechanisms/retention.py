@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 
 _REF = re.compile(r"runs/([^\"/\s)\]`,;]+)")
+_LATENCY_STATIC = re.compile(r".*_MB-06[01]-.*_static_v\d+_")
 
 
 def _labels(quiet_dir: Path) -> dict[str, dict]:
@@ -142,6 +143,12 @@ def plan(mech_dir: Path, evidence_roots: list[Path], code_roots: list[Path] | No
                 action, reason = "delete", "exploration superseded by a quiet battery"
             else:
                 action, reason = "delete", "named by no summary, audit or document"
+        if action == "delete":
+            # The cost-model known-answer validation constructs its static
+            # listing glob dynamically, beginning with a wildcard. Literal
+            # prefix discovery cannot see those paths; retain them explicitly.
+            if _LATENCY_STATIC.match(d.name):
+                action, reason = "keep", "MB-060/061 static ISA needed by cost-model validation"
         if action == "delete":
             hit = next((p for p in prefixes if d.name.startswith(p)), None)
             if hit:

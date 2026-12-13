@@ -366,3 +366,79 @@ so the functional set is GPU-active cycles, VRAM read/write bytes and L0/L1/L2 h
 (2) `spm_by_submission()` attributes an RGP capture's derived SPM samples to its command-buffer
 executions (queue events, same GPU tick clock); sums partition the totals exactly. Validation
 `scripts/validate_counters.py` (records in `data/counters_validation/`).
+
+## Instruction inventory (2026-11-09)
+
+`instruction_inventory.py` streams recorded, single-thread ACO assembly logs and expands
+repeat markers and VOPD halves without retaining each occurrence. It preserves invalid
+instruction markers and fails on malformed or incomplete shader bodies. `inventory()`
+uses pandas to build a multiset with one `(game, mnemonic)` row, game-relative and pooled
+percentages, plus conservative measured-mnemonic versus family/proxy evidence labels.
+`scripts/update_instruction_inventory.py` consumes the explicit input list and writes a
+fresh immutable snapshot; [the report](../../docs/findings/instruction-coverage/MULTISET.md)
+names scope, provenance and use. A successful `tcc corpus build` creates a hash-bound
+`waiting_for_recorded_isa` request; building SPIR-V does not itself supply ISA and does
+not launch a replay. `tests/test_instruction_inventory.py` checks markers, pairs, unknowns,
+percentages, fresh snapshots and request creation. No full-corpus automation is claimed.
+
+## Known problems, costs, and things I would flag
+
+Existing inputs are samples and some replay coverage is incomplete; static frequency is
+not runtime frequency. Onimusha's replay exceeded the existing audit's size limit, so its
+streamed snapshot is provisional. The corpus-build request does not yet automatically
+run, validate and ingest a complete replay. Mnemonic matching ignores encoding suffixes
+and does not establish operand, cache, wave-size or twin qualification.
+
+## Replay instruction inventory and Fossilize job identity (2026-11-09)
+
+`replay_instruction_inventory.py` joins drawtime action pipeline IDs to their recorded
+per-executable ISA and emits separate static and command-weighted mnemonic distributions,
+missing-executable coverage, and hashes for the original ordered listings. Its command
+weight is not dynamic instruction execution. `scripts/replay_instruction_inventory.py`
+creates immutable snapshots. `foz_compile_index.py` content-addresses a `.foz`, replayer,
+actual driver library, profile, device/environment and pipeline selection; it indexes
+only separately validated sample/batch coverage, checks retained artifact hashes and can
+remove only explicitly created, marked job staging after a receipt. The index is not a
+Fossilize runner or full-corpus automation. Fixtures check counts, coverage and cleanup.
+[Replay result and limits](../../docs/findings/instruction-coverage/REPLAY_MULTISET.md).
+
+## Known problems, costs, and things I would flag
+
+The pipeline-ID join covers recorded actions, not shader invocations, executed branches
+or loop trips. Full `.foz` processing and automatic receipt creation still need a bounded
+runner with pipeline identity accounting; no real full-corpus receipt has been produced.
+
+## Already compiled batch ingestion and automatic replay CSV (2026-11-09)
+
+`compiled_instruction_inventory.py` connects checked existing Fossilize output to the
+static table through `tcc isa inventory-ingest`. It checks assembly/stats hashes against
+the supplied compilation receipt, exact string pipeline IDs and body/row denominators.
+The existing FOZ index hashes compiler, replayer, corpus, profile, selection, environment
+and reader; ingestion keeps compressed ordered assembly and coverage outside marked
+scratch. Repeats reuse verified counts, overlapping batches fail, and an explicit game
+replacement selects a changed compilation epoch. Pandas builds immutable per-game and
+aggregate snapshots; a locked, atomic pointer selects the active snapshot. Cleanup runs
+only after publication. Historical samples lacking the context remain unindexed.
+
+`instruction_inventory.measured_map()` now owns name-level evidence classification for
+both production paths and the older scripts. New `capture drawtime --isa` reports feed
+the separate replay distribution automatically. `capture instruction-inventory` processes
+an existing scene offline and records its artifacts. It retains ordered listing hashes
+and coverage, adds a command-weighted top ten, and reuses a content-addressed snapshot.
+The retained AC6 scene was processed via this CLI: 203 active pipelines, 391 ISA files,
+zero missing expected files. No new scene GPU replay ran. A fresh SOTTR compiler pilot
+processed one pipeline / two emitted bodies, published 406 operations in 83 mnemonic
+rows and removed its marked scratch; a repeat invocation compiled zero batches.
+`foz_instruction_worker.py` now consumes unprocessed payload IDs in bounded stock
+Fossilize batches, produces coverage receipts and resumes through verified jobs.
+Corpus builds trigger one batch by default; the explicit worker CLI advances more.
+See [ingestion protocol](../../docs/findings/instruction-coverage/INGESTION.md).
+
+## Known problems, costs, and things I would flag
+
+The direct reader accepts externally recorded coverage; the new worker produces it
+through the existing Fossilize/provenance owners. It enforces a 20 GiB floor, a 120 s
+batch timeout and a clean reset scan. Failed attempts stay pending and are preserved.
+The actual pilot covers 1/81,659 SOTTR payload pipelines; full-corpus processing has
+not run. Equal body/stat-row counts are batch accounting, not individual executable
+identity proof. Replay weights omit amplification, invocations and branch trips.

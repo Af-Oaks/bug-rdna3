@@ -1,0 +1,5 @@
+{
+  "scope": "actual reported Navi32 ISA; pattern2 chain4 wave64",
+  "record": "data/microbench/fma_operand/runs/mb065_ordered_p2_n4_w64_c8a2_20261109/record.json",
+  "isa_sha256": "9baa0cc8e2639be2f1e9371eee5cd3b4addedbc950a14ef5457b8d74ab9f628f"
+}

@@ -32,7 +32,7 @@ from pathlib import Path
 from core import gpuenv, gputelemetry, paths, provenance, util
 from core.session import Session
 
-from . import analyze, explore, run
+from . import analyze, clock_stamps, explore, run
 
 HERE = Path(__file__).resolve().parent
 BATTERY = HERE / "battery.json"
@@ -191,7 +191,8 @@ def _clocks(unit: dict) -> list[int]:
 
 
 def twin_case(case: dict, unit: dict) -> dict:
-    return {**case, "iterations": int(unit["iterations"])} if unit.get("twin") else case
+    return ({**case, "iterations": int(unit["iterations"])}
+            if unit.get("twin") or unit.get("same_dispatch_clock") else case)
 
 
 def root(label: str) -> Path:
@@ -208,7 +209,12 @@ def _identity() -> dict:
     return {"battery_sha256": provenance.sha256_file(BATTERY),
             "ladders_sha256": provenance.sha256_file(HERE / "ladders.json"),
             "quiet_sha256": provenance.sha256_file(Path(__file__)),
-            "sources": run.source_identity()}
+            "realtime_calibration_sha256": provenance.sha256_file(HERE / "realtime_calibration.py"),
+            "clock_twin_sha256": provenance.sha256_file(HERE / "clock_twin.py"),
+            "clock_stamps_sha256": provenance.sha256_file(HERE / "clock_stamps.py"),
+            "clock_packing_audit_sha256": provenance.sha256_file(HERE / "clock_packing_audit.py"),
+            "clock_path_audit_sha256": provenance.sha256_file(HERE / "clock_path_audit.py"),
+            "sources": run.source_identity(), "orchestration": run.orchestration_identity()}
 
 
 def _kwargs(lad: dict, value: int, slot: str = "") -> dict:
@@ -348,14 +354,58 @@ def preroll_counts(per_dispatch_ns: dict, bat: dict) -> dict:
     cover that much GPU time after the host gap's deep sleep, at least one; 0 when unset."""
     target = float(bat.get("preroll_ns", 0))
     if target <= 0:
-        return {key: 0 for key in per_dispatch_ns}
+        return dict.fromkeys(per_dispatch_ns, 0)
     return {key: max(1, min(4096, math.ceil(target / ns))) for key, ns in per_dispatch_ns.items()}
+
+
+def _extended_twin_gate(session: Session, tag: str, lad: dict, static: list[dict], slots: list[str]) -> dict:
+    """Refuse an extended twin without per-slot ISA and actual extra-FMA fault evidence."""
+    from . import clock_twin, fp32_chain_fault
+
+    tw = lad['clock_twin']
+    by_key = {(st['value'], st['profile']): st for st in static}
+    fault_spv = run.variant_spv(session, lad['kernel'], {**lad['fixed'], 'FAULT': 1, 'CLOCK': tw['measured']},
+                                lad.get('target_env'))
+    result = {}
+    for slot in slots:
+        base, subgroup = explore.split_slot(slot)
+        candidate = clock_twin.audit_extended_candidate(
+            clock_twin._assembly(by_key[(tw['unclocked'], slot)]['assembly_file']),
+            clock_twin._assembly(by_key[(tw['measured'], slot)]['assembly_file']),
+            lad['work_loop_gate'], int(lad['fixed']['SERIAL']), subgroup)
+        if not candidate['static_checks_passed']:
+            raise run.MechanismsError(f'extended twin static audit failed for {slot}: {candidate.get("reason")}')
+        fault_label = f'{tag}_fault_{_slot_label(slot)}'
+        try:
+            run.dispatch(session, base, fault_label, fault_spv, 64, fp32_chain_fault.ITERATIONS,
+                         mode='validate', warmup=1, repetitions=1, batch=1, clock=2,
+                         full_subgroups=True, required_subgroup=subgroup)
+        except run.MechanismsError:
+            pass  # A recorded, exact output mismatch is required below.
+        else:
+            raise run.MechanismsError(f'extended twin extra-FMA fault escaped for {slot}')
+        try:
+            fault = fp32_chain_fault.verify_fault(run.run_directory(fault_label), base, subgroup)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise run.MechanismsError(f'extended twin fault evidence missing or invalid for {slot}: {exc}') from exc
+        result[slot] = {'static_audit': candidate, 'fault': fault}
+    return result
 
 
 def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) -> dict:
     lad = spec["ladders"][unit["ladder"]]
     case = spec["cases"][unit["case"]]
     tag = f"q{label}_{unit['id']}"
+    if lad.get("clock_twin", {}).get("same_dispatch_empty"):
+        unit = {**unit, "same_dispatch_clock": True}
+    needs_calibration = bool(unit.get("twin") or lad.get("clock_twin"))
+    calibration = None
+    if needs_calibration:
+        if set(bat["rotation"]) != {"max"}:
+            raise run.MechanismsError("REALTIME calibration is currently scoped to the max profile")
+        from . import realtime_calibration
+
+        calibration = realtime_calibration.prepare(session, tag)
     values = [int(v) for v in unit.get("values", lad["values"])]
     slots = list(unit.get("slots", lad["profiles"]))
     reference_slot = lad["reference"]
@@ -379,20 +429,22 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
             raise run.MechanismsError(f"work-loop gate failed in {failed}")
     bracket = {}
     if unit.get("twin"):
-        from . import clock_twin      # local import: clock_twin imports this module
+        from . import clock_twin  # local import: clock_twin imports this module
         by_key = {f"{st['value']}|{st['profile']}": st for st in static}
         for v in values:
             for s in [x for x in slots if not explore.slot_clock(x)]:
-                gate = explore.work_loop_gate_for_value("static", lad, v)
+                gate = explore.work_loop_gate_for_value("static", lad, v) if "work_loop_gate" in lad else None
                 audit = clock_twin.bracket_audit_generic(clock_twin._assembly(by_key[f"{v}|{s}"]["assembly_file"]),
                                                          clock_twin._assembly(by_key[f"{v}|{s}#clk1"]["assembly_file"]), gate)
                 bracket[f"{v}|{s}"] = {k: x for k, x in audit.items() if k != "loop_comparison"}
                 if not audit["passed"]:
                     raise run.MechanismsError(f"twin bracket audit failed for v{v} {s}: {audit.get('reason') or audit}")
+    if unit.get("same_dispatch_clock"):
+        bracket = _extended_twin_gate(session, tag, lad, static, slots)
     for v in values:
         for s in slots:
             explore._validate(session, f"{tag}_{unit['case']}", lad, v, s, spvs[(v, explore.slot_clock(s))], case)
-    if unit.get("twin"):
+    if unit.get("twin") or unit.get("same_dispatch_clock"):
         # Wrap-safe geometry: size at the case's iterations, then cut them so the longest
         # dispatch stays <= TWIN_MAX_DISPATCH_CYCLES at the guard clock (a multiple of the step).
         longest = 0.0
@@ -429,12 +481,14 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
     one_rep_s = sum(batch[k] * per[k] for k in per) / 1e9
     # Twin units: battery `twin_warmup` untimed repetitions (phase1_tput01: 14 of 19 waves above the
     # 2% clock band were in the first timed repetition, while the clock decays after the host gap).
-    warmup = int(bat.get("twin_warmup", bat["warmup"])) if unit.get("twin") else int(bat["warmup"])
+    warmup = (int(bat.get("twin_warmup", bat["warmup"]))
+              if unit.get("twin") or unit.get("same_dispatch_clock") else int(bat["warmup"]))
     reps = max(int(bat["repetitions"]), math.ceil(float(bat["min_load_s"]) / one_rep_s) - warmup)
     if reps > int(bat["max_repetitions"]):
         raise run.MechanismsError(f"needs {reps} repetitions for {bat['min_load_s']} s of load")
     planned = {**unit, "status": "ok", "values": values, "slots": slots, "reference": reference_slot,
-               **({"bracket": bracket} if unit.get("twin") else {}),
+               **({"bracket": bracket} if unit.get("twin") or unit.get("same_dispatch_clock") else {}),
+               **({"realtime_calibration": calibration} if calibration else {}),
                "warmup": warmup, "repetitions": reps, "batch": batch, "per_dispatch_ns": per,
                "code_sha256": {f"{s['value']}|{s['profile']}": s["code_sha256"] for s in static},
                "subgroup_size": {f"{s['value']}|{s['profile']}": s["subgroup_size"] for s in static},
@@ -446,7 +500,11 @@ def _plan_unit(session: Session, label: str, spec: dict, bat: dict, unit: dict) 
                                                         interval_s=float(bat["telemetry_interval_s"]),
                                                         buffered=True,
                                                         on_change=bool(bat.get("telemetry_on_change", False))) as sampler:
-        rows = _measure(session, f"{tag}_rh", lad, case, planned, spvs, 0, float(bat["step_budget_s"]), sampler)
+        if calibration:
+            realtime_calibration.rehearse(session, f"{tag}_rh", Path(calibration["spv"]),
+                                          calibration["spv_sha256"], calibration["code_sha256"])
+        remaining = float(bat["step_budget_s"]) - (time.monotonic() - t0)
+        rows = _measure(session, f"{tag}_rh", lad, case, planned, spvs, 0, remaining, sampler)
     rows = _attach_telemetry(rows, sampler.samples)
     planned["rehearsal_s"] = round(time.monotonic() - t0, 2)
     util.write_json(rehearsal / "rows.json", {"not_data": "rehearsal for budget only", "rows": rows})
@@ -512,7 +570,7 @@ def plan(session: Session, label: str, only: list[str] | None = None, profile: s
         try:
             with session.deferred_saves():
                 planned.append(_plan_unit(session, label, spec, bat, unit))
-        except (run.MechanismsError, analyze.MechAnalysisError) as exc:
+        except (run.MechanismsError, analyze.MechAnalysisError, clock_stamps.ClockStampError) as exc:
             planned.append({**unit, "status": "refused", "reason": str(exc)})
         print(f"plan {unit['id']}: {planned[-1]['status']} "
               f"{planned[-1].get('rehearsal_s', planned[-1].get('reason', ''))}", flush=True)
@@ -571,8 +629,19 @@ def _step(session: Session, label: str, unit_id: str) -> dict:
         prepared.append((unit, lad, case, _spvs(session, lad, unit["values"], _clocks(unit))))
     order = prepared[::-1] if block % 2 == 1 else prepared
     run_dir = Path(env["TCC_QUIET_RUN_DIR"]) if env["TCC_QUIET_RUN_DIR"] else targets[ids[0]].parent
-    flushed = flush_caches(session, data["battery"], f"q{label}_{env['TCC_QUIET_RUN']}_s{block}")
     t0 = time.monotonic()
+    calibration_results = {}
+    with run.exploratory_timing():
+        for unit, _lad, _case, _shaders in prepared:
+            cal = unit.get("realtime_calibration")
+            if cal:
+                from . import realtime_calibration
+
+                prefix = f"q{label}_{unit['id']}_{env['TCC_QUIET_RUN']}_s{block}"
+                calibration_results[unit['id']] = realtime_calibration.capture(
+                    session, prefix, Path(cal["spv"]), cal["spv_sha256"], cal["code_sha256"],
+                    reverse=block % 2 == 1)
+    flushed = flush_caches(session, data["battery"], f"q{label}_{env['TCC_QUIET_RUN']}_s{block}")
     measured: dict[str, tuple[list[dict], float]] = {}
     with run.exploratory_timing(), gputelemetry.Sampler(run_dir / f"step{block:02d}.gpu_metrics.csv",
                                                         interval_s=float(data["battery"]["telemetry_interval_s"]),
@@ -593,6 +662,8 @@ def _step(session: Session, label: str, unit_id: str) -> dict:
         result = {"kind": "mechanisms_quiet_step", "label": label, "unit": uid, "block": block, "quiet": env,
                   "pack": ids, "elapsed_s": round(elapsed, 3), "plan_sha256": plan_sha, "cache_flush": flushed,
                   "rows": _attach_telemetry(rows, samples)}
+        if uid in calibration_results:
+            result['realtime_calibration'] = calibration_results[uid]
         util.write_json(targets[uid], result)
         session.record_artifact(targets[uid], kind="mechanisms_quiet_step", producer="microbench.mechanisms.quiet")
         results[uid] = result
@@ -701,6 +772,19 @@ def collect(label: str, unit: dict, blocks: int) -> tuple[dict, list[dict]]:
                         or data.get("plan_sha256") != plan_sha or env.get("TCC_QUIET_RUN") != run_dir.name
                         or env.get("TCC_QUIET_STEP") != str(block) or env.get("TCC_CLOCK_PROFILE") != rotation[block]):
                     raise run.MechanismsError(f"step {block} identity or plan mismatch")
+                flush_bytes = plan["battery"].get("flush_bytes", 0)
+                if type(flush_bytes) is not int or flush_bytes < 0:
+                    raise run.MechanismsError("invalid frozen cache-flush size")
+                if flush_bytes:
+                    flush = data.get("cache_flush")
+                    if (not isinstance(flush, dict) or type(flush.get("bytes_read")) is not int
+                            or flush["bytes_read"] != 2 * flush_bytes):
+                        raise run.MechanismsError(f"step {block} missing or incomplete cache-flush evidence")
+                if unit.get("realtime_calibration"):
+                    from . import realtime_calibration
+
+                    realtime_calibration.verify_capture(data.get("realtime_calibration"), unit["realtime_calibration"],
+                                                        label, unit["id"], run_dir.name, block)
                 rows = data["rows"]
                 if (not isinstance(rows, list) or any(not isinstance(r, dict) or type(r.get("value")) is not int
                         or not isinstance(r.get("slot"), str) or type(r.get("rep")) is not int for r in rows)):
@@ -724,7 +808,7 @@ def collect(label: str, unit: dict, blocks: int) -> tuple[dict, list[dict]]:
             good[run_dir.name] = {"blocks": per_block,
                                   "clock": [(s.get("profile"), s.get("clock"), (s.get("load") or {}).get("sclk_mhz"))
                                             for s in quiet_steps]}
-        except (OSError, ValueError, KeyError, TypeError, run.MechanismsError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, run.MechanismsError, clock_stamps.ClockStampError) as exc:
             bad.append({"run_id": run_dir.name, "reason": str(exc)})
     return good, bad
 

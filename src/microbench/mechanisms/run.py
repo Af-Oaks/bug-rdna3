@@ -196,10 +196,34 @@ def exploratory_timing():
             _EXPLORE_ACTIVE = False
 
 
+def _validate_clock_abi(spv: Path, clock: bool | int) -> None:
+    """Refuse a known extended shader bound to the legacy-sized stamp buffer."""
+    metadata_path = spv.with_suffix('.json')
+    if not metadata_path.is_file():
+        if clock == 2:
+            raise MechanismsError('extended stamp mode needs a source-identified variant manifest')
+        return
+    try:
+        manifest = json.loads(metadata_path.read_text(encoding='utf-8'))
+        identity = manifest['identity']
+        defines = identity['defines']
+        if not isinstance(defines, dict):
+            raise ValueError('defines are not an object')
+        is_clock8 = (defines.get('CLOCK') == 8 and
+                     Path(manifest.get('source', '')).name == 'kernel_fma_multiplicand.comp')
+        if is_clock8 or clock == 2:
+            if (not is_clock8 or clock != 2 or
+                    identity.get('source_sha256') != provenance.sha256_file(HERE / 'kernel_fma_multiplicand.comp') or
+                    manifest['spv_sha256'] != provenance.sha256_file(spv)):
+                raise MechanismsError('extended shader and 64-byte stamp mode must match the variant manifest')
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise MechanismsError(f'invalid shader variant manifest {metadata_path}: {exc}') from exc
+
+
 def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: int, iterations: int,
              mode: str = "validate", control: str = "normal", warmup: int = 1, repetitions: int = 2,
              batch: int = 1, memory: str = "host", probe_bytes: int = 0, required_subgroup: int = 0,
-             heap: int = 0, probe_pattern: str = "zero", output_oracle: str = "float", clock: bool = False,
+             heap: int = 0, probe_pattern: str = "zero", output_oracle: str = "float", clock: bool | int = False,
              full_subgroups: bool = False, preroll: int = 0) -> dict:
     """One recorded runner invocation into its own immutable run directory, checked by both oracles.
     `required_subgroup` (32/64) pins the compute stage's subgroup size through
@@ -207,6 +231,9 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
     probe as an array of that many descriptors (MB-025's descriptor-heap index). `preroll` untimed
     dispatches precede each timed batch in its command buffer; their own time is `preroll_ns`."""
     oracle.validate_case(count, iterations)
+    if type(clock) not in (bool, int) or clock not in (0, 1, 2):
+        raise MechanismsError("clock must be 0, 1 (32-byte rows), or 2 (64-byte rows)")
+    _validate_clock_abi(spv, clock)
     if (clock or full_subgroups) and (count % oracle.LOCAL_SIZE or required_subgroup not in (32, 64)):
         raise MechanismsError("full subgroups require an explicit subgroup size and full workgroups")
     if mode not in ("compile", "validate", "time"):
@@ -258,7 +285,7 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
     if required_subgroup:
         argv += ["--subgroup-size", str(required_subgroup)]
     if clock:
-        argv += ["--clock", "1"]
+        argv += ["--clock", str(int(clock))]
     if full_subgroups:
         argv += ["--full-subgroups", "1"]
     if heap:
@@ -274,10 +301,12 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
         data = json.loads(out_json.read_text(encoding="utf-8")) if out_json.is_file() else {}
     except (ValueError, OSError):
         data = {}
-    util.write_json(directory / "record.json", {"profile": profile_name, "label": label, "mode": mode,
-                                                "control": control, "count": count, "iterations": iterations,
-                                                "identity": identity, "returncode": result.returncode,
-                                                "gpu_reset": reset, "reset_excerpt": excerpt, "raw": data})
+    record_path = directory / "record.json"
+    util.write_json(record_path, {"profile": profile_name, "label": label, "mode": mode,
+                                  "control": control, "count": count, "iterations": iterations,
+                                  "identity": identity, "returncode": result.returncode,
+                                  "gpu_reset": reset, "reset_excerpt": excerpt, "raw": data})
+    session.record_artifact(record_path, kind="mechanisms_raw", producer=RUNNER_BINARY)
     if reset or result.returncode not in (0, 3) or not data:
         raise MechanismsError(f"mechanisms dispatch failed (rc={result.returncode}, reset={reset}); "
                               f"evidence retained in {directory}")
@@ -285,6 +314,8 @@ def dispatch(session: Session, profile_name: str, label: str, spv: Path, count: 
               "local_size": oracle.LOCAL_SIZE, "workgroups": oracle.workgroups(count), "oracle_mode": output_oracle}
     if clock or full_subgroups:
         wanted["full_subgroups"] = True
+    if clock == 2:
+        wanted["stamp_stride_bytes"] = 64
     if probe_bytes:
         wanted["probe_pattern"] = probe_pattern
     if preroll:

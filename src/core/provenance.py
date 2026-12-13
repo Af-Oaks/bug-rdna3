@@ -62,6 +62,7 @@ def run_recorded(
     argv: list[str],
     env: dict[str, str] | None = None,
     timeout: float | None = None,
+    log_dir: Path | None = None,
 ) -> subprocess.CompletedProcess:
     """Run argv, tee stdout/stderr into session logs/<step>.{stdout,stderr}.log,
     and append a step record (name, argv, timestamp, returncode, duration_s...)
@@ -72,7 +73,7 @@ def run_recorded(
         run_env = {k: v for k, v in run_env.items() if not k.startswith(ENV_SNAPSHOT_PREFIXES)}
         run_env.update(env)
 
-    log_dir = util.ensure_dir(session.subdir("logs"))
+    log_dir = util.ensure_dir(log_dir if log_dir is not None else session.subdir("logs"))
     safe_name = step.replace("/", "_").replace(" ", "_")
     stdout_path = log_dir / f"{safe_name}.stdout.log"
     stderr_path = log_dir / f"{safe_name}.stderr.log"
@@ -104,8 +105,8 @@ def run_recorded(
         returncode,
         duration_s=duration_s,
         timed_out=timed_out,
-        stdout_log=str(stdout_path.relative_to(session.root)),
-        stderr_log=str(stderr_path.relative_to(session.root)),
+        stdout_log=str(stdout_path.relative_to(session.root)) if stdout_path.is_relative_to(session.root) else str(stdout_path.resolve()),
+        stderr_log=str(stderr_path.relative_to(session.root)) if stderr_path.is_relative_to(session.root) else str(stderr_path.resolve()),
         env_snapshot=env_snapshot(run_env),
     )
     return subprocess.CompletedProcess(argv_str, returncode)

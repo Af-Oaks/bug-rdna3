@@ -45,6 +45,8 @@ instructions, including memory, LDS and export families. Preserve unknown opcode
 and parse failures rather than dropping them from the denominator. Name aggregate
 sum/sum versus mean per-unit ratios. Convenience/top-N and unaudited “random” sets
 are descriptive samples, not unbiased production populations.
+Instruction inventories bind FOZ/compiler/selection and emitted-ISA hashes; skip verified
+jobs, retain ordered evidence, and clean only marked scratch after durable publication.
 
 Unsupported backend counters are missing, not zero-cost work. Within-snapshot
 stratified comparisons may describe that stratum after identities/counter semantics
@@ -86,6 +88,12 @@ instrument resolution and overhead; check timestamp support and valid-bit handli
 
 ## Timing estimates and decisions
 
+For each new microbenchmark and clocked twin, distinguish an individually measured
+mnemonic/form from a family estimate or proxy. Record emitted opcode, operand and
+wave conditions, source ladder and qualification; family rules never prove an
+unmeasured mnemonic. Pair/composite and context-dependent measurements stay
+labelled as such. Failed twin gates do not establish confirmatory latency.
+
 Freeze the workload, launch geometry, useful work, primary contrast and sample
 budget before confirmatory data. Current study: B/C is the VOPD-pass intervention;
 B/A is the total wave-policy intervention. Later passes/resource changes may
@@ -108,6 +116,12 @@ workload replication. Multiple hypotheses require a declared family and appropri
 multiplicity treatment. Never bootstrap shader rows as independent games.
 
 ## Interpretation and game timing
+
+For game-capture replay comparisons, retain pipeline/executable identity and final
+ISA order; examine dependency chains, waits and control flow against the static
+corpus and microbenchmarks. State unmatched coverage and scene/frame scope.
+Static opcode counts and command-weighted counts are not dynamic instruction
+execution counts; record those separately from measured hardware counters.
 
 Count is not cost; model is not timestamp; capacity is not achieved occupancy;
 pipeline creation is not draw-time use; synthetic inputs are not scene inputs.

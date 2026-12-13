@@ -1,0 +1,38 @@
+{
+  "kind": "offline_simulated_navi31_mb065_guarded_clock8_compiler_fixture",
+  "scope": "compile only; no GPU dispatch; simulated Navi31 is not target Navi32",
+  "device": "Radeon RX 7900 XTX (RADV NAVI31)",
+  "driver": "Mesa 26.1.0-devel (git-6e3d805735)",
+  "driver_sha256": "75b83d909854d2d2654c9e0b4d2af4e044d6221145926902a65da86198ab8ea6",
+  "shader_sha256": "6c2036d8de1765c65bf4132328e444011f366e0d28bc11609ba295925d942dd0",
+  "runner_sha256": "9265cf8b710253ecc2164c3227f169b34510339e0b305c45b490a2a356d28dea",
+  "temporary_runner_sha256": "5c7422e22c502d0a050726f0beffb15303d926116b21aaff167b0648c7667d32",
+  "temporary_runner_change": "only device filter 0x747e -> 0x744c and JSON id 29822 -> 29772",
+  "shim_sha256": "6a920ab646f1922c6e94b98ae1ffc7e0b8a443fde8acb90ec9033d0da3bde766",
+  "configuration": {
+    "CHAINS": 8,
+    "FAULT": 0,
+    "CLOCK": 8,
+    "subgroup": 32,
+    "target_env": "vulkan1.2",
+    "RADV_PERFTEST": "cswave32,pswave32,gewave32",
+    "ACO_DEBUG": "nosched-vopd"
+  },
+  "artifacts": {
+    "0": {
+      "isa_file": "pattern0.isa.txt",
+      "isa_sha256": "92556627548257b965ffe8f20f2e21ccecaff0d411e63100db907181f4ea5279",
+      "spv_sha256": "558c72f08a205617d68dfb2d6147d4f31f8c764a4cc8fecaf265d2fd503cc417"
+    },
+    "1": {
+      "isa_file": "pattern1.isa.txt",
+      "isa_sha256": "6e15568202d6ea94d78a005a6066c6d33402e3e0a23bc58588c781411e197407",
+      "spv_sha256": "1937e483303f5782b9ce6b7450cb11360c0a5792fd85794090939640d2754491"
+    },
+    "2": {
+      "isa_file": "pattern2.isa.txt",
+      "isa_sha256": "87f9a891af545ced67c9f86c6387a07693c7053c7c2d8c506a8c92e0f822ac4f",
+      "spv_sha256": "a4b124cec3a1ea2086294d2097ad49337488831e20f00d6a15f03535dfe59685"
+    }
+  }
+}

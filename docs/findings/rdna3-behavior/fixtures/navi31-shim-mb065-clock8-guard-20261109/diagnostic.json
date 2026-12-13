@@ -1,0 +1,127 @@
+{
+  "scope": "offline simulated Navi31 only; no GPU execution or timing qualification",
+  "manifest_sha256": "edc9c1c1143305f9ebd33363299e574aac697c974cd3b4c9a0efa025268a014b",
+  "path_audit_sha256": "c279055d32e315626541080edad3e94c752394996daf3dda096f0b8856d3da45",
+  "rows": [
+    {
+      "pattern": 0,
+      "work": {
+        "passed": true,
+        "pattern": 0,
+        "scalar_operands": 2,
+        "chains": 8,
+        "fma_count": 128,
+        "fmas_per_chain": 16,
+        "work_block": "BB5",
+        "operand_registers": [
+          "s10",
+          "s7"
+        ],
+        "chain_registers": [
+          "v12",
+          "v13",
+          "v14",
+          "v15",
+          "v16",
+          "v17",
+          "v18",
+          "v19"
+        ],
+        "scope": "reported static ISA only; no GPU correctness or timing qualification"
+      },
+      "clock_path": {
+        "matched": true,
+        "packing_block": "BB8",
+        "clock_reads": 8,
+        "store_indices": [
+          25,
+          26,
+          27,
+          28
+        ],
+        "store_address": "off, s[20:23], s5",
+        "scope": "reported ISA only; runtime binding, uploaded code and GPU execution not proven"
+      }
+    },
+    {
+      "pattern": 1,
+      "work": {
+        "passed": true,
+        "pattern": 1,
+        "scalar_operands": 1,
+        "chains": 8,
+        "fma_count": 128,
+        "fmas_per_chain": 16,
+        "work_block": "BB5",
+        "operand_registers": [
+          "v12",
+          "s0"
+        ],
+        "chain_registers": [
+          "v13",
+          "v14",
+          "v15",
+          "v16",
+          "v17",
+          "v18",
+          "v19",
+          "v20"
+        ],
+        "scope": "reported static ISA only; no GPU correctness or timing qualification"
+      },
+      "clock_path": {
+        "matched": true,
+        "packing_block": "BB8",
+        "clock_reads": 8,
+        "store_indices": [
+          25,
+          26,
+          27,
+          28
+        ],
+        "store_address": "off, s[20:23], s5",
+        "scope": "reported ISA only; runtime binding, uploaded code and GPU execution not proven"
+      }
+    },
+    {
+      "pattern": 2,
+      "work": {
+        "passed": true,
+        "pattern": 2,
+        "scalar_operands": 0,
+        "chains": 8,
+        "fma_count": 128,
+        "fmas_per_chain": 16,
+        "work_block": "BB5",
+        "operand_registers": [
+          "v13",
+          "v1"
+        ],
+        "chain_registers": [
+          "v14",
+          "v15",
+          "v16",
+          "v17",
+          "v18",
+          "v19",
+          "v20",
+          "v21"
+        ],
+        "scope": "reported static ISA only; no GPU correctness or timing qualification"
+      },
+      "clock_path": {
+        "matched": true,
+        "packing_block": "BB8",
+        "clock_reads": 8,
+        "store_indices": [
+          25,
+          26,
+          27,
+          28
+        ],
+        "store_address": "off, s[20:23], s5",
+        "scope": "reported ISA only; runtime binding, uploaded code and GPU execution not proven"
+      }
+    }
+  ]
+}

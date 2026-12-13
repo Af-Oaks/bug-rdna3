@@ -1,0 +1,45 @@
+{
+  "scope": "actual reported Navi32 ISA; no quiet timing qualification",
+  "artifacts": {
+    "s0_w64_c0": {
+      "file": "s0_w64_c0.isa.txt",
+      "sha256": "ae2b3d6976573c47fce7c05a220a181453da78858596a9595ddde808e751945a",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s0_20261109_static_v0_stock-w64/result.json.ir2.txt"
+    },
+    "s0_w64_c8": {
+      "file": "s0_w64_c8.isa.txt",
+      "sha256": "4b4123b76cad64f742476ff5c69bc2211b7b1fd8856187d877864ada7d6b3877",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s0_20261109_static_v8_stock-w64/result.json.ir2.txt"
+    },
+    "s0_w32_c0": {
+      "file": "s0_w32_c0.isa.txt",
+      "sha256": "fd0bb250512ce0507e30e10364c74cb556935874dbbe1690f26920ef4332a4d8",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s0_20261109_static_v0_stock-wave32-w32/result.json.ir2.txt"
+    },
+    "s0_w32_c8": {
+      "file": "s0_w32_c8.isa.txt",
+      "sha256": "d7445f6b4ec7a5a11e0bf9ceec8366b8595aa63c3544f9ae1af2283c4b35f1c9",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s0_20261109_static_v8_stock-wave32-w32/result.json.ir2.txt"
+    },
+    "s1_w64_c0": {
+      "file": "s1_w64_c0.isa.txt",
+      "sha256": "6eef3db2834bdf339dcf7718a4bd802d38e11e4bf520c6e418954e770e59a7f7",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s1_20261109_static_v0_stock-w64/result.json.ir2.txt"
+    },
+    "s1_w64_c8": {
+      "file": "s1_w64_c8.isa.txt",
+      "sha256": "90f802e94b34c1ceacac1d15c06ee00e87185c4867ed37bceee6ce63422ef92d",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s1_20261109_static_v8_stock-w64/result.json.ir2.txt"
+    },
+    "s1_w32_c0": {
+      "file": "s1_w32_c0.isa.txt",
+      "sha256": "8f2c97358191fdee9d40387b49ee4ffa10d15d3c6a1025834cea95174ca7c165",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s1_20261109_static_v0_stock-wave32-w32/result.json.ir2.txt"
+    },
+    "s1_w32_c8": {
+      "file": "s1_w32_c8.isa.txt",
+      "sha256": "7c177c2e957caac4873ee08990ace981851421d51e30a6456b81c5204014e96c",
+      "original": "data/microbench/mechanisms/runs/mb039_quantized_s1_20261109_static_v8_stock-wave32-w32/result.json.ir2.txt"
+    }
+  }
+}

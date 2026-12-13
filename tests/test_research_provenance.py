@@ -25,3 +25,26 @@ def test_explicit_profile_removes_ambient_flags_and_records_aco(tmp_path, monkey
     assert output == {"RADV_PERFTEST": None, "ACO_DEBUG": "nosched-vopd"}
     assert session.steps[0]["env_snapshot"]["ACO_DEBUG"] == "nosched-vopd"
     assert "RADV_PERFTEST" not in session.steps[0]["env_snapshot"]
+
+
+def test_explicit_temporary_logs_keep_default_session_logs_untouched(tmp_path):
+    class Session:
+        root = tmp_path / 'session'
+        steps = []
+
+        def subdir(self, name):
+            return self.root / name
+
+        def record_step(self, *args, **kwargs):
+            self.steps.append(kwargs)
+
+    session = Session()
+    stage = tmp_path / 'staging' / 'logs'
+    result = run_recorded(session, 'compile', [sys.executable, '-c',
+                          'import sys; print("stats"); print("assembly", file=sys.stderr)'],
+                          env={}, log_dir=stage, timeout=5)
+    assert result.returncode == 0
+    assert (stage / 'compile.stdout.log').read_text().strip() == 'stats'
+    assert (stage / 'compile.stderr.log').read_text().strip() == 'assembly'
+    assert session.steps[0]['stderr_log'] == str((stage / 'compile.stderr.log').resolve())
+    assert not (session.root / 'logs').exists()

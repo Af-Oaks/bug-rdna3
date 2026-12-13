@@ -14,11 +14,11 @@ import read `tcc.tcc.something` and told you nothing about what the module did.
 |---|---|---|
 | `core/` | plumbing: where files go, what environment a run gets, what happened | [core/CONTEXT.md](core/CONTEXT.md) |
 | `shader_extractor/` | getting shaders out of games without instrumenting them | [shader_extractor/CONTEXT.md](shader_extractor/CONTEXT.md) |
-| `analysis/` | turning compiler output into numbers you can defend (Metric 1) | [analysis/CONTEXT.md](analysis/CONTEXT.md) |
+| `analysis/` | compiler metrics, hash-indexed compiled-batch ingestion and separate replay instruction inventories (Metric 1) | [analysis/CONTEXT.md](analysis/CONTEXT.md) |
 | `benchmark/` | game timing and compute orchestration (Metrics 2/3); BK-001 canary build/qualify/time owner | [benchmark/CONTEXT.md](benchmark/CONTEXT.md) |
 | `launcher/` | forcing a chosen driver into a game you do not control | [launcher/CONTEXT.md](launcher/CONTEXT.md) |
 | `experiment/` | a run you decided on **before** you saw the numbers: definition, gates, results store | [experiment/CONTEXT.md](experiment/CONTEXT.md) |
-| `microbench/` | one folder per mechanism, deliberately duplicated rather than shared; `pattern_attack/` owns the 32-case corpus-pattern generator and `vopd_operands/` owns A1 literal/pressure kernels | [microbench/CONTEXT.md](microbench/CONTEXT.md) |
+| `microbench/` | one folder per mechanism, deliberately duplicated rather than shared; `pattern_attack/` owns the 32-case corpus-pattern generator and `vopd_operands/` owns A1 literal/pressure kernels and `fma_operand/` owns the incomplete MB-065 discriminator | [microbench/CONTEXT.md](microbench/CONTEXT.md) |
 | `../shaderlab/harness/` | the Metric 3 C++ executor (outside `src/`, built by `build.sh`) | [../shaderlab/CONTEXT.md](../shaderlab/CONTEXT.md) |
 | `core/schemas/` | the written-down shape of files that outlive a session | [core/schemas/CONTEXT.md](core/schemas/CONTEXT.md) |
 | `../tests/` | tripwires on the functions whose failure produces plausible wrong numbers | [../tests/CONTEXT.md](../tests/CONTEXT.md) |
@@ -52,6 +52,13 @@ tuple of seven types, which went stale twice: `CompareError` and `CollectError`
 both reached users as tracebacks. Programming errors deliberately do *not*
 subclass `TccError` — those should crash with a traceback, because they are bugs
 rather than messages.
+
+`isa inventory-ingest` reads already compiled, qualified Fossilize batches into
+static multiset snapshots. `capture instruction-inventory` reads an existing ISA
+scene replay; new `capture drawtime --isa` runs also feed that separate CSV automatically.
+`isa inventory-build` runs bounded, resumable Fossilize compilation and ingestion;
+`corpus build` starts one batch by default (`--inventory-batches 0` queues only).
+The existing corpora have not been completely processed through this path.
 
 ## How a normal session flows
 

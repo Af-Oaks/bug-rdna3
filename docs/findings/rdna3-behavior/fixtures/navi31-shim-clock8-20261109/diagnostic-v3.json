@@ -1,0 +1,70 @@
+{
+  "kind": "simulated_navi31_same_dispatch_diagnostic",
+  "scope": "compile only; not actual Navi32; no GPU execution or qualification",
+  "manifest_sha256": "d167be9c78170d496ccf93a6b602075118eb9b286ffba2027c99abe809a1c506",
+  "clock_twin_sha256": "8512b8a1ee2a0b558a7d9d108cda9e99f7f2dd9f982cfb6f2287d773ab5c5e71",
+  "packing_audit_sha256": "45322ae49b5024c454b31393750c542c51c9f4b2134e6936df3ffd4ad98bb1cb",
+  "path_audit_sha256": "6aa919aa27e6f5ffe2d5fdf0cfa696ab3870786b2a9e63de5137d7ace5ad0e67",
+  "ladders_sha256": "689759a52c864a2e666639bbda87e12b4c8295dda303400b41cf109af12a78c5",
+  "result": {
+    "passed": false,
+    "structural_candidate": true,
+    "packed_bitflow": {
+      "matched": true,
+      "store_address": "off, s[20:23], s5",
+      "cycle_reads": 4,
+      "realtime_reads": 2,
+      "scope": "bit-flow diagnostic only; control flow, address stability, async completion and uploaded code not proven"
+    },
+    "clock_paths": {
+      "matched": true,
+      "packing_block": "BB8",
+      "clock_reads": 6,
+      "store_indices": [
+        29,
+        30
+      ],
+      "store_address": "off, s[20:23], s5",
+      "scope": "reported ISA only; runtime binding, uploaded code and GPU execution not proven"
+    },
+    "reason": "reported ISA checks matched; runtime binding, uploaded code and GPU validation remain unproven",
+    "empty_read_lines": [
+      57,
+      58
+    ],
+    "measured_bracket": {
+      "passed": true,
+      "loop_label": "BB5",
+      "same_loop_words": false,
+      "loop_comparison": {
+        "matched": true,
+        "instruction_count": 11,
+        "same_opcodes": true,
+        "vgpr_renames": {},
+        "sgpr_renames": {
+          "s1": "s7"
+        },
+        "zero_vgpr_renames": true
+      },
+      "cycle_lines": [
+        26,
+        55
+      ],
+      "realtime_lines": [
+        25,
+        56
+      ],
+      "loop_line_span": [
+        32,
+        45
+      ],
+      "waits_or_msgs_inside": [],
+      "all_fmas_in_loop": true,
+      "comparisons_after_loop_before_c1": 2,
+      "execz_before_c0": true,
+      "execz_after_cmps_before_c1": true,
+      "adds_after_c1": 0,
+      "stores_after_c1": 3
+    }
+  }
+}
