@@ -92,7 +92,8 @@ files (`.foz`, `.rgp`, `.gfxr`) are mirrored as themselves, git history goes up 
 content-defined (`_cut`) because run directories are named by label, not time: a new run
 rebuilds only its own group. Nothing on Drive is destroyed — a sync moves what it replaces
 into `_replaced/<stamp>/`, pruned after 30 days. It stops while the GPU lease is held,
-reading `/proc/locks` so the lease itself is never taken.
+reading `/proc/locks` so the lease itself is never taken. An unreadable file (root-owned
+0600 output of a root-run step) is logged and skipped rather than failing its bundle.
 
 **Run lifecycle (2026-10-10).** `lifecycle.py` / `tcc data plan|apply` (skill
 `data-lifecycle`) evaluates every run: `rejected` (gate failed or unfinished), `ground_truth`,

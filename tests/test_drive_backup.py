@@ -121,3 +121,14 @@ def test_tree_filter_excludes_rebuildables_and_admits_escaped_big_files():
     for rule in ("- /.git/**", "- /.venv/**", "- /build/**", "- __pycache__/**", "- /lib/**"):
         assert rule in lines
     assert lines[-1] == "+ **"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_unreadable_file_is_skipped_not_fatal_to_its_bundle(repo):
+    secret = repo / "data/runs/20261100-run/session.json"
+    _write(secret)
+    secret.chmod(0)
+    units, _ = _units(repo)
+    members = {m[0] for u in units.values() for m in u.members}
+    assert "data/runs/20261100-run/session.json" not in members
+    assert "data/runs/20261100-run/out.json" in members

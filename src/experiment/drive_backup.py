@@ -105,6 +105,10 @@ def scan(repo: Path, root: str) -> tuple[Node, list[str]]:
             except OSError:
                 continue
             rel = os.path.relpath(e.path, repo)
+            if e.is_file(follow_symlinks=False) and not os.access(e.path, os.R_OK):
+                # e.g. root-owned 0600 files from a root-run step: one must not sink its bundle
+                log.warning("unreadable, not backed up (fix ownership): %s", rel)
+                continue
             if st.st_size >= BIG_FILE and e.is_file(follow_symlinks=False):
                 big.append(rel)
             else:
