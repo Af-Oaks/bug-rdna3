@@ -29,7 +29,7 @@ data/*
 !data/ledger/
 
 # Prebuilt binaries (RGA tarball, GravityMark, etc.)
-tools/
+/tools/
 
 # Vendored source clones (mesa, Fossilize)
 lib/
@@ -91,6 +91,11 @@ docs/attic/**/*.synctex.gz
 !.agents/skills/preproject-build
 !.agents/skills/profile-audit
 !.agents/skills/run-experiment
+!.agents/skills/local-ai-swarm
+!.agents/skills/tcc-writing-ptbr
+!.agents/skills/data-lifecycle
+!.agents/skills/gpu-quiet-run
+!.agents/skills/replay-capture
 
 # Preserve reviewed research tools and their archival sources.
 !docs/findings/llvm-coverage/tools/
