@@ -95,3 +95,6 @@ docs/attic/**/*.synctex.gz
 # Preserve reviewed research tools and their archival sources.
 !docs/findings/llvm-coverage/tools/
 !docs/attic/**/tools/
+
+# Test runner cache
+.pytest_cache/
