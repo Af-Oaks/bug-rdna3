@@ -33,3 +33,8 @@ measured each unit, battery-level directories of current labels, run directories
 analysis, integrity report or document names, explorations of ladders no battery measured, and
 any name a tool builds in code; reports and summaries are never touched. User decision
 2026-11-05: older runs may be deleted, not archived.
+
+Cloud copy: `scripts/drive_backup.py` (owner `src/experiment/drive_backup.py`, tests
+`tests/test_drive_backup.py`) mirrors the project and the archive drive to
+`google:TCC_bug_amd`; installed triggers: post-commit hook and a daily timer
+(`scripts/install_drive_backup.sh`). It never deletes on Drive; replaced files go to `_replaced/`.

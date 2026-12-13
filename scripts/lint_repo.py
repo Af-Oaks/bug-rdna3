@@ -48,6 +48,7 @@ SUBPROCESS_OWNERS = {
     "src/experiment/registry.py",  # git status of the experiment definition
     "src/experiment/results.py",  # git rev of the Mesa tree
     "src/experiment/lifecycle.py",  # tar --zstd: packing and verifying run archives
+    "src/experiment/drive_backup.py",  # tar | zstd bundles, git bundle, rclone uploads
     "src/core/gputelemetry.py",   # the gpu_metrics sampler child, alive for a whole run
 }
 FOZ_GLOB_OWNERS = {"src/shader_extractor/foz.py", "src/shader_extractor/corpus.py",

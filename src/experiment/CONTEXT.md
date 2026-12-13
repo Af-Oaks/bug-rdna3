@@ -82,6 +82,18 @@ summaries), the rest replay under `_fresh_label` (`<label>.rN`). The manifest is
 after every pair, and `pending_append` marks an observations append in flight so a crash
 inside it is undone by `results.drop_rows` instead of duplicated.
 
+**Drive backup (2026-12-13, user request).** `drive_backup.py` (`scripts/drive_backup.py`,
+installed by `scripts/install_drive_backup.sh` as a git post-commit hook and a daily
+systemd user timer) mirrors the whole project folder to `google:TCC_bug_amd` with rclone.
+Drive cannot take `data/`'s 1.8 M small files one by one, so files under `data/` and `lib/`
+smaller than 32 MiB are packed into `.tar.zst` bundles staged on `/mnt/SataSSD`; bigger
+files (`.foz`, `.rgp`, `.gfxr`) are mirrored as themselves, git history goes up as a
+`git bundle`, `.venv/` and `build/` are left out as rebuildable. Bundle boundaries are
+content-defined (`_cut`) because run directories are named by label, not time: a new run
+rebuilds only its own group. Nothing on Drive is destroyed — a sync moves what it replaces
+into `_replaced/<stamp>/`, pruned after 30 days. It stops while the GPU lease is held,
+reading `/proc/locks` so the lease itself is never taken.
+
 **Run lifecycle (2026-10-10).** `lifecycle.py` / `tcc data plan|apply` (skill
 `data-lifecycle`) evaluates every run: `rejected` (gate failed or unfinished), `ground_truth`,
 `iteration`, or `duplicate` (same experiment, arms, mode and titles as a kept run, every
